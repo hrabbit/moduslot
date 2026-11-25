@@ -31,12 +31,12 @@
 - [x] Implement dependency resolution in `slotforge.modules.loader` (SemVer dependency checking, topological sort, cycle detection, and failure isolation).
 
 ### Phase 4: Desktop Shell UI (PySide6)
-- [ ] Implement `SlotForgeMainWindow` (6-zone responsive layout).
+- [x] Implement `MainWindow` (6-zone responsive layout in `slotforge.ui.main_window`).
 - [x] Implement `nav_sidebar.py` (56px vertical nav bar with 3px blue active strip).
 - [x] Implement `ribbon.py` (76px contextual action bar).
-- [ ] Implement `dock_manager.py` (280px dockable/floatable properties panel).
+- [x] Implement Right Properties Dock (280px dockable/floatable properties panel in `MainWindow`).
 - [x] Implement `status_bar.py` (active module chip, engine badges, MQTT LED globe indicator).
-- [ ] Implement `message_pane.py` (slide-out MQTT telemetry drawer).
+- [x] Implement `inspector_drawer.py` (slide-out MQTT telemetry drawer).
 - [x] Implement `toast.py` (acrylic floating notifications).
 - [ ] Implement Preferences dialog (General, MQTT, Modules ordering, Module preferences).
 
@@ -60,3 +60,4 @@
 | 2026-11-25 | Phase 3 / Module Contracts | Implemented `ModuleMetadata`, `ModuleState`, `BaseEngine`, `BaseView`, and `BaseModule` in `slotforge.modules.base`, plus worker `QThread` and non-destructive tab switching tests (100% coverage) | Task 06 Phase 3 microkernel contracts and module base classes |
 | 2026-11-25 | Phase 3 / Module Loader | Implemented `ModuleManager` in `slotforge.modules.loader` (manifest discovery, SemVer topological dependency resolver, cycle/missing-dep rejection, dynamic `importlib` loading, `i18n/` registration, worker `QThread` lifecycle, and teardown), plus unit/integration tests (99.58% total coverage), completing Phase 3 | Task 07 Phase 3 dynamic module loader and Phase 3 completion |
 | 2026-11-25 | Phase 4 / Shell Widgets | Implemented `NavSidebar` (56px rail, 3px `#38BDF8` active strip), `ContextualRibbon` (76px dynamic action bar), `AppStatusBar` (28px bar with EventBus badges, MQTT LED + flicker, Inspector toggle, memory badge), and `ToastManager` (bottom-right fade-in/auto-dismiss overlay), plus UI tests (99.48% total coverage) | Task 08 Phase 4 desktop shell custom UI widgets |
+| 2026-11-25 | Phase 4 / Main Window & Bootstrap | Implemented `MessageInspectorDrawer`, 6-zone `MainWindow` with non-destructive module switching and dirty-view `closeEvent` protocol, full CLI application bootstrap in `slotforge.__main__`, and UI/CLI test suites | Task 09 Phase 4 main window shell, telemetry drawer, and application bootstrap |

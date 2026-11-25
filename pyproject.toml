@@ -38,6 +38,9 @@ extend-exclude = ["slotforge_watch*.py"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "UP", "B", "A", "C4", "SIM", "ARG"]
 
+[tool.ruff.lint.pep8-naming]
+ignore-names = ["closeEvent", "resizeEvent"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--cov=src/slotforge --cov-report=term-missing --cov-fail-under=90"

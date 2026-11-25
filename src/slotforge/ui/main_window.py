@@ -1,0 +1,280 @@
+"""Main 6-zone responsive desktop shell window for SlotForge."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QCloseEvent, QResizeEvent
+from PySide6.QtWidgets import (
+    QDockWidget,
+    QHBoxLayout,
+    QMainWindow,
+    QMessageBox,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from slotforge import __version__
+from slotforge.core import paths
+from slotforge.core.theme import ThemeManager, get_theme_manager
+from slotforge.modules.base import BaseView
+from slotforge.modules.loader import ModuleManager, get_module_manager
+from slotforge.services.db import DatabaseManager, get_db_manager
+from slotforge.services.event_bus import EventBus, get_event_bus
+from slotforge.services.mqtt_service import MqttService, get_mqtt_service
+from slotforge.ui.widgets.inspector_drawer import MessageInspectorDrawer
+from slotforge.ui.widgets.nav_sidebar import NavSidebar
+from slotforge.ui.widgets.ribbon import ContextualRibbon
+from slotforge.ui.widgets.status_bar import AppStatusBar
+from slotforge.ui.widgets.toast import ToastManager
+
+PROPERTIES_DOCK_WIDTH_PX = 280
+
+
+class MainWindow(QMainWindow):
+    """6-zone desktop shell hosting decoupled microkernel modules."""
+
+    def __init__(
+        self,
+        event_bus: EventBus | None = None,
+        db_manager: DatabaseManager | None = None,
+        mqtt_service: MqttService | None = None,
+        module_manager: ModuleManager | None = None,
+        theme_manager: ThemeManager | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setObjectName("SlotForgeMainWindow")
+        self.setWindowTitle(f"SlotForge {__version__}")
+        self.resize(1280, 800)
+
+        self._event_bus = event_bus if event_bus is not None else get_event_bus()
+        self._db_manager = db_manager if db_manager is not None else get_db_manager()
+        self._mqtt_service = mqtt_service if mqtt_service is not None else get_mqtt_service()
+        self._module_manager = (
+            module_manager if module_manager is not None else get_module_manager()
+        )
+        self._theme_manager = theme_manager if theme_manager is not None else get_theme_manager()
+
+        self._active_module_id: str | None = None
+        self._active_view: BaseView | None = None
+
+        self._setup_menu_bar()
+        self._setup_central_shell()
+        self._setup_properties_dock()
+        self._setup_status_bar_and_toasts()
+
+    @property
+    def active_module_id(self) -> str | None:
+        """Return the ID of the currently active module view, if any."""
+        return self._active_module_id
+
+    @property
+    def active_view(self) -> BaseView | None:
+        """Return the currently active ``BaseView``, if any."""
+        return self._active_view
+
+    def _setup_menu_bar(self) -> None:
+        menu_bar = self.menuBar()
+
+        file_menu = menu_bar.addMenu("File")
+        self.open_action = file_menu.addAction("Open")
+        self.save_action = file_menu.addAction("Save")
+        file_menu.addSeparator()
+        self.exit_action = file_menu.addAction("Exit")
+        self.exit_action.triggered.connect(self.close)
+
+        menu_bar.addMenu("Edit")
+
+        view_menu = menu_bar.addMenu("View")
+        self.toggle_theme_action = view_menu.addAction("Toggle Theme")
+        self.toggle_theme_action.triggered.connect(self._cycle_theme)
+        self.toggle_inspector_action = view_menu.addAction("Message Inspector")
+        self.toggle_inspector_action.triggered.connect(self._toggle_inspector)
+
+        tools_menu = menu_bar.addMenu("Tools")
+        self.reload_modules_action = tools_menu.addAction("Reload Modules")
+        self.reload_modules_action.triggered.connect(self.register_loaded_modules)
+
+        help_menu = menu_bar.addMenu("Help")
+        self.about_action = help_menu.addAction("About")
+        self.about_action.triggered.connect(self._show_about_dialog)
+
+    def _setup_central_shell(self) -> None:
+        central_root = QWidget(self)
+        root_layout = QVBoxLayout(central_root)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setSpacing(0)
+
+        # Zone 2: Contextual Ribbon (76px)
+        self.ribbon = ContextualRibbon(central_root)
+        root_layout.addWidget(self.ribbon)
+
+        body_container = QWidget(central_root)
+        body_layout = QHBoxLayout(body_container)
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.setSpacing(0)
+
+        # Zone 3: Left Nav Sidebar (56px)
+        self.nav_sidebar = NavSidebar(body_container)
+        self.nav_sidebar.module_selected.connect(self.switch_to_module)
+        body_layout.addWidget(self.nav_sidebar)
+
+        # Zone 4: Central Workspace Stack + collapsible Telemetry Drawer
+        workspace_column = QWidget(body_container)
+        workspace_layout = QVBoxLayout(workspace_column)
+        workspace_layout.setContentsMargins(0, 0, 0, 0)
+        workspace_layout.setSpacing(0)
+
+        self.workspace_stack = QStackedWidget(workspace_column)
+        self.workspace_stack.setObjectName("WorkspaceStack")
+        self.inspector_drawer = MessageInspectorDrawer(
+            event_bus=self._event_bus,
+            mqtt_service=self._mqtt_service,
+            parent=workspace_column,
+        )
+
+        workspace_layout.addWidget(self.workspace_stack, 1)
+        workspace_layout.addWidget(self.inspector_drawer)
+        body_layout.addWidget(workspace_column, 1)
+
+        root_layout.addWidget(body_container, 1)
+        self.setCentralWidget(central_root)
+
+    def _setup_properties_dock(self) -> None:
+        # Zone 5: Right Properties Dock (280px default width)
+        self.properties_dock = QDockWidget("Properties", self)
+        self.properties_dock.setObjectName("PropertiesDock")
+        self.properties_dock.setAllowedAreas(
+            Qt.DockWidgetArea.RightDockWidgetArea | Qt.DockWidgetArea.LeftDockWidgetArea
+        )
+        self.properties_dock.setMinimumWidth(PROPERTIES_DOCK_WIDTH_PX)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.properties_dock)
+        self.properties_dock.hide()
+
+    def _setup_status_bar_and_toasts(self) -> None:
+        # Zone 6: Persistent Status Bar (28px)
+        self.app_status_bar = AppStatusBar(
+            event_bus=self._event_bus,
+            mqtt_service=self._mqtt_service,
+            parent=self,
+        )
+        self.setStatusBar(self.app_status_bar)
+        self.toast_manager = ToastManager(parent=self, event_bus=self._event_bus)
+
+    def register_loaded_modules(self) -> None:
+        """Populate the sidebar and workspace stack from loaded ``ModuleManager`` modules."""
+        first_module_id: str | None = None
+        for module_id, module in self._module_manager.get_all_modules().items():
+            if first_module_id is None:
+                first_module_id = module_id
+            if module_id not in self.nav_sidebar.module_ids:
+                self.nav_sidebar.add_module_button(
+                    module_id=module_id,
+                    icon_name=module.metadata.icon,
+                    label=module.metadata.name,
+                )
+            view = self._module_manager.get_view(module_id)
+            if view is not None and self.workspace_stack.indexOf(view) == -1:
+                self.workspace_stack.addWidget(view)
+
+        if self._active_module_id is None and first_module_id is not None:
+            self.switch_to_module(first_module_id)
+
+    def switch_to_module(self, module_id: str) -> bool:
+        """Switch the active central view non-destructively and update ribbon/dock."""
+        view = self._module_manager.get_view(module_id)
+        if view is None:
+            return False
+
+        if self._active_view is not None and self._active_view is not view:
+            self._active_view.on_deactivated()
+
+        if self.workspace_stack.indexOf(view) == -1:
+            self.workspace_stack.addWidget(view)
+
+        self.workspace_stack.setCurrentWidget(view)
+        self._active_view = view
+        self._active_module_id = module_id
+        view.on_activated()
+
+        self.ribbon.set_actions(view.get_ribbon_actions())
+
+        dock_widget = view.get_dock_widget()
+        if dock_widget is not None:
+            self.properties_dock.setWidget(dock_widget)
+            self.properties_dock.show()
+        else:
+            self.properties_dock.setWidget(None)
+            self.properties_dock.hide()
+
+        if module_id in self.nav_sidebar.module_ids:
+            self.nav_sidebar.set_active_module(module_id)
+
+        self._event_bus.active_module_changed.emit(module_id)
+        return True
+
+    def _cycle_theme(self) -> None:
+        themes = self._theme_manager.get_available_themes()
+        if not themes:
+            return
+        current = self._theme_manager.current_theme
+        next_index = (themes.index(current) + 1) % len(themes) if current in themes else 0
+        self._theme_manager.apply_theme(themes[next_index])
+
+    def _toggle_inspector(self) -> None:
+        self._event_bus.message_inspector_toggled.emit(not self.inspector_drawer.is_open)
+
+    def _show_about_dialog(self) -> None:
+        QMessageBox.about(
+            self,
+            "About SlotForge",
+            f"SlotForge v{__version__}\nModular Desktop Application Platform",
+        )
+
+    def _get_dirty_views(self) -> list[tuple[str, BaseView]]:
+        dirty: list[tuple[str, BaseView]] = []
+        for module_id in self._module_manager.get_all_modules():
+            view = self._module_manager.get_view(module_id)
+            if view is not None and view.is_dirty():
+                dirty.append((module_id, view))
+        return dirty
+
+    def _prompt_unsaved_changes(
+        self,
+        dirty_views: list[tuple[str, BaseView]],
+    ) -> QMessageBox.StandardButton:
+        names = ", ".join(mod_id for mod_id, _ in dirty_views)
+        return QMessageBox.question(
+            self,
+            "Unsaved Changes",
+            f"Save unsaved changes before closing ({names})?",
+            QMessageBox.StandardButton.Save
+            | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Save,
+        )
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        """Prompt for unsaved documents and cleanly shut down services on exit."""
+        dirty_views = self._get_dirty_views()
+        if dirty_views:
+            choice = self._prompt_unsaved_changes(dirty_views)
+            if choice == QMessageBox.StandardButton.Cancel:
+                event.ignore()
+                return
+            if choice == QMessageBox.StandardButton.Save:
+                docs_dir = paths.get_documents_dir()
+                docs_dir.mkdir(parents=True, exist_ok=True)
+                for module_id, view in dirty_views:
+                    view.save_document(docs_dir / f"{module_id}.sf")
+
+        self._module_manager.teardown_all()
+        self._mqtt_service.stop()
+        self._db_manager.close_all()
+        event.accept()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        """Keep the floating ToastManager anchored to the bottom-right corner."""
+        super().resizeEvent(event)
+        self.toast_manager.reposition()

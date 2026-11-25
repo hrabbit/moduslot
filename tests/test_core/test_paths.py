@@ -99,7 +99,7 @@ def test_ensure_runtime_directories_creates_expected_tree(isolated_runtime_root:
 def test_cli_config_dir_override_creates_directories(tmp_path: Path, flag: str) -> None:
     """CLI --config-dir / -c sets the runtime root and bootstraps subdirectories."""
     override_dir = tmp_path / "cli_runtime"
-    exit_code = main([flag, str(override_dir)])
+    exit_code = main([flag, str(override_dir), "--no-gui"])
 
     assert exit_code == 0
     assert get_runtime_root() == override_dir.resolve()
@@ -115,10 +115,10 @@ def test_cli_without_config_dir_uses_default_root(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """CLI with no arguments bootstraps the default ~/.slotforge directory."""
+    """CLI with no config-dir bootstraps the default ~/.slotforge directory."""
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
 
-    exit_code = main([])
+    exit_code = main(["--no-gui"])
 
     assert exit_code == 0
     assert get_runtime_root() == tmp_path / ".slotforge"
@@ -143,7 +143,11 @@ def test_module_entrypoint_executes_main(
 ) -> None:
     """Running slotforge.__main__ as __main__ invokes main() and exits with 0."""
     override_dir = tmp_path / "runpy_runtime"
-    monkeypatch.setattr(sys, "argv", ["slotforge", "--config-dir", str(override_dir)])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["slotforge", "--config-dir", str(override_dir), "--no-gui"],
+    )
 
     with pytest.raises(SystemExit) as exc_info:
         runpy.run_module("slotforge.__main__", run_name="__main__")

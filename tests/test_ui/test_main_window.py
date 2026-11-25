@@ -1,0 +1,248 @@
+"""Unit and UI tests for slotforge.ui.main_window."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from PySide6.QtWidgets import QMessageBox
+from pytestqt.qtbot import QtBot
+
+from slotforge.core.theme import ThemeManager
+from slotforge.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata
+from slotforge.modules.loader import ModuleManager
+from slotforge.services.db import DatabaseManager
+from slotforge.services.event_bus import EventBus
+from slotforge.services.mqtt_service import MqttService
+from slotforge.ui.main_window import MainWindow
+
+_MODULE_SOURCE_TEMPLATE = """
+from pathlib import Path
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import QLabel
+from slotforge.modules.base import BaseEngine, BaseModule, BaseView
+
+
+class ModEngine(BaseEngine):
+    pass
+
+
+class ModView(BaseView):
+    def __init__(self, engine):
+        super().__init__(engine=engine)
+        self.dirty = False
+        self.saved_paths = []
+        self._action = QAction("{action_label}", self)
+        self._dock = QLabel("{dock_label}") if {has_dock} else None
+
+    def get_ribbon_actions(self):
+        return [self._action]
+
+    def get_dock_widget(self):
+        return self._dock
+
+    def is_dirty(self) -> bool:
+        return self.dirty
+
+    def save_document(self, path: Path) -> bool:
+        path.write_text("saved", encoding="utf-8")
+        self.saved_paths.append(path)
+        self.dirty = False
+        return True
+
+
+class ModClass(BaseModule):
+    def create_engine(self) -> BaseEngine:
+        return ModEngine()
+
+    def create_view(self, engine: BaseEngine) -> BaseView:
+        return ModView(engine=engine)
+"""
+
+
+def _create_test_module(
+    modules_dir: Path,
+    mod_id: str,
+    name: str,
+    *,
+    has_dock: bool,
+) -> None:
+    mod_dir = modules_dir / mod_id
+    mod_dir.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        "id": mod_id,
+        "name": name,
+        "version": "1.0.0",
+        "entry_point": "plugin:ModClass",
+        "dependencies": [],
+    }
+    (mod_dir / "module.json").write_text(json.dumps(manifest), encoding="utf-8")
+    source = _MODULE_SOURCE_TEMPLATE.format(
+        action_label=f"{name} Action",
+        dock_label=f"{name} Props",
+        has_dock=str(has_dock),
+    )
+    (mod_dir / "plugin.py").write_text(source, encoding="utf-8")
+
+
+def test_main_window_six_zones_module_switching_and_actions(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """MainWindow assembles 6 zones, switches modules non-destructively, and toggles UI state."""
+    modules_dir = isolated_runtime_root / "modules"
+    _create_test_module(modules_dir, "alpha", "Alpha", has_dock=True)
+    _create_test_module(modules_dir, "beta", "Beta", has_dock=False)
+
+    bus = EventBus()
+    db_mgr = DatabaseManager()
+    mqtt_svc = MqttService(event_bus=bus)
+    theme_mgr = ThemeManager()
+    mod_mgr = ModuleManager(
+        event_bus=bus,
+        db_manager=db_mgr,
+        search_dirs=[modules_dir],
+    )
+    mod_mgr.discover_modules()
+    assert mod_mgr.load_module("alpha") is True
+    assert mod_mgr.load_module("beta") is True
+
+    window = MainWindow(
+        event_bus=bus,
+        db_manager=db_mgr,
+        mqtt_service=mqtt_svc,
+        module_manager=mod_mgr,
+        theme_manager=theme_mgr,
+    )
+    qtbot.addWidget(window)
+    window.show()
+    window.resize(1100, 720)
+
+    active_events: list[str] = []
+    bus.active_module_changed.connect(active_events.append)
+
+    window.register_loaded_modules()
+    assert window.active_module_id == "alpha"
+    assert window.ribbon.action_count == 1
+    assert window.properties_dock.isVisible()
+    assert active_events == ["alpha"]
+
+    alpha_view = mod_mgr.get_view("alpha")
+    beta_view = mod_mgr.get_view("beta")
+    assert alpha_view is not None and beta_view is not None
+    assert alpha_view.is_active is True
+
+    # Switching to beta deactivates alpha non-destructively and hides dock (beta has no dock)
+    assert window.switch_to_module("beta") is True
+    assert alpha_view.is_active is False
+    assert beta_view.is_active is True
+    assert not window.properties_dock.isVisible()
+    assert active_events == ["alpha", "beta"]
+
+    # Unknown module returns False
+    assert window.switch_to_module("nonexistent") is False
+
+    # Menu actions: toggle theme, toggle inspector, about dialog
+    initial_theme = theme_mgr.current_theme
+    window.toggle_theme_action.trigger()
+    assert theme_mgr.current_theme != initial_theme
+
+    window.toggle_inspector_action.trigger()
+    assert window.inspector_drawer.is_open is True
+    window.toggle_inspector_action.trigger()
+    assert window.inspector_drawer.is_open is False
+
+    with patch.object(QMessageBox, "about") as mock_about:
+        window.about_action.trigger()
+        mock_about.assert_called_once()
+
+    # Clean close tears down modules, MQTT, and DB
+    window.close()
+    assert mod_mgr.get_all_modules() == {}
+
+
+def test_main_window_close_event_dirty_prompts(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """closeEvent prompts on dirty views: Cancel blocks close, Save persists, Discard closes."""
+    modules_dir = isolated_runtime_root / "modules"
+    _create_test_module(modules_dir, "editor", "Editor", has_dock=True)
+
+    bus = EventBus()
+    db_mgr = DatabaseManager()
+    mqtt_svc = MqttService(event_bus=bus)
+    mod_mgr = ModuleManager(
+        event_bus=bus,
+        db_manager=db_mgr,
+        search_dirs=[modules_dir],
+    )
+    mod_mgr.discover_modules()
+    assert mod_mgr.load_module("editor") is True
+
+    window = MainWindow(
+        event_bus=bus,
+        db_manager=db_mgr,
+        mqtt_service=mqtt_svc,
+        module_manager=mod_mgr,
+    )
+    qtbot.addWidget(window)
+    window.register_loaded_modules()
+    window.show()
+
+    editor_view = mod_mgr.get_view("editor")
+    assert editor_view is not None
+    editor_view.dirty = True
+
+    # Cancel prevents window close and keeps module loaded
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Cancel):
+        assert window.close() is False
+    assert window.isVisible()
+    assert "editor" in mod_mgr.get_all_modules()
+
+    # Save invokes save_document and completes graceful shutdown
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Save):
+        assert window.close() is True
+
+    saved_file = isolated_runtime_root / "documents" / "editor.sf"
+    assert saved_file.is_file()
+    assert mod_mgr.get_all_modules() == {}
+
+
+def test_main_window_cycle_theme_handles_empty_theme_list(
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """_cycle_theme exits safely if no themes are reported."""
+    theme_mgr = ThemeManager()
+    monkeypatch.setattr(theme_mgr, "get_available_themes", lambda: [])
+    window = MainWindow(theme_manager=theme_mgr)
+    qtbot.addWidget(window)
+    window._cycle_theme()
+    window.close()
+
+
+def test_main_window_switch_without_sidebar_entry(qtbot: QtBot) -> None:
+    """switch_to_module works cleanly even if module is not yet registered in NavSidebar."""
+
+    class _DummyModule(BaseModule):
+        def create_engine(self) -> BaseEngine:
+            return BaseEngine()
+
+        def create_view(self, engine: BaseEngine) -> BaseView:
+            return BaseView(engine=engine)
+
+    bus = EventBus()
+    db_mgr = DatabaseManager()
+    mod_mgr = ModuleManager(event_bus=bus, db_manager=db_mgr)
+    meta = ModuleMetadata(id="direct", name="Direct", version="1.0.0")
+    mod = _DummyModule(meta)
+    view = BaseView()
+
+    with patch.object(mod_mgr, "get_view", return_value=view):
+        window = MainWindow(event_bus=bus, db_manager=db_mgr, module_manager=mod_mgr)
+        qtbot.addWidget(window)
+        assert window.switch_to_module(mod.metadata.id) is True
+        window.close()
