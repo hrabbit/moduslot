@@ -1,0 +1,275 @@
+"""Unit tests for slotforge.services.mqtt_service."""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import paho.mqtt.client as mqtt
+import pytest
+from PySide6.QtWidgets import QApplication
+
+from slotforge.services.event_bus import EventBus
+from slotforge.services.mqtt_service import (
+    MqttConfig,
+    MqttMessage,
+    MqttService,
+    get_mqtt_service,
+    reset_mqtt_service,
+)
+
+
+def _make_mock_client() -> MagicMock:
+    client = MagicMock(spec=mqtt.Client)
+    client.publish.return_value = SimpleNamespace(rc=mqtt.MQTT_ERR_SUCCESS)
+    return client
+
+
+def test_config_defaults_and_disabled_start(qapp: QApplication) -> None:
+    """Disabled MqttConfig keeps service disconnected without opening a client."""
+    assert qapp is not None
+    bus = EventBus()
+    service = MqttService(event_bus=bus)
+    states: list[str] = []
+    bus.mqtt_status_changed.connect(states.append)
+
+    assert service.status == "disconnected"
+    assert service.config.host == "127.0.0.1"
+    assert service.config.port == 1883
+
+    with patch("slotforge.services.mqtt_service.mqtt.Client") as mock_cls:
+        service.start(MqttConfig(enabled=False))
+        mock_cls.assert_not_called()
+
+    assert service.status == "disconnected"
+    assert states == ["disconnected"]
+
+
+def test_lifecycle_connect_disconnect_and_error_states(qapp: QApplication) -> None:
+    """start/stop and paho callbacks transition status and relay to EventBus."""
+    assert qapp is not None
+    bus = EventBus()
+    service = MqttService(event_bus=bus)
+    bus_states: list[str] = []
+    bus.mqtt_status_changed.connect(bus_states.append)
+
+    mock_client = _make_mock_client()
+    service.subscribe("sensors/lane1", qos=1)
+
+    with patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client):
+        service.start(MqttConfig(host="192.168.1.10", port=1884, client_id="sf-test"))
+        mock_client.connect.assert_called_once_with("192.168.1.10", 1884, 60)
+        mock_client.loop_start.assert_called_once()
+        assert service.status == "connecting"
+
+        # Simulate successful broker connection
+        mock_client.on_connect(mock_client, None, None, SimpleNamespace(is_failure=False), None)
+        assert service.status == "connected"
+        mock_client.subscribe.assert_any_call("slotforge/toast", qos=0)
+        mock_client.subscribe.assert_any_call("slotforge/+/toast", qos=0)
+        mock_client.subscribe.assert_any_call("sensors/lane1", qos=1)
+
+        # Simulate rejected connection and unexpected/clean disconnects
+        mock_client.on_connect(mock_client, None, None, SimpleNamespace(is_failure=True), None)
+        assert service.status == "error"
+
+        mock_client.on_disconnect(mock_client, None, None, 1, None)
+        assert service.status == "error"
+
+        mock_client.on_disconnect(mock_client, None, None, 0, None)
+        assert service.status == "disconnected"
+
+        # Restarting while active stops existing client first
+        service.start()
+        assert mock_client.loop_stop.call_count == 1
+        assert mock_client.disconnect.call_count == 1
+
+        service.stop()
+        assert mock_client.loop_stop.call_count == 2
+        assert mock_client.disconnect.call_count == 2
+
+    assert bus_states[:4] == ["connecting", "connected", "error", "error"]
+
+
+def test_start_handles_connect_exception(qapp: QApplication) -> None:
+    """Connection errors during start() set status to error cleanly."""
+    assert qapp is not None
+    bus = EventBus()
+    service = MqttService(event_bus=bus)
+    mock_client = _make_mock_client()
+    mock_client.connect.side_effect = OSError("connection refused")
+
+    with patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client):
+        service.start()
+
+    assert service.status == "error"
+
+
+def test_publish_subscribe_and_activity_ticks(qapp: QApplication) -> None:
+    """Publishing and receiving decode payloads, update history, and emit activity_tick."""
+    assert qapp is not None
+    bus = EventBus()
+    service = MqttService(event_bus=bus)
+    mock_client = _make_mock_client()
+
+    received: list[MqttMessage] = []
+    published: list[MqttMessage] = []
+    ticks: list[int] = []
+    service.message_received.connect(received.append)
+    service.message_published.connect(published.append)
+    service.activity_tick.connect(lambda: ticks.append(1))
+
+    # Publishing while disconnected returns False
+    assert service.publish("track/cmd", "start") is False
+
+    with patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client):
+        service.start()
+        assert service.subscribe("track/telemetry", qos=1) is True
+        mock_client.on_connect(mock_client, None, None, 0, None)
+
+        assert service.publish("track/cmd", b"go", qos=1, retain=True) is True
+        assert len(published) == 1
+        assert published[0].direction == "outgoing"
+        assert published[0].payload == "go"
+        assert published[0].qos == 1
+        assert published[0].retain is True
+
+        # Failed publish rc returns False and does not record
+        mock_client.publish.return_value = SimpleNamespace(rc=mqtt.MQTT_ERR_NO_CONN)
+        assert service.publish("track/cmd", "fail") is False
+        assert len(published) == 1
+
+        # Incoming message callback
+        incoming = SimpleNamespace(
+            topic="track/telemetry",
+            payload=b'{"lap": 4}',
+            qos=0,
+            retain=False,
+        )
+        mock_client.on_message(mock_client, None, incoming)
+        assert len(received) == 1
+        assert received[0].direction == "incoming"
+        assert received[0].topic == "track/telemetry"
+        assert received[0].payload == '{"lap": 4}'
+
+        service.stop()
+
+    assert len(ticks) == 2
+
+    with pytest.raises(ValueError, match="non-empty"):
+        service.subscribe("   ")
+    with pytest.raises(ValueError, match="non-empty"):
+        service.publish("", "payload")
+
+
+def test_history_ring_buffer_filtering_and_clear(qapp: QApplication) -> None:
+    """Telemetry history enforces maxlen, supports prefix/search filters, and clears cleanly."""
+    assert qapp is not None
+    service = MqttService(event_bus=EventBus(), history_maxlen=3)
+    mock_client = _make_mock_client()
+
+    with patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client):
+        service.start()
+        mock_client.on_connect(mock_client, None, None, 0, None)
+
+        service.publish("sensors/lane1", "lap-1")
+        service.publish("sensors/lane2", "lap-2")
+        service.publish("race/state", "GREEN")
+        service.publish("sensors/lane1", "LAP-3")
+
+        history = service.get_history()
+        assert len(history) == 3
+        assert [m.payload for m in history] == ["lap-2", "GREEN", "LAP-3"]
+
+        by_prefix = service.get_history(topic_prefix="sensors/")
+        assert [m.payload for m in by_prefix] == ["lap-2", "LAP-3"]
+
+        by_search = service.get_history(search="green")
+        assert [m.topic for m in by_search] == ["race/state"]
+
+        service.clear_history()
+        assert service.get_history() == []
+        service.stop()
+
+
+def test_toast_topic_bridge_to_event_bus(qapp: QApplication) -> None:
+    """Incoming messages on slotforge/toast and slotforge/+/toast emit EventBus.toast_requested."""
+    assert qapp is not None
+    bus = EventBus()
+    service = MqttService(event_bus=bus)
+    toasts: list[tuple[str, str, str]] = []
+    bus.toast_requested.connect(lambda t, m, lvl: toasts.append((t, m, lvl)))
+
+    mock_client = _make_mock_client()
+    with patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client):
+        service.start()
+
+        # JSON toast on slotforge/toast
+        toast_payload_1 = json.dumps(
+            {"title": "Race Ready", "message": "Lights out", "level": "success"}
+        ).encode()
+        msg1 = SimpleNamespace(
+            topic="slotforge/toast",
+            payload=toast_payload_1,
+            qos=0,
+            retain=False,
+        )
+        mock_client.on_message(mock_client, None, msg1)
+
+        # JSON toast with invalid level on slotforge/<module>/toast falls back to info
+        toast_payload_2 = json.dumps(
+            {"title": "Timing", "message": "Sensor ok", "level": "invalid"}
+        ).encode()
+        msg2 = SimpleNamespace(
+            topic="slotforge/timing/toast",
+            payload=toast_payload_2,
+            qos=0,
+            retain=False,
+        )
+        mock_client.on_message(mock_client, None, msg2)
+
+        # Plain-text toast and non-dict JSON toast
+        msg3 = SimpleNamespace(
+            topic="slotforge/toast",
+            payload=b"Plain alert text",
+            qos=0,
+            retain=False,
+        )
+        msg4 = SimpleNamespace(
+            topic="slotforge/toast",
+            payload=b'["list-payload"]',
+            qos=0,
+            retain=False,
+        )
+        mock_client.on_message(mock_client, None, msg3)
+        mock_client.on_message(mock_client, None, msg4)
+
+        # Non-toast topic should not trigger toast_requested
+        msg5 = SimpleNamespace(
+            topic="slotforge/a/b/toast",
+            payload=b"ignored",
+            qos=0,
+            retain=False,
+        )
+        mock_client.on_message(mock_client, None, msg5)
+        service.stop()
+
+    assert toasts == [
+        ("Race Ready", "Lights out", "success"),
+        ("Timing", "Sensor ok", "info"),
+        ("MQTT Notification", "Plain alert text", "info"),
+        ("MQTT Notification", '["list-payload"]', "info"),
+    ]
+
+
+def test_mqtt_service_singleton_and_reset(qapp: QApplication) -> None:
+    """get_mqtt_service returns a singleton until reset_mqtt_service is called."""
+    assert qapp is not None
+    first = get_mqtt_service()
+    second = get_mqtt_service()
+    assert first is second
+
+    reset_mqtt_service()
+    third = get_mqtt_service()
+    assert third is not first

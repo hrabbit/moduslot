@@ -23,7 +23,7 @@
 ### Phase 2: Event Relays & Storage Services
 - [x] Implement `slotforge.services.event_bus` (Qt Signal/Slot toast, badge, and tab events).
 - [x] Implement `slotforge.services.db` (Module SQLite connection factory, WAL mode, migration runner).
-- [ ] Implement `slotforge.services.mqtt_service` (embedded daemon, port 1883, IP binding, QoS support).
+- [x] Implement `slotforge.services.mqtt_service` (embedded daemon, port 1883, IP binding, QoS support).
 
 ### Phase 3: Microkernel Contracts & Module Loader
 - [ ] Implement `BaseModule`, `BaseEngine`, and `BaseView` in `slotforge.core.base_module`.
@@ -56,3 +56,4 @@
 | 2026-11-25 | Phase 1 / Logger & i18n | Implemented `slotforge.core.logger` (5MB rotating file + stream handlers, `slotforge.*` hierarchy) and `slotforge.core.i18n` (3-tier resolution with bundled `assets/i18n/en.json`), plus isolated unit tests (100% coverage) | Phase 1 Step 2 logging and internationalization subsystems |
 | 2026-11-25 | Phase 1 / Theme Manager | Implemented `slotforge.core.theme` (`ThemeManager` with `Modern Dark`, `Modern Light`, `High Contrast`, user `.qss` discovery, live `apply_theme` + `theme_changed` signal) and unit tests (100% coverage), completing Phase 1 | Phase 1 Step 3 QSS theme engine and Phase 1 completion |
 | 2026-11-25 | Phase 2 / Event Bus & DB | Implemented `slotforge.services.event_bus` (`EventBus` Qt Signal/Slot singleton) and `slotforge.services.db` (`DatabaseManager` WAL-mode connection pool and atomic migration runner), plus unit tests (100% coverage) | Task 04 Phase 2 internal messaging and isolated SQLite persistence |
+| 2026-11-25 | Phase 2 / MQTT Service | Implemented `slotforge.services.mqtt_service` (`MqttService`, `MqttMessage`, `MqttConfig`, bounded telemetry history ring buffer, `EventBus` status/toast bridge, `activity_tick`), plus mocked unit tests (100% coverage), completing Phase 2 | Task 05 external MQTT hardware bridge and Phase 2 completion |

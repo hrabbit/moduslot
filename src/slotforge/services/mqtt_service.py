@@ -1,0 +1,345 @@
+"""MQTT hardware bridge, telemetry history buffer, and EventBus relay for SlotForge."""
+
+from __future__ import annotations
+
+import json
+import threading
+from collections import deque
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any, Literal
+
+import paho.mqtt.client as mqtt
+from PySide6.QtCore import QObject, Signal
+
+from slotforge.core.logger import get_logger
+from slotforge.services.event_bus import EventBus, get_event_bus
+
+_logger = get_logger("services.mqtt")
+
+DEFAULT_HISTORY_MAXLEN = 1000
+TOAST_TOPICS: tuple[str, ...] = ("slotforge/toast", "slotforge/+/toast")
+VALID_TOAST_LEVELS = frozenset({"info", "warning", "error", "success"})
+
+
+@dataclass(frozen=True, slots=True)
+class MqttMessage:
+    """Immutable record of an incoming or outgoing MQTT telemetry packet."""
+
+    timestamp: datetime
+    direction: Literal["incoming", "outgoing"]
+    topic: str
+    payload: str
+    qos: int = 0
+    retain: bool = False
+
+
+@dataclass(slots=True)
+class MqttConfig:
+    """Connection configuration for the SlotForge MQTT client."""
+
+    enabled: bool = True
+    host: str = "127.0.0.1"
+    port: int = 1883
+    keepalive: int = 60
+    client_id: str = "slotforge-core"
+
+
+def _is_toast_topic(topic: str) -> bool:
+    """Return True if ``topic`` matches ``slotforge/toast`` or ``slotforge/+/toast``."""
+    parts = topic.split("/")
+    if parts == ["slotforge", "toast"]:
+        return True
+    return len(parts) == 3 and parts[0] == "slotforge" and bool(parts[1]) and parts[2] == "toast"
+
+
+def _decode_payload(payload: str | bytes) -> str:
+    """Decode raw MQTT payload bytes into a UTF-8 string."""
+    if isinstance(payload, bytes):
+        return payload.decode("utf-8", errors="replace")
+    return payload
+
+
+def _parse_toast_payload(payload: str) -> tuple[str, str, str]:
+    """Parse a toast MQTT payload into ``(title, message, level)``."""
+    try:
+        parsed = json.loads(payload)
+    except json.JSONDecodeError:
+        return ("MQTT Notification", payload, "info")
+
+    if not isinstance(parsed, dict):
+        return ("MQTT Notification", payload, "info")
+
+    title = str(parsed.get("title", "Notification"))
+    message = str(parsed.get("message", payload))
+    raw_level = str(parsed.get("level", "info")).lower()
+    level = raw_level if raw_level in VALID_TOAST_LEVELS else "info"
+    return (title, message, level)
+
+
+def _is_reason_failure(reason_code: Any) -> bool:
+    """Check whether a paho-mqtt v2 ReasonCode or integer return code indicates failure."""
+    is_failure = getattr(reason_code, "is_failure", None)
+    if is_failure is not None:
+        return bool(is_failure)
+    return bool(reason_code != 0)
+
+
+class MqttService(QObject):
+    """External MQTT hardware bridge with bounded telemetry history and EventBus integration."""
+
+    status_changed = Signal(str)
+    message_received = Signal(MqttMessage)
+    message_published = Signal(MqttMessage)
+    activity_tick = Signal()
+
+    def __init__(
+        self,
+        event_bus: EventBus | None = None,
+        history_maxlen: int = DEFAULT_HISTORY_MAXLEN,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._lock = threading.RLock()
+        self._event_bus = event_bus if event_bus is not None else get_event_bus()
+        self._history: deque[MqttMessage] = deque(maxlen=history_maxlen)
+        self._config = MqttConfig()
+        self._status = "disconnected"
+        self._client: mqtt.Client | None = None
+        self._subscriptions: dict[str, int] = {}
+
+        self.status_changed.connect(self._event_bus.mqtt_status_changed.emit)
+
+    @property
+    def status(self) -> str:
+        """Return the current MQTT connection state."""
+        with self._lock:
+            return self._status
+
+    @property
+    def config(self) -> MqttConfig:
+        """Return the active MQTT configuration."""
+        with self._lock:
+            return self._config
+
+    def _set_status(self, new_status: str) -> None:
+        with self._lock:
+            self._status = new_status
+        self.status_changed.emit(new_status)
+
+    def _record_message(self, msg: MqttMessage) -> None:
+        with self._lock:
+            self._history.append(msg)
+
+    def get_history(
+        self,
+        search: str | None = None,
+        topic_prefix: str | None = None,
+    ) -> list[MqttMessage]:
+        """Return buffered telemetry messages optionally filtered by topic prefix and search."""
+        with self._lock:
+            items = list(self._history)
+
+        if topic_prefix:
+            items = [item for item in items if item.topic.startswith(topic_prefix)]
+
+        if search:
+            needle = search.lower()
+            items = [
+                item
+                for item in items
+                if needle in item.topic.lower() or needle in item.payload.lower()
+            ]
+
+        return items
+
+    def clear_history(self) -> None:
+        """Clear all buffered telemetry messages."""
+        with self._lock:
+            self._history.clear()
+
+    def start(self, config: MqttConfig | None = None) -> None:
+        """Connect to the configured MQTT broker and start the background network loop."""
+        if self._client is not None:
+            self.stop()
+
+        with self._lock:
+            if config is not None:
+                self._config = config
+            active_config = self._config
+
+        if not active_config.enabled:
+            self._set_status("disconnected")
+            return
+
+        client = mqtt.Client(
+            callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
+            client_id=active_config.client_id,
+        )
+        client.on_connect = self._on_connect
+        client.on_disconnect = self._on_disconnect
+        client.on_message = self._on_message
+
+        with self._lock:
+            self._client = client
+
+        self._set_status("connecting")
+        try:
+            client.connect(active_config.host, active_config.port, active_config.keepalive)
+            client.loop_start()
+        except Exception as exc:
+            _logger.error("Failed to start MQTT service: %s", exc)
+            with self._lock:
+                self._client = None
+            self._set_status("error")
+
+    def stop(self) -> None:
+        """Stop the background MQTT network loop and disconnect cleanly."""
+        with self._lock:
+            client = self._client
+            self._client = None
+
+        if client is not None:
+            client.loop_stop()
+            client.disconnect()
+            self._set_status("disconnected")
+
+    def subscribe(self, topic: str, qos: int = 0) -> bool:
+        """Subscribe to ``topic`` immediately if connected, or queue for connection."""
+        cleaned = topic.strip()
+        if not cleaned:
+            msg = "MQTT topic must be a non-empty string."
+            raise ValueError(msg)
+
+        with self._lock:
+            self._subscriptions[cleaned] = qos
+            client = self._client
+
+        if client is not None:
+            client.subscribe(cleaned, qos=qos)
+            return True
+        return False
+
+    def publish(
+        self,
+        topic: str,
+        payload: str | bytes,
+        qos: int = 0,
+        retain: bool = False,
+    ) -> bool:
+        """Publish a message to ``topic`` and record it in the telemetry buffer."""
+        cleaned = topic.strip()
+        if not cleaned:
+            msg = "MQTT topic must be a non-empty string."
+            raise ValueError(msg)
+
+        with self._lock:
+            client = self._client
+            connected = self._status == "connected"
+
+        if client is None or not connected:
+            _logger.warning("Cannot publish to %r: MQTT service is not connected.", cleaned)
+            return False
+
+        info = client.publish(cleaned, payload=payload, qos=qos, retain=retain)
+        rc = getattr(info, "rc", mqtt.MQTT_ERR_SUCCESS)
+        if rc != mqtt.MQTT_ERR_SUCCESS:
+            _logger.warning("MQTT publish to %r failed with rc=%s", cleaned, rc)
+            return False
+
+        mqtt_msg = MqttMessage(
+            timestamp=datetime.now(UTC),
+            direction="outgoing",
+            topic=cleaned,
+            payload=_decode_payload(payload),
+            qos=qos,
+            retain=retain,
+        )
+        self._record_message(mqtt_msg)
+        self.message_published.emit(mqtt_msg)
+        self.activity_tick.emit()
+        return True
+
+    def _on_connect(
+        self,
+        client: mqtt.Client,
+        userdata: Any,
+        flags: Any,
+        reason_code: Any,
+        properties: Any = None,
+    ) -> None:
+        del userdata, flags, properties
+        if _is_reason_failure(reason_code):
+            _logger.warning("MQTT connection rejected with reason_code=%s", reason_code)
+            self._set_status("error")
+            return
+
+        self._set_status("connected")
+        for toast_topic in TOAST_TOPICS:
+            client.subscribe(toast_topic, qos=0)
+
+        with self._lock:
+            pending = dict(self._subscriptions)
+        for topic, qos in pending.items():
+            client.subscribe(topic, qos=qos)
+
+    def _on_disconnect(
+        self,
+        client: mqtt.Client,
+        userdata: Any,
+        disconnect_flags: Any,
+        reason_code: Any,
+        properties: Any = None,
+    ) -> None:
+        del client, userdata, disconnect_flags, properties
+        if _is_reason_failure(reason_code):
+            _logger.warning("Unexpected MQTT disconnect with reason_code=%s", reason_code)
+            self._set_status("error")
+        else:
+            self._set_status("disconnected")
+
+    def _on_message(
+        self,
+        client: mqtt.Client,
+        userdata: Any,
+        message: Any,
+    ) -> None:
+        del client, userdata
+        payload_text = _decode_payload(message.payload)
+        mqtt_msg = MqttMessage(
+            timestamp=datetime.now(UTC),
+            direction="incoming",
+            topic=str(message.topic),
+            payload=payload_text,
+            qos=int(getattr(message, "qos", 0)),
+            retain=bool(getattr(message, "retain", False)),
+        )
+        self._record_message(mqtt_msg)
+        self.message_received.emit(mqtt_msg)
+        self.activity_tick.emit()
+
+        if _is_toast_topic(mqtt_msg.topic):
+            title, body, level = _parse_toast_payload(payload_text)
+            self._event_bus.toast_requested.emit(title, body, level)
+
+
+_mqtt_lock = threading.Lock()
+_mqtt_service_instance: MqttService | None = None
+
+
+def get_mqtt_service() -> MqttService:
+    """Return the process-wide ``MqttService`` singleton."""
+    global _mqtt_service_instance
+    with _mqtt_lock:
+        if _mqtt_service_instance is None:
+            _mqtt_service_instance = MqttService()
+        return _mqtt_service_instance
+
+
+def reset_mqtt_service() -> None:
+    """Stop and reset the global ``MqttService`` singleton (primarily for testing)."""
+    global _mqtt_service_instance
+    with _mqtt_lock:
+        if _mqtt_service_instance is not None:
+            _mqtt_service_instance.stop()
+            _mqtt_service_instance = None
