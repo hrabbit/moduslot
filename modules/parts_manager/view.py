@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import shiboken6
@@ -35,23 +37,9 @@ from PySide6.QtWidgets import (
 from modules.parts_manager.dock import PartsSpecificationsDock
 from modules.parts_manager.engine import PartsManagerEngine
 from modules.parts_manager.geometry import geometry_from_dict
+from slotforge.core.theme import ThemeManager, get_theme_manager
 from slotforge.modules.base import BaseView
 from slotforge.services.event_bus import EventBus
-
-# Standardized SlotForge Dark Theme & Technical Blueprint Tokens
-BG_CANVAS = "#0B0F19"
-SURFACE_DARK = "#111827"
-ROADBED_FILL = "#1F2937"
-BORDER_MUTED = "#374151"
-ACCENT_BLUE = "#38BDF8"
-ACCENT_BLUE_DARK = "#0284C7"
-RAIL_SILVER = "#E5E7EB"
-SLOT_DASH = "#9CA3AF"
-PORT_ORANGE = "#F77F00"
-SENSOR_GREEN = "#2EC4B6"
-SWITCH_RED = "#E63946"
-RECESSED_CYAN = "#00F5D4"
-GROOVE_DARK = "#050811"
 
 ISOMETRIC_ELEV_DEG = 32.0
 ISOMETRIC_AZIM_DEG = -60.0
@@ -59,6 +47,92 @@ ISOMETRIC_AZIM_DEG = -60.0
 VIEW_MODE_2D = "2d"
 VIEW_MODE_3D = "3d"
 VIEW_MODE_SPLIT = "split"
+
+
+@dataclass(frozen=True)
+class BlueprintThemePalette:
+    """Resolved ``QColor`` palette derived dynamically from ``ThemeManager`` design tokens."""
+
+    canvas_bg: QColor
+    surface_bg: QColor
+    roadbed_fill: QColor
+    border_subtle: QColor
+    grid_line: QColor
+    text_primary: QColor
+    text_secondary: QColor
+    hull_outline: QColor
+    accent_electric: QColor
+    port_accent: QColor
+    sensor_accent: QColor
+    switch_accent: QColor
+    slot_centerline: QColor
+    conductor_rail: QColor
+    recessed_floor: QColor
+    groove_dark: QColor
+    roadbed_bottom_3d: QColor
+    roadbed_side_3d: QColor
+    roadbed_top_3d: QColor
+
+    @classmethod
+    def from_tokens(cls, tokens: dict[str, str]) -> BlueprintThemePalette:
+        """Build a full 2D/3D canvas palette from a ``ThemeManager`` token dictionary."""
+        canvas_bg = QColor(tokens["bg_canvas"])
+        surface_bg = QColor(tokens["bg_surface"])
+        roadbed_fill = QColor(tokens["bg_card"])
+        border_subtle = QColor(tokens["border_subtle"])
+        text_primary = QColor(tokens["text_primary"])
+        text_secondary = QColor(tokens["text_secondary"])
+        hull_outline = QColor(tokens["border_focused"])
+        accent_electric = QColor(tokens["accent_electric"])
+        port_accent = QColor(tokens["accent_warning"])
+        sensor_accent = QColor(tokens["accent_success"])
+        switch_accent = QColor(tokens["accent_danger"])
+
+        grid_line = QColor(border_subtle)
+        grid_line.setAlpha(140)
+
+        is_light_surface = roadbed_fill.lightness() >= 128
+        if is_light_surface:
+            conductor_rail = QColor("#64748B")
+            slot_centerline = QColor(text_secondary)
+            groove_dark = QColor("#334155")
+            roadbed_bottom_3d = roadbed_fill.darker(120)
+            roadbed_side_3d = roadbed_fill.darker(110)
+        else:
+            conductor_rail = QColor("#E5E7EB")
+            slot_centerline = QColor("#D1D5DB")
+            groove_dark = canvas_bg.darker(140) if canvas_bg.lightness() > 0 else QColor("#050811")
+            roadbed_bottom_3d = (
+                surface_bg.darker(125) if surface_bg.lightness() > 0 else QColor("#0A0A0A")
+            )
+            roadbed_side_3d = (
+                roadbed_fill.darker(120) if roadbed_fill.lightness() > 0 else QColor("#141414")
+            )
+
+        roadbed_top_3d = QColor(roadbed_fill)
+        roadbed_top_3d.setAlpha(216)
+
+        return cls(
+            canvas_bg=canvas_bg,
+            surface_bg=surface_bg,
+            roadbed_fill=roadbed_fill,
+            border_subtle=border_subtle,
+            grid_line=grid_line,
+            text_primary=text_primary,
+            text_secondary=text_secondary,
+            hull_outline=hull_outline,
+            accent_electric=accent_electric,
+            port_accent=port_accent,
+            sensor_accent=sensor_accent,
+            switch_accent=switch_accent,
+            slot_centerline=slot_centerline,
+            conductor_rail=conductor_rail,
+            recessed_floor=QColor(hull_outline),
+            groove_dark=groove_dark,
+            roadbed_bottom_3d=roadbed_bottom_3d,
+            roadbed_side_3d=roadbed_side_3d,
+            roadbed_top_3d=roadbed_top_3d,
+        )
 
 
 def _sample_slot_curves(
@@ -129,38 +203,109 @@ def _project_isometric(
     return (u, v)
 
 
+def _polyline_to_path(
+    points: list[tuple[float, float]],
+    transform: Callable[[float, float], QPointF],
+) -> QPainterPath:
+    """Compile a sequence of 2D coordinates into a single continuous ``QPainterPath``."""
+    path = QPainterPath()
+    if not points:
+        return path
+    path.moveTo(transform(*points[0]))
+    for x, y in points[1:]:
+        path.lineTo(transform(x, y))
+    return path
+
+
 class Blueprint2DCanvas(QWidget):
     """2D Technical CAD Schematic canvas matching Fig 1 of the Technical Blueprint."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        theme_tokens: dict[str, str] | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setObjectName("Blueprint2DCanvas")
         self.setMinimumSize(240, 240)
         self._part: dict[str, Any] | None = None
+        tokens = theme_tokens if theme_tokens is not None else get_theme_manager().get_tokens()
+        self._palette = BlueprintThemePalette.from_tokens(tokens)
 
     @property
     def part(self) -> dict[str, Any] | None:
         """Return the currently rendered part definition."""
         return self._part
 
+    @property
+    def theme_palette(self) -> BlueprintThemePalette:
+        """Return the active resolved ``BlueprintThemePalette``."""
+        return self._palette
+
+    def apply_theme_tokens(self, tokens: dict[str, str]) -> None:
+        """Update canvas colors from ``ThemeManager`` tokens and trigger repaint."""
+        self._palette = BlueprintThemePalette.from_tokens(tokens)
+        self.update()
+
     def set_part(self, part: dict[str, Any] | None) -> None:
         """Assign the active part and trigger a repaint."""
         self._part = part
         self.update()
+
+    def make_rail_pen(self) -> QPen:
+        """Create the full-opacity solid pen used for straight, arc, and Bézier conductor rails."""
+        color = QColor(self._palette.conductor_rail)
+        color.setAlpha(255)
+        return QPen(
+            color,
+            1.5,
+            Qt.PenStyle.SolidLine,
+            Qt.PenCapStyle.RoundCap,
+            Qt.PenJoinStyle.RoundJoin,
+        )
+
+    def make_slot_pen(self) -> QPen:
+        """Create the full-opacity dashed pen used for guide slot centerlines."""
+        color = QColor(self._palette.slot_centerline)
+        color.setAlpha(255)
+        return QPen(
+            color,
+            1.5,
+            Qt.PenStyle.DashLine,
+            Qt.PenCapStyle.RoundCap,
+            Qt.PenJoinStyle.RoundJoin,
+        )
+
+    def build_slot_paths(
+        self,
+        slot: dict[str, Any],
+        to_screen: Callable[[float, float], QPointF],
+    ) -> tuple[QPainterPath, QPainterPath, QPainterPath]:
+        """Build unified ``QPainterPath`` objects for ``(center, left_rail, right_rail)``."""
+        center, left_rail, right_rail = _sample_slot_curves(slot)
+        if not center:
+            return QPainterPath(), QPainterPath(), QPainterPath()
+        return (
+            _polyline_to_path(center, to_screen),
+            _polyline_to_path(left_rail, to_screen),
+            _polyline_to_path(right_rail, to_screen),
+        )
 
     def paintEvent(self, event: QPaintEvent) -> None:
         del event
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         rect = self.rect()
-        painter.fillRect(rect, QColor(BG_CANVAS))
+        pal = self._palette
+        painter.fillRect(rect, pal.canvas_bg)
 
         # Outer card border
-        painter.setPen(QPen(QColor(BORDER_MUTED), 1.0))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(pal.border_subtle, 1.0))
         painter.drawRect(rect.adjusted(0, 0, -1, -1))
 
         if self._part is None:
-            painter.setPen(QColor(SLOT_DASH))
+            painter.setPen(pal.text_secondary)
             painter.drawText(
                 rect,
                 Qt.AlignmentFlag.AlignCenter,
@@ -171,7 +316,7 @@ class Blueprint2DCanvas(QWidget):
 
         poly_pts = _extract_polygon_points(self._part)
         if len(poly_pts) < 3:
-            painter.setPen(QColor(SLOT_DASH))
+            painter.setPen(pal.text_secondary)
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "Invalid Layer 1 Boundary")
             painter.end()
             return
@@ -224,33 +369,27 @@ class Blueprint2DCanvas(QWidget):
 
         # Layer 1: Roadbed boundary polygon
         qpoly = QPolygonF([to_screen(x, y) for x, y in poly_pts])
-        painter.setBrush(QBrush(QColor(ROADBED_FILL)))
-        painter.setPen(QPen(QColor(ACCENT_BLUE), 2.0))
+        painter.setBrush(QBrush(pal.roadbed_fill))
+        painter.setPen(QPen(pal.hull_outline, 2.0))
         painter.drawPolygon(qpoly)
 
         # Layer 3: Conductor rails & dashed slot centerlines
+        # Clear brush before stroking open paths so curved/Bézier paths never chord-fill.
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        rail_pen = self.make_rail_pen()
+        slot_pen = self.make_slot_pen()
         for slot in self._part.get("slots", []):
             if not isinstance(slot, dict):
                 continue
-            center, left_rail, right_rail = _sample_slot_curves(slot)
-            if not center:
+            slot_path, left_path, right_path = self.build_slot_paths(slot, to_screen)
+            if slot_path.isEmpty():
                 continue
 
-            rail_pen = QPen(QColor(RAIL_SILVER), 1.3)
             painter.setPen(rail_pen)
-            for rail_pts in (left_rail, right_rail):
-                path = QPainterPath()
-                path.moveTo(to_screen(*rail_pts[0]))
-                for pt in rail_pts[1:]:
-                    path.lineTo(to_screen(*pt))
-                painter.drawPath(path)
+            painter.drawPath(left_path)
+            painter.drawPath(right_path)
 
-            slot_pen = QPen(QColor(SLOT_DASH), 1.5, Qt.PenStyle.DashLine)
             painter.setPen(slot_pen)
-            slot_path = QPainterPath()
-            slot_path.moveTo(to_screen(*center[0]))
-            for pt in center[1:]:
-                slot_path.lineTo(to_screen(*pt))
             painter.drawPath(slot_path)
 
         # Layer 2: Connection Ports, outward normals, badges & terminal markers
@@ -271,15 +410,15 @@ class Blueprint2DCanvas(QWidget):
             half_w = 0.5 * width_mm
             face_start = to_screen(px - tx * half_w, py - ty * half_w)
             face_end = to_screen(px + tx * half_w, py + ty * half_w)
-            painter.setPen(QPen(QColor(PORT_ORANGE), 2.8))
+            painter.setPen(QPen(pal.port_accent, 2.8))
             painter.drawLine(face_start, face_end)
 
             # Outward normal arrow
             origin_pt = to_screen(px, py)
             tip_pt = to_screen(px + nx * arrow_len_mm, py + ny * arrow_len_mm)
-            painter.setPen(QPen(QColor(PORT_ORANGE), 2.0))
+            painter.setPen(QPen(pal.port_accent, 2.0))
             painter.drawLine(origin_pt, tip_pt)
-            self._draw_arrowhead(painter, origin_pt, tip_pt, QColor(PORT_ORANGE))
+            self._draw_arrowhead(painter, origin_pt, tip_pt, pal.port_accent)
 
             # Port badge
             port_id = str(port.get("port_id", ""))
@@ -290,8 +429,8 @@ class Blueprint2DCanvas(QWidget):
             self._draw_badge(painter, badge_center, port_id)
 
             # Circular terminal pin markers
-            painter.setBrush(QBrush(QColor(PORT_ORANGE)))
-            painter.setPen(QPen(QColor(BG_CANVAS), 1.0))
+            painter.setBrush(QBrush(pal.port_accent))
+            painter.setPen(QPen(pal.canvas_bg, 1.0))
             for term in port.get("terminals", []):
                 if not isinstance(term, dict):
                     continue
@@ -303,16 +442,16 @@ class Blueprint2DCanvas(QWidget):
         # Layer 4: Sensors & Switches overlays
         interaction = self._part.get("interaction", {})
         if isinstance(interaction, dict):
-            painter.setBrush(QBrush(QColor(SENSOR_GREEN)))
-            painter.setPen(QPen(QColor(BG_CANVAS), 1.0))
+            painter.setBrush(QBrush(pal.sensor_accent))
+            painter.setPen(QPen(pal.canvas_bg, 1.0))
             for sensor in interaction.get("sensors", []):
                 if isinstance(sensor, dict) and isinstance(sensor.get("position"), dict):
                     sp = sensor["position"]
                     s_pt = to_screen(float(sp.get("x", 0.0)), float(sp.get("y", 0.0)))
                     painter.drawEllipse(s_pt, 4.5, 4.5)
 
-            painter.setBrush(QBrush(QColor(SWITCH_RED)))
-            painter.setPen(QPen(QColor(BG_CANVAS), 1.0))
+            painter.setBrush(QBrush(pal.switch_accent))
+            painter.setPen(QPen(pal.canvas_bg, 1.0))
             for switch in interaction.get("switches", []):
                 if isinstance(switch, dict) and isinstance(switch.get("pivot_position"), dict):
                     pp = switch["pivot_position"]
@@ -335,7 +474,7 @@ class Blueprint2DCanvas(QWidget):
         title_font.setPointSize(9)
         title_font.setBold(True)
         painter.setFont(title_font)
-        painter.setPen(QColor("#F9FAFB"))
+        painter.setPen(pal.text_primary)
         painter.drawText(
             QRectF(rect.left() + 8, rect.top() + 6, rect.width() - 16, 20),
             Qt.AlignmentFlag.AlignCenter,
@@ -345,7 +484,7 @@ class Blueprint2DCanvas(QWidget):
         caption_font = QFont()
         caption_font.setPointSize(8)
         painter.setFont(caption_font)
-        painter.setPen(QColor(SLOT_DASH))
+        painter.setPen(pal.text_secondary)
         painter.drawText(
             QRectF(rect.left() + 8, rect.bottom() - 22, rect.width() - 16, 18),
             Qt.AlignmentFlag.AlignCenter,
@@ -361,12 +500,13 @@ class Blueprint2DCanvas(QWidget):
         max_x: float,
         min_y: float,
         max_y: float,
-        to_screen: Any,
+        to_screen: Callable[[float, float], QPointF],
     ) -> None:
+        pal = self._palette
         span = max(max_x - min_x, max_y - min_y)
         step = 50.0 if span <= 500.0 else 100.0
 
-        grid_pen = QPen(QColor("#1B2A4A"), 0.8)
+        grid_pen = QPen(pal.grid_line, 0.8)
         axis_font = QFont()
         axis_font.setPointSize(7)
         painter.setFont(axis_font)
@@ -382,7 +522,7 @@ class Blueprint2DCanvas(QWidget):
                     QPointF(p_top.x(), plot_rect.top()),
                     QPointF(p_bot.x(), plot_rect.bottom()),
                 )
-                painter.setPen(QColor(SLOT_DASH))
+                painter.setPen(pal.text_secondary)
                 painter.drawText(
                     QRectF(p_top.x() - 20, plot_rect.bottom() + 2, 40, 14),
                     Qt.AlignmentFlag.AlignCenter,
@@ -400,7 +540,7 @@ class Blueprint2DCanvas(QWidget):
                     QPointF(plot_rect.left(), p_left.y()),
                     QPointF(plot_rect.right(), p_left.y()),
                 )
-                painter.setPen(QColor(SLOT_DASH))
+                painter.setPen(pal.text_secondary)
                 painter.drawText(
                     QRectF(4, p_left.y() - 7, 40, 14),
                     Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
@@ -437,6 +577,7 @@ class Blueprint2DCanvas(QWidget):
     def _draw_badge(self, painter: QPainter, center: QPointF, text: str) -> None:
         if not text:
             return
+        pal = self._palette
         font = QFont()
         font.setPointSize(7)
         font.setBold(True)
@@ -444,44 +585,155 @@ class Blueprint2DCanvas(QWidget):
         w = max(42.0, len(text) * 6.5 + 10.0)
         h = 16.0
         box = QRectF(center.x() - w / 2.0, center.y() - h / 2.0, w, h)
-        painter.setBrush(QBrush(QColor(SURFACE_DARK)))
-        painter.setPen(QPen(QColor(ACCENT_BLUE), 1.0))
+        painter.setBrush(QBrush(pal.surface_bg))
+        painter.setPen(QPen(pal.hull_outline, 1.0))
         painter.drawRoundedRect(box, 3.0, 3.0)
-        painter.setPen(QColor("#F9FAFB"))
+        painter.setPen(pal.text_primary)
         painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
 
 
 class Blueprint3DCanvas(QWidget):
     """3D Isometric Extrusion canvas (elev=32°, azim=-60°) matching Fig 2 of Blueprint."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        theme_tokens: dict[str, str] | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setObjectName("Blueprint3DCanvas")
         self.setMinimumSize(240, 240)
         self._part: dict[str, Any] | None = None
+        tokens = theme_tokens if theme_tokens is not None else get_theme_manager().get_tokens()
+        self._palette = BlueprintThemePalette.from_tokens(tokens)
 
     @property
     def part(self) -> dict[str, Any] | None:
         """Return the currently rendered part definition."""
         return self._part
 
+    @property
+    def theme_palette(self) -> BlueprintThemePalette:
+        """Return the active resolved ``BlueprintThemePalette``."""
+        return self._palette
+
+    def apply_theme_tokens(self, tokens: dict[str, str]) -> None:
+        """Update canvas colors from ``ThemeManager`` tokens and trigger repaint."""
+        self._palette = BlueprintThemePalette.from_tokens(tokens)
+        self.update()
+
     def set_part(self, part: dict[str, Any] | None) -> None:
         """Assign the active part and trigger a repaint."""
         self._part = part
         self.update()
+
+    def make_floor_pen(self) -> QPen:
+        """Create the full-opacity dashed pen for recessed slot channel floors."""
+        color = QColor(self._palette.recessed_floor)
+        color.setAlpha(255)
+        return QPen(
+            color,
+            1.2,
+            Qt.PenStyle.DashLine,
+            Qt.PenCapStyle.RoundCap,
+            Qt.PenJoinStyle.RoundJoin,
+        )
+
+    def make_groove_pen(self) -> QPen:
+        """Create the full-opacity solid pen for the surface slot mouth groove."""
+        color = QColor(self._palette.groove_dark)
+        color.setAlpha(255)
+        return QPen(
+            color,
+            2.4,
+            Qt.PenStyle.SolidLine,
+            Qt.PenCapStyle.RoundCap,
+            Qt.PenJoinStyle.RoundJoin,
+        )
+
+    def make_rail_pen(self) -> QPen:
+        """Create the full-opacity solid pen for extruded metallic conductor rails."""
+        color = QColor(self._palette.conductor_rail)
+        color.setAlpha(255)
+        return QPen(
+            color,
+            1.6,
+            Qt.PenStyle.SolidLine,
+            Qt.PenCapStyle.RoundCap,
+            Qt.PenJoinStyle.RoundJoin,
+        )
+
+    def build_extrusion_geometry(self, part: dict[str, Any]) -> dict[str, Any] | None:
+        """Build 3D roadbed vertices, side quads, and per-slot extruded polylines."""
+        poly_pts = _extract_polygon_points(part)
+        if len(poly_pts) < 3:
+            return None
+
+        surface = part.get("surface", {})
+        thickness = float(surface.get("thickness_mm", 8.0)) if isinstance(surface, dict) else 8.0
+        z_visual = thickness * 2.2
+
+        bottom_vertices = [(x, y, 0.0) for x, y in poly_pts]
+        top_vertices = [(x, y, z_visual) for x, y in poly_pts]
+        side_quads: list[list[tuple[float, float, float]]] = []
+        n_pts = len(poly_pts)
+        for idx in range(n_pts):
+            x0, y0 = poly_pts[idx]
+            x1, y1 = poly_pts[(idx + 1) % n_pts]
+            side_quads.append(
+                [
+                    (x0, y0, 0.0),
+                    (x1, y1, 0.0),
+                    (x1, y1, z_visual),
+                    (x0, y0, z_visual),
+                ]
+            )
+
+        slots_3d: list[dict[str, Any]] = []
+        for slot in part.get("slots", []):
+            if not isinstance(slot, dict):
+                continue
+            center, left_rail, right_rail = _sample_slot_curves(slot)
+            if not center:
+                continue
+            profile = slot.get("profile", {})
+            slot_depth = (
+                float(profile.get("slot_depth_mm", 7.0)) if isinstance(profile, dict) else 7.0
+            )
+            z_floor = max(1.0, z_visual - slot_depth * 1.6)
+            slots_3d.append(
+                {
+                    "slot_id": str(slot.get("slot_id", "")),
+                    "floor": [(x, y, z_floor) for x, y in center],
+                    "groove": [(x, y, z_visual + 0.2) for x, y in center],
+                    "left_rail": [(x, y, z_visual + 0.35) for x, y in left_rail],
+                    "right_rail": [(x, y, z_visual + 0.35) for x, y in right_rail],
+                }
+            )
+
+        return {
+            "thickness_mm": thickness,
+            "z_visual": z_visual,
+            "bottom_vertices": bottom_vertices,
+            "top_vertices": top_vertices,
+            "side_quads": side_quads,
+            "slots": slots_3d,
+        }
 
     def paintEvent(self, event: QPaintEvent) -> None:
         del event
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         rect = self.rect()
-        painter.fillRect(rect, QColor(BG_CANVAS))
+        pal = self._palette
+        painter.fillRect(rect, pal.canvas_bg)
 
-        painter.setPen(QPen(QColor(BORDER_MUTED), 1.0))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(pal.border_subtle, 1.0))
         painter.drawRect(rect.adjusted(0, 0, -1, -1))
 
         if self._part is None:
-            painter.setPen(QColor(SLOT_DASH))
+            painter.setPen(pal.text_secondary)
             painter.drawText(
                 rect,
                 Qt.AlignmentFlag.AlignCenter,
@@ -490,22 +742,21 @@ class Blueprint3DCanvas(QWidget):
             painter.end()
             return
 
-        poly_pts = _extract_polygon_points(self._part)
-        if len(poly_pts) < 3:
-            painter.setPen(QColor(SLOT_DASH))
+        extrusion = self.build_extrusion_geometry(self._part)
+        if extrusion is None:
+            painter.setPen(pal.text_secondary)
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "Invalid Layer 1 Boundary")
             painter.end()
             return
 
-        surface = self._part.get("surface", {})
-        thickness = float(surface.get("thickness_mm", 8.0)) if isinstance(surface, dict) else 8.0
-        # Visually amplify Z slightly when part footprint is very large so extrusion reads clearly
-        z_visual = thickness * 2.2
+        thickness = float(extrusion["thickness_mm"])
+        z_visual = float(extrusion["z_visual"])
+        bottom_vertices: list[tuple[float, float, float]] = extrusion["bottom_vertices"]
+        top_vertices: list[tuple[float, float, float]] = extrusion["top_vertices"]
 
-        projected_all: list[tuple[float, float]] = []
-        for x, y in poly_pts:
-            projected_all.append(_project_isometric(x, y, 0.0))
-            projected_all.append(_project_isometric(x, y, z_visual))
+        projected_all: list[tuple[float, float]] = [
+            _project_isometric(x, y, z) for x, y, z in (*bottom_vertices, *top_vertices)
+        ]
 
         us = [p[0] for p in projected_all]
         vs = [p[1] for p in projected_all]
@@ -530,81 +781,53 @@ class Blueprint3DCanvas(QWidget):
             u, v = _project_isometric(x, y, z)
             return QPointF(cx_s + (u - cu) * scale, cy_s - (v - cv) * scale)
 
+        def polyline_3d_to_path(pts: list[tuple[float, float, float]]) -> QPainterPath:
+            path = QPainterPath()
+            if not pts:
+                return path
+            path.moveTo(project_pt(*pts[0]))
+            for vx, vy, vz in pts[1:]:
+                path.lineTo(project_pt(vx, vy, vz))
+            return path
+
         # 1. Bottom roadbed face (Z = 0)
-        bot_poly = QPolygonF([project_pt(x, y, 0.0) for x, y in poly_pts])
-        painter.setBrush(QBrush(QColor("#0E1528")))
-        painter.setPen(QPen(QColor("#1B2A4A"), 0.8))
+        bot_poly = QPolygonF([project_pt(*v) for v in bottom_vertices])
+        painter.setBrush(QBrush(pal.roadbed_bottom_3d))
+        painter.setPen(QPen(pal.border_subtle, 0.8))
         painter.drawPolygon(bot_poly)
 
         # 2. Perimeter side-wall bevels (Z = 0 to Z = z_visual)
-        n_pts = len(poly_pts)
-        painter.setBrush(QBrush(QColor("#141F3A")))
-        painter.setPen(QPen(QColor(ACCENT_BLUE), 0.7))
-        for idx in range(n_pts):
-            x0, y0 = poly_pts[idx]
-            x1, y1 = poly_pts[(idx + 1) % n_pts]
-            quad = QPolygonF(
-                [
-                    project_pt(x0, y0, 0.0),
-                    project_pt(x1, y1, 0.0),
-                    project_pt(x1, y1, z_visual),
-                    project_pt(x0, y0, z_visual),
-                ]
-            )
-            painter.drawPolygon(quad)
+        painter.setBrush(QBrush(pal.roadbed_side_3d))
+        painter.setPen(QPen(pal.hull_outline, 0.7))
+        for quad_verts in extrusion["side_quads"]:
+            painter.drawPolygon(QPolygonF([project_pt(*v) for v in quad_verts]))
 
         # 3. Translucent top roadbed face (Z = z_visual)
-        top_poly = QPolygonF([project_pt(x, y, z_visual) for x, y in poly_pts])
-        top_fill = QColor("#1C2541")
-        top_fill.setAlpha(212)
-        painter.setBrush(QBrush(top_fill))
-        painter.setPen(QPen(QColor(ACCENT_BLUE), 1.6))
+        top_poly = QPolygonF([project_pt(*v) for v in top_vertices])
+        painter.setBrush(QBrush(pal.roadbed_top_3d))
+        painter.setPen(QPen(pal.hull_outline, 1.6))
         painter.drawPolygon(top_poly)
 
         # 4. Recessed slot depth floors, surface groove & extruded metallic rails
-        for slot in self._part.get("slots", []):
-            if not isinstance(slot, dict):
-                continue
-            center, left_rail, right_rail = _sample_slot_curves(slot)
-            if not center:
-                continue
+        # Clear brush before stroking open 3D paths so curved/Bézier slots never wash out.
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        floor_pen = self.make_floor_pen()
+        groove_pen = self.make_groove_pen()
+        rail_pen = self.make_rail_pen()
 
-            profile = slot.get("profile", {})
-            slot_depth = (
-                float(profile.get("slot_depth_mm", 7.0)) if isinstance(profile, dict) else 7.0
-            )
-            z_floor = max(1.0, z_visual - slot_depth * 1.6)
-
-            # Recessed channel floor (visible through translucent top)
-            floor_pen = QPen(QColor(RECESSED_CYAN), 1.2, Qt.PenStyle.DashLine)
+        for slot_geom in extrusion["slots"]:
             painter.setPen(floor_pen)
-            floor_path = QPainterPath()
-            floor_path.moveTo(project_pt(center[0][0], center[0][1], z_floor))
-            for cx_p, cy_p in center[1:]:
-                floor_path.lineTo(project_pt(cx_p, cy_p, z_floor))
-            painter.drawPath(floor_path)
+            painter.drawPath(polyline_3d_to_path(slot_geom["floor"]))
 
-            # Flanking extruded metallic conductor rails
-            rail_pen = QPen(QColor(RAIL_SILVER), 1.6)
-            painter.setPen(rail_pen)
-            for rail_pts in (left_rail, right_rail):
-                r_path = QPainterPath()
-                r_path.moveTo(project_pt(rail_pts[0][0], rail_pts[0][1], z_visual + 0.35))
-                for rx_p, ry_p in rail_pts[1:]:
-                    r_path.lineTo(project_pt(rx_p, ry_p, z_visual + 0.35))
-                painter.drawPath(r_path)
-
-            # Surface slot mouth groove
-            groove_pen = QPen(QColor(GROOVE_DARK), 2.6)
             painter.setPen(groove_pen)
-            groove_path = QPainterPath()
-            groove_path.moveTo(project_pt(center[0][0], center[0][1], z_visual + 0.2))
-            for cx_p, cy_p in center[1:]:
-                groove_path.lineTo(project_pt(cx_p, cy_p, z_visual + 0.2))
-            painter.drawPath(groove_path)
+            painter.drawPath(polyline_3d_to_path(slot_geom["groove"]))
+
+            painter.setPen(rail_pen)
+            painter.drawPath(polyline_3d_to_path(slot_geom["left_rail"]))
+            painter.drawPath(polyline_3d_to_path(slot_geom["right_rail"]))
 
         # 5. Port normal indicators on extruded face
-        painter.setPen(QPen(QColor(PORT_ORANGE), 2.0))
+        painter.setPen(QPen(pal.port_accent, 2.0))
         for port in self._part.get("ports", []):
             if not isinstance(port, dict):
                 continue
@@ -624,7 +847,7 @@ class Blueprint3DCanvas(QWidget):
         title_font.setPointSize(9)
         title_font.setBold(True)
         painter.setFont(title_font)
-        painter.setPen(QColor("#F9FAFB"))
+        painter.setPen(pal.text_primary)
         painter.drawText(
             QRectF(rect.left() + 8, rect.top() + 6, rect.width() - 16, 20),
             Qt.AlignmentFlag.AlignCenter,
@@ -634,7 +857,7 @@ class Blueprint3DCanvas(QWidget):
         caption_font = QFont()
         caption_font.setPointSize(8)
         painter.setFont(caption_font)
-        painter.setPen(QColor(SLOT_DASH))
+        painter.setPen(pal.text_secondary)
         painter.drawText(
             QRectF(rect.left() + 8, rect.bottom() - 22, rect.width() - 16, 18),
             Qt.AlignmentFlag.AlignCenter,
@@ -652,18 +875,26 @@ class PartsManagerView(BaseView):
         engine: PartsManagerEngine,
         dock: PartsSpecificationsDock | None = None,
         event_bus: EventBus | None = None,
+        theme_manager: ThemeManager | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(engine=engine, parent=parent)
         self.setObjectName("PartsManagerView")
         self._parts_engine = engine
         self._event_bus = event_bus
-        self._dock = dock if dock is not None else PartsSpecificationsDock(self)
+        self._theme_manager = theme_manager if theme_manager is not None else get_theme_manager()
+        self._dock = (
+            dock
+            if dock is not None
+            else PartsSpecificationsDock(self, theme_manager=self._theme_manager)
+        )
         self._view_mode = VIEW_MODE_SPLIT
         self._selected_part: dict[str, Any] | None = None
 
         self._build_ui()
         self._build_ribbon_actions()
+        self._theme_manager.theme_changed.connect(self._on_theme_changed)
+        self.apply_theme(self._theme_manager.current_theme)
 
     @property
     def view_mode(self) -> str:
@@ -674,6 +905,27 @@ class PartsManagerView(BaseView):
     def dock(self) -> PartsSpecificationsDock:
         """Return the Four-Layer Technical Specifications dock widget."""
         return self._dock
+
+    @property
+    def theme_manager(self) -> ThemeManager:
+        """Return the ``ThemeManager`` driving this view's palette."""
+        return self._theme_manager
+
+    @Slot(str)
+    def _on_theme_changed(self, theme_name: str) -> None:
+        if not shiboken6.isValid(self):
+            return
+        self.apply_theme(theme_name)
+
+    def apply_theme(self, theme_name: str | None = None) -> None:
+        """Apply design tokens from ``ThemeManager`` to both canvases and the dock."""
+        tokens = self._theme_manager.get_tokens(theme_name)
+        if shiboken6.isValid(self.canvas_2d):
+            self.canvas_2d.apply_theme_tokens(tokens)
+        if shiboken6.isValid(self.canvas_3d):
+            self.canvas_3d.apply_theme_tokens(tokens)
+        if shiboken6.isValid(self._dock):
+            self._dock.apply_theme_tokens(tokens)
 
     def _build_ui(self) -> None:
         root_layout = QHBoxLayout(self)
@@ -687,16 +939,15 @@ class PartsManagerView(BaseView):
         nav_panel.setObjectName("CatalogNavPanel")
         nav_panel.setMinimumWidth(240)
         nav_panel.setMaximumWidth(360)
-        nav_panel.setStyleSheet(
-            f"QWidget#CatalogNavPanel {{ background-color: {SURFACE_DARK}; "
-            f"border-right: 1px solid {BORDER_MUTED}; }}"
-        )
         nav_layout = QVBoxLayout(nav_panel)
         nav_layout.setContentsMargins(8, 8, 8, 8)
         nav_layout.setSpacing(6)
 
         header_label = QLabel("Parts Catalog", nav_panel)
-        header_label.setStyleSheet("color: #F9FAFB; font-weight: 700; font-size: 13px;")
+        header_font = QFont()
+        header_font.setPointSize(10)
+        header_font.setBold(True)
+        header_label.setFont(header_font)
         nav_layout.addWidget(header_label)
 
         self.search_input = QLineEdit(nav_panel)
@@ -730,12 +981,15 @@ class PartsManagerView(BaseView):
         nav_layout.addWidget(self.catalog_tree, 1)
 
         self.catalog_count_label = QLabel("0 parts", nav_panel)
-        self.catalog_count_label.setStyleSheet("color: #9CA3AF; font-size: 11px;")
+        self.catalog_count_label.setProperty("role", "secondary")
+        count_font = QFont()
+        count_font.setPointSize(8)
+        self.catalog_count_label.setFont(count_font)
         nav_layout.addWidget(self.catalog_count_label)
 
         # Central viewport: mode toggles + 2D / 3D blueprint canvases
         canvas_panel = QWidget(self.main_splitter)
-        canvas_panel.setStyleSheet(f"background-color: {BG_CANVAS};")
+        canvas_panel.setObjectName("BlueprintCanvasPanel")
         canvas_layout = QVBoxLayout(canvas_panel)
         canvas_layout.setContentsMargins(8, 8, 8, 8)
         canvas_layout.setSpacing(8)
@@ -761,9 +1015,10 @@ class PartsManagerView(BaseView):
         toggle_bar.addStretch(1)
         canvas_layout.addLayout(toggle_bar)
 
+        initial_tokens = self._theme_manager.get_tokens()
         self.blueprint_splitter = QSplitter(Qt.Orientation.Horizontal, canvas_panel)
-        self.canvas_2d = Blueprint2DCanvas(self.blueprint_splitter)
-        self.canvas_3d = Blueprint3DCanvas(self.blueprint_splitter)
+        self.canvas_2d = Blueprint2DCanvas(self.blueprint_splitter, theme_tokens=initial_tokens)
+        self.canvas_3d = Blueprint3DCanvas(self.blueprint_splitter, theme_tokens=initial_tokens)
         self.blueprint_splitter.addWidget(self.canvas_2d)
         self.blueprint_splitter.addWidget(self.canvas_3d)
         self.blueprint_splitter.setSizes([500, 500])

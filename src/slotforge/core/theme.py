@@ -141,6 +141,43 @@ QStatusBar {{
     border-top: 1px solid {border_subtle};
 }}
 
+QDockWidget {{
+    background-color: {bg_surface};
+    color: {text_primary};
+    border: 1px solid {border_subtle};
+}}
+
+QDockWidget::title {{
+    background-color: {bg_card};
+    color: {text_primary};
+    padding: 6px 8px;
+    font-weight: 600;
+    border-bottom: 1px solid {border_subtle};
+}}
+
+QScrollArea {{
+    background-color: {bg_surface};
+    border: none;
+}}
+
+QTableWidget, QTreeWidget {{
+    background-color: {bg_surface};
+    alternate-background-color: {bg_card};
+    color: {text_primary};
+    gridline-color: {border_subtle};
+    border: 1px solid {border_subtle};
+    selection-background-color: {accent_electric};
+    selection-color: #FFFFFF;
+}}
+
+QHeaderView::section {{
+    background-color: {bg_card};
+    color: {text_secondary};
+    border: 1px solid {border_subtle};
+    padding: 4px 6px;
+    font-weight: 600;
+}}
+
 QWidget[status="success"] {{
     color: {accent_success};
 }}
@@ -174,6 +211,13 @@ class ThemeManager(QObject):
     def current_theme(self) -> str:
         """Return the name of the currently active theme."""
         return self._current_theme
+
+    def get_tokens(self, theme_name: str | None = None) -> dict[str, str]:
+        """Return a copy of the design token dictionary for ``theme_name`` or active theme."""
+        name = theme_name if theme_name is not None else self._current_theme
+        if name in _THEME_TOKENS:
+            return dict(_THEME_TOKENS[name])
+        return dict(_THEME_TOKENS[DEFAULT_THEME])
 
     def get_available_themes(self) -> list[str]:
         """Return built-in theme names combined with discovered user ``.qss`` themes."""
