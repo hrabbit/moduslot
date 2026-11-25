@@ -1,0 +1,9 @@
+{
+  "app.name": "SlotForge",
+  "common.ok": "OK",
+  "common.cancel": "Cancel",
+  "common.save": "Save",
+  "common.close": "Close",
+  "status.ready": "Ready",
+  "laps.remaining": "{count} laps remaining"
+}

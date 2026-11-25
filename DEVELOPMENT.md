@@ -1,0 +1,57 @@
+# SlotForge Master Development Plan
+
+## 1. Architectural Guardrails (Non-Negotiable)
+- **GUI Framework**: PySide6 (Qt6).
+- **Architecture**: Microkernel. The core has zero static knowledge of modules.
+- **Threading**: Long-running engine tasks run on worker QThreads, completely decoupled from views.
+- **Storage**: Project workspaces in `~/.slotforge/documents/`; high-frequency data in isolated `~/.slotforge/data/<module_id>.db` (WAL mode).
+- **Messaging**: Internal UI events use Qt Signals/Slots (`EventBus`); external hardware communication uses the embedded MQTT daemon (port 1883).
+- **Code Quality**: Ruff formatting/linting with ZERO `# noqa` suppressions allowed. Minimum 90% Pytest line/branch coverage.
+- **Virtual Environment**: All execution and dependencies run inside Python venv.
+
+---
+
+## 2. Implementation Phases & Status
+
+### Phase 1: Environment Bootstrapping & Core Foundations
+- [x] Initialize Python venv and configure `pyproject.toml` (Ruff rules, Pytest coverage >= 90%).
+- [x] Implement `slotforge.core.paths` (~/.slotforge/ cross-platform resolution and bootstrap).
+- [x] Implement `slotforge.core.logger` (rotating log in ~/.slotforge/logs/).
+- [x] Implement `slotforge.core.i18n` (3-tier translation pipeline with ~/.slotforge/languages/ overrides).
+- [x] Implement `slotforge.core.theme` (QSS engine supporting built-in and ~/.slotforge/themes/).
+
+### Phase 2: Event Relays & Storage Services
+- [ ] Implement `slotforge.services.event_bus` (Qt Signal/Slot toast, badge, and tab events).
+- [ ] Implement `slotforge.services.db` (Module SQLite connection factory, WAL mode, migration runner).
+- [ ] Implement `slotforge.services.mqtt_service` (embedded daemon, port 1883, IP binding, QoS support).
+
+### Phase 3: Microkernel Contracts & Module Loader
+- [ ] Implement `BaseModule`, `BaseEngine`, and `BaseView` in `slotforge.core.base_module`.
+- [ ] Implement `slotforge.core.loader` (directory scanner for `modules/` and `~/.slotforge/modules/`).
+- [ ] Implement `slotforge.core.resolver` (SemVer dependency checking and failure isolation).
+
+### Phase 4: Desktop Shell UI (PySide6)
+- [ ] Implement `SlotForgeMainWindow` (6-zone responsive layout).
+- [ ] Implement `sidebar.py` (56px vertical nav bar with 3px blue active strip).
+- [ ] Implement `ribbon.py` (76px contextual action bar).
+- [ ] Implement `dock_manager.py` (280px dockable/floatable properties panel).
+- [ ] Implement `status_bar.py` (active module chip, engine badges, MQTT LED globe indicator).
+- [ ] Implement `message_pane.py` (slide-out MQTT telemetry drawer).
+- [ ] Implement `toast.py` (acrylic floating notifications).
+- [ ] Implement Preferences dialog (General, MQTT, Modules ordering, Module preferences).
+
+### Phase 5: Bundled Modules & End-to-End Integration
+- [ ] Implement default `dashboard` module (`engine.py`, `view.py`, `manifest.json`).
+- [ ] Implement safe application exit protocol (`is_dirty()` queries on closeEvent).
+- [ ] Final end-to-end integration test suite verifying 90% coverage.
+
+---
+
+## 3. Session Change Log & Decision History
+<!-- AGENT MUST APPEND EVERY CHANGE HERE UPON COMPLETION -->
+| Date | Phase / Component | Summary of Changes | Rationale / Prompt Trigger |
+| :--- | :--- | :--- | :--- |
+| YYYY-MM-DD | Setup | Initialized repository schema | Initial architecture sign-off |
+| 2026-11-25 | Phase 1 / Core Foundations | Created `.gitignore`, `pyproject.toml`, `.venv`, `slotforge.core.paths`, CLI `--config-dir`/`--version` entrypoint in `slotforge.__main__`, and unit tests | Phase 1 Step 1 bootstrapping, runtime path resolution, and CLI override |
+| 2026-11-25 | Phase 1 / Logger & i18n | Implemented `slotforge.core.logger` (5MB rotating file + stream handlers, `slotforge.*` hierarchy) and `slotforge.core.i18n` (3-tier resolution with bundled `assets/i18n/en.json`), plus isolated unit tests (100% coverage) | Phase 1 Step 2 logging and internationalization subsystems |
+| 2026-11-25 | Phase 1 / Theme Manager | Implemented `slotforge.core.theme` (`ThemeManager` with `Modern Dark`, `Modern Light`, `High Contrast`, user `.qss` discovery, live `apply_theme` + `theme_changed` signal) and unit tests (100% coverage), completing Phase 1 | Phase 1 Step 3 QSS theme engine and Phase 1 completion |

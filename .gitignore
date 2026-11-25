@@ -1,0 +1,34 @@
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+
+# PySide6 / Qt artifacts
+*.ui.py
+*.qrc.py
+
+# Virtual environments
+.venv/
+env/
+venv/
+
+# SQLite runtime databases
+*.db
+*.db-wal
+*.db-shm
+
+# Build, distribution, and cache directories
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage*
+htmlcov/
+
+# Operating system noise
+.DS_Store
+Thumbs.db
+
+Notebook/
+slotforge_watch.py
