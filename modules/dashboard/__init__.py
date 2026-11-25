@@ -1,0 +1,1 @@
+"""SlotForge default Dashboard module."""

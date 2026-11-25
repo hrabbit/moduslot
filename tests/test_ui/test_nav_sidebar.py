@@ -70,3 +70,21 @@ def test_nav_sidebar_invalid_and_duplicate_ids(qtbot: QtBot) -> None:
 
     with pytest.raises(KeyError, match="Unknown module_id"):
         sidebar.set_active_module("missing_module")
+
+
+def test_nav_sidebar_pinned_module_stays_at_top_across_add_and_reorder(qtbot: QtBot) -> None:
+    """Pinned modules remain permanently anchored at index 0 above dynamic modules."""
+    sidebar = NavSidebar()
+    qtbot.addWidget(sidebar)
+
+    sidebar.add_module_button("track_designer", "", "Track Designer")
+    sidebar.add_module_button("race_manager", "", "Race Manager")
+    btn_dash = sidebar.add_module_button("dashboard", "grid", "Dashboard", pinned=True)
+
+    assert sidebar.pinned_module_ids == ["dashboard"]
+    assert btn_dash.property("pinned") is True
+    assert sidebar.module_ids == ["dashboard", "track_designer", "race_manager"]
+
+    # Reordering dynamic modules cannot dislodge the pinned top anchor
+    sidebar.reorder_modules(["race_manager", "track_designer", "dashboard"])
+    assert sidebar.module_ids == ["dashboard", "race_manager", "track_designer"]

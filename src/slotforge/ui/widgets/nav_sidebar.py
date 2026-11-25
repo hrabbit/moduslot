@@ -64,6 +64,7 @@ class NavSidebar(QWidget):
         self._layout.addWidget(self.preferences_button)
 
         self._buttons: dict[str, QToolButton] = {}
+        self._pinned_module_ids: list[str] = []
         self._active_module_id: str | None = None
 
     @property
@@ -76,8 +77,25 @@ class NavSidebar(QWidget):
         """Return registered module IDs in visual order."""
         return list(self._buttons.keys())
 
-    def add_module_button(self, module_id: str, icon_name: str, label: str) -> QToolButton:
-        """Register a module navigation button on the rail."""
+    @property
+    def pinned_module_ids(self) -> list[str]:
+        """Return module IDs permanently pinned to the top of the rail."""
+        return list(self._pinned_module_ids)
+
+    def add_module_button(
+        self,
+        module_id: str,
+        icon_name: str,
+        label: str,
+        *,
+        pinned: bool = False,
+    ) -> QToolButton:
+        """Register a module navigation button on the rail.
+
+        Buttons registered with ``pinned=True`` remain anchored at the top of
+        the navigation rail above all dynamic modules, including across reorder
+        operations.
+        """
         cleaned_id = module_id.strip()
         if not cleaned_id:
             msg = "module_id must be a non-empty string."
@@ -104,17 +122,33 @@ class NavSidebar(QWidget):
             button.setText(fallback_text)
 
         button.setProperty("active", False)
+        button.setProperty("pinned", pinned)
         button.setStyleSheet(_INACTIVE_BTN_STYLE)
         button.clicked.connect(lambda _checked=False, mid=cleaned_id: self._on_button_clicked(mid))
 
-        insert_index = len(self._buttons)
-        self._layout.insertWidget(insert_index, button)
-        self._buttons[cleaned_id] = button
+        if pinned:
+            insert_index = len(self._pinned_module_ids)
+            self._layout.insertWidget(insert_index, button)
+            self._pinned_module_ids.append(cleaned_id)
+            reordered: dict[str, QToolButton] = {}
+            for pid in self._pinned_module_ids:
+                reordered[pid] = button if pid == cleaned_id else self._buttons[pid]
+            for mid, btn in self._buttons.items():
+                if mid not in reordered:
+                    reordered[mid] = btn
+            self._buttons = reordered
+        else:
+            insert_index = len(self._buttons)
+            self._layout.insertWidget(insert_index, button)
+            self._buttons[cleaned_id] = button
         return button
 
     def reorder_modules(self, ordered_ids: list[str]) -> None:
-        """Reorder registered module buttons on the rail to match ``ordered_ids``."""
-        new_order: list[str] = []
+        """Reorder registered module buttons on the rail to match ``ordered_ids``.
+
+        Pinned modules remain anchored at the top of the rail in their pinned order.
+        """
+        new_order: list[str] = [pid for pid in self._pinned_module_ids if pid in self._buttons]
         for mod_id in ordered_ids:
             if mod_id in self._buttons and mod_id not in new_order:
                 new_order.append(mod_id)

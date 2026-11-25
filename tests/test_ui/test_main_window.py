@@ -246,3 +246,44 @@ def test_main_window_switch_without_sidebar_entry(qtbot: QtBot) -> None:
         qtbot.addWidget(window)
         assert window.switch_to_module(mod.metadata.id) is True
         window.close()
+
+
+def test_main_window_pins_dashboard_at_top_and_handles_event_bus_switches(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """MainWindow pins dashboard at top of NavSidebar and handles EventBus module switches."""
+    modules_dir = isolated_runtime_root / "modules"
+    _create_test_module(modules_dir, "alpha", "Alpha", has_dock=False)
+    _create_test_module(modules_dir, "dashboard", "Dashboard", has_dock=False)
+
+    bus = EventBus()
+    db_mgr = DatabaseManager()
+    mqtt_svc = MqttService(event_bus=bus)
+    mod_mgr = ModuleManager(
+        event_bus=bus,
+        db_manager=db_mgr,
+        search_dirs=[modules_dir],
+    )
+    mod_mgr.discover_modules()
+    assert mod_mgr.load_module("alpha") is True
+    assert mod_mgr.load_module("dashboard") is True
+
+    window = MainWindow(
+        event_bus=bus,
+        db_manager=db_mgr,
+        mqtt_service=mqtt_svc,
+        module_manager=mod_mgr,
+    )
+    qtbot.addWidget(window)
+    window.register_loaded_modules()
+
+    # Dashboard is pinned at index 0 and selected as the initial active workspace
+    assert window.nav_sidebar.module_ids == ["dashboard", "alpha"]
+    assert window.nav_sidebar.pinned_module_ids == ["dashboard"]
+    assert window.active_module_id == "dashboard"
+
+    # External EventBus.active_module_changed switches active workspace cleanly
+    bus.active_module_changed.emit("alpha")
+    assert window.active_module_id == "alpha"
+    window.close()

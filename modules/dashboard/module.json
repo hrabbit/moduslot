@@ -1,0 +1,10 @@
+{
+  "id": "dashboard",
+  "name": "Dashboard",
+  "version": "1.0.0",
+  "description": "System overview, hardware telemetry status, and quick-launch portal.",
+  "author": "SlotForge Team",
+  "icon": "grid",
+  "entry_point": "modules.dashboard.module:DashboardModule",
+  "dependencies": []
+}

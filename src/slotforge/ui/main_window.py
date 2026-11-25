@@ -72,6 +72,7 @@ class MainWindow(QMainWindow):
         self._setup_central_shell()
         self._setup_properties_dock()
         self._setup_status_bar_and_toasts()
+        self._event_bus.active_module_changed.connect(self._on_external_module_switch)
 
     @property
     def active_module_id(self) -> str | None:
@@ -178,7 +179,8 @@ class MainWindow(QMainWindow):
     def register_loaded_modules(self) -> None:
         """Populate the sidebar and workspace stack from loaded ``ModuleManager`` modules."""
         first_module_id: str | None = None
-        for module_id, module in self._module_manager.get_all_modules().items():
+        loaded_modules = self._module_manager.get_all_modules()
+        for module_id, module in loaded_modules.items():
             if first_module_id is None:
                 first_module_id = module_id
             if module_id not in self.nav_sidebar.module_ids:
@@ -186,13 +188,20 @@ class MainWindow(QMainWindow):
                     module_id=module_id,
                     icon_name=module.metadata.icon,
                     label=module.metadata.name,
+                    pinned=(module_id == "dashboard"),
                 )
             view = self._module_manager.get_view(module_id)
             if view is not None and self.workspace_stack.indexOf(view) == -1:
                 self.workspace_stack.addWidget(view)
 
         if self._active_module_id is None and first_module_id is not None:
-            self.switch_to_module(first_module_id)
+            initial_id = "dashboard" if "dashboard" in loaded_modules else first_module_id
+            self.switch_to_module(initial_id)
+
+    def _on_external_module_switch(self, module_id: str) -> None:
+        """Respond to module switch requests emitted on ``EventBus.active_module_changed``."""
+        if module_id != self._active_module_id:
+            self.switch_to_module(module_id)
 
     def switch_to_module(self, module_id: str) -> bool:
         """Switch the active central view non-destructively and update ribbon/dock."""

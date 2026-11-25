@@ -1,0 +1,45 @@
+"""Microkernel entry point for the default Dashboard module."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from modules.dashboard.engine import DashboardEngine
+from modules.dashboard.view import DashboardView
+from slotforge.core.i18n import get_i18n
+from slotforge.modules.base import BaseEngine, BaseModule, BaseView
+from slotforge.services.db import DatabaseManager
+from slotforge.services.event_bus import EventBus
+
+_I18N_DIR = Path(__file__).resolve().parent / "i18n"
+
+
+class DashboardModule(BaseModule):
+    """Core default Dashboard module providing system overview and quick launch."""
+
+    def create_engine(self) -> BaseEngine:
+        """Instantiate the background ``DashboardEngine``."""
+        return DashboardEngine()
+
+    def create_view(self, engine: BaseEngine) -> BaseView:
+        """Instantiate the dark-card ``DashboardView`` wired to ``engine``."""
+        if not isinstance(engine, DashboardEngine):
+            msg = f"Expected DashboardEngine, got {type(engine).__name__}."
+            raise TypeError(msg)
+        return DashboardView(engine=engine, event_bus=self._event_bus)
+
+    def initialize(self, event_bus: EventBus, db_manager: DatabaseManager) -> None:
+        """Register dashboard i18n dictionaries, wire engine and view, and seed summary."""
+        i18n = get_i18n()
+        if _I18N_DIR.is_dir():
+            for lang_file in sorted(_I18N_DIR.glob("*.json")):
+                if lang_file.is_file():
+                    i18n.register_module_dictionary(
+                        self.metadata.id,
+                        lang_file.stem,
+                        lang_file,
+                    )
+
+        super().initialize(event_bus=event_bus, db_manager=db_manager)
+        if isinstance(self._engine, DashboardEngine):
+            self._engine.refresh_summary()
