@@ -43,8 +43,11 @@ ignore-names = ["closeEvent", "resizeEvent", "drawBackground", "wheelEvent", "mo
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--cov=src/slotforge --cov-report=term-missing --cov-fail-under=90"
+addopts = "--cov=src --cov=modules --cov-report=term-missing --cov-report=html:htmlcov --cov-fail-under=90"
 
 [tool.coverage.run]
 branch = true
-source = ["src/slotforge"]
+source = ["src", "modules"]
+
+[tool.coverage.html]
+directory = "htmlcov"

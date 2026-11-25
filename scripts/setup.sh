@@ -33,6 +33,6 @@ echo "Upgrading pip and installing SlotForge in editable mode with dev dependenc
 
 echo "Running pre-flight quality verification (ruff & pytest)..."
 "${REPO_ROOT}/.venv/bin/ruff" check .
-"${REPO_ROOT}/.venv/bin/pytest"
+"${REPO_ROOT}/.venv/bin/pytest" --cov=src --cov=modules --cov-report=term-missing --cov-report=html:htmlcov --cov-fail-under=90
 
 echo "SlotForge environment setup complete. Activate with: source .venv/bin/activate"

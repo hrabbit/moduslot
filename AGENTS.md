@@ -56,7 +56,8 @@ No task is considered complete until all quality gates pass without exception:
   - **Zero Suppression Rule**: The use of `# noqa`, `# type: ignore`, or inline linter suppression comments is strictly forbidden. Fix the underlying architectural or typing issue natively.
 * **Coverage Mandate (Pytest)**:
   - Maintain a minimum of **90% branch and line coverage** across all packages:
-    `pytest --cov=src --cov-fail-under=90`
+    `pytest --cov=src --cov=modules --cov-report=term-missing --cov-report=html --cov-fail-under=90`
+  - Developers and agents can inspect `htmlcov/index.html` to pinpoint uncovered branches or missing test cases.
   - Every new module, service, or class must be accompanied by comprehensive unit and integration tests under `tests/`.
 * **Test Isolation**:
   - Automated tests must NEVER modify or pollute the user's real `~/.slotforge/` directory. Always isolate filesystem fixtures using `tmp_path` or `monkeypatch`.
@@ -72,7 +73,7 @@ Immediately after generating or modifying code, execute this closing sequence in
 1. **Run Validation Commands**:
    - `ruff check .`
    - `ruff format --check .`
-   - `pytest --cov=src --cov-fail-under=90`
+   - `pytest --cov=src --cov=modules --cov-report=term-missing --cov-report=html --cov-fail-under=90`
 2. **Update DEVELOPMENT.md**:
    - Mark completed tasks with an `[x]`.
    - Append an itemized entry to the **Session Change Log** table:

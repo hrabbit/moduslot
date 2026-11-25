@@ -23,7 +23,8 @@ dist/
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
-.coverage*
+.coverage
+.coverage.*
 htmlcov/
 
 # Operating system noise

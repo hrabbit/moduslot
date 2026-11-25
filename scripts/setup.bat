@@ -45,7 +45,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-.venv\Scripts\pytest.exe
+.venv\Scripts\pytest.exe --cov=src --cov=modules --cov-report=term-missing --cov-report=html:htmlcov --cov-fail-under=90
 if errorlevel 1 (
     popd
     exit /b 1
