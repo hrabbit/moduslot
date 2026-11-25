@@ -24,8 +24,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "mqtt": {
         "enabled": True,
+        "auto_start": True,
         "host": "127.0.0.1",
         "port": 1883,
+        "bind_interface": "Localhost (127.0.0.1)",
+        "custom_ip": "",
     },
     "modules": {
         "enabled_order": ["track_designer"],

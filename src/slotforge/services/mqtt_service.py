@@ -158,7 +158,13 @@ class MqttService(QObject):
         with self._lock:
             self._history.clear()
 
-    def start(self, config: MqttConfig | None = None) -> None:
+    def start(
+        self,
+        config: MqttConfig | None = None,
+        *,
+        host: str | None = None,
+        port: int | None = None,
+    ) -> bool:
         """Connect to the configured MQTT broker and start the background network loop."""
         if self._client is not None:
             self.stop()
@@ -166,11 +172,15 @@ class MqttService(QObject):
         with self._lock:
             if config is not None:
                 self._config = config
+            if host is not None:
+                self._config.host = host
+            if port is not None:
+                self._config.port = port
             active_config = self._config
 
         if not active_config.enabled:
             self._set_status("disconnected")
-            return
+            return False
 
         client = mqtt.Client(
             callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
@@ -192,6 +202,8 @@ class MqttService(QObject):
             with self._lock:
                 self._client = None
             self._set_status("error")
+            return False
+        return True
 
     def stop(self) -> None:
         """Stop the background MQTT network loop and disconnect cleanly."""

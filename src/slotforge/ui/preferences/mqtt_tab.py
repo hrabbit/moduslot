@@ -8,6 +8,7 @@ from typing import Any
 from PySide6.QtCore import QRegularExpression
 from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFormLayout,
     QGroupBox,
@@ -51,6 +52,18 @@ class MqttTab(QWidget):
         form.setContentsMargins(16, 24, 16, 16)
         form.setSpacing(12)
 
+        self.auto_start_checkbox = QCheckBox(
+            "Start MQTT service automatically on application startup",
+            self.broker_group,
+        )
+        self.auto_start_checkbox.setObjectName("auto_start_checkbox")
+        self.auto_start_checkbox.setToolTip(
+            "When enabled, SlotForge will launch the MQTT service immediately during "
+            "application boot."
+        )
+        self.auto_start_checkbox.setChecked(True)
+        form.addRow(self.auto_start_checkbox)
+
         self.port_spinbox = QSpinBox(self.broker_group)
         self.port_spinbox.setObjectName("mqtt_port_spinbox")
         self.port_spinbox.setRange(MQTT_MIN_PORT, MQTT_MAX_PORT)
@@ -85,7 +98,10 @@ class MqttTab(QWidget):
         self.host_combo.currentTextChanged.connect(self._on_host_preset_changed)
         self.custom_ip_edit.textChanged.connect(self._update_validation_feedback)
 
-    def _on_group_toggled(self, _checked: bool) -> None:
+    def _on_group_toggled(self, checked: bool) -> None:
+        self.auto_start_checkbox.setEnabled(checked)
+        if not checked:
+            self.auto_start_checkbox.setChecked(False)
         self._sync_custom_ip_state(clear_on_disable=False)
 
     def _on_host_preset_changed(self, _text: str) -> None:
@@ -122,7 +138,11 @@ class MqttTab(QWidget):
 
     def load_from_config(self, mqtt_cfg: dict[str, Any]) -> None:
         """Populate controls from the ``mqtt`` configuration section."""
-        self.broker_group.setChecked(bool(mqtt_cfg.get("enabled", True)))
+        enabled = bool(mqtt_cfg.get("enabled", True))
+        self.broker_group.setChecked(enabled)
+        auto_start = bool(mqtt_cfg.get("auto_start", True))
+        self.auto_start_checkbox.setChecked(auto_start if enabled else False)
+        self.auto_start_checkbox.setEnabled(enabled)
 
         raw_port = int(mqtt_cfg.get("port", MQTT_DEFAULT_PORT))
         clamped_port = max(MQTT_MIN_PORT, min(MQTT_MAX_PORT, raw_port))
@@ -142,9 +162,13 @@ class MqttTab(QWidget):
     def export_config(self) -> dict[str, Any]:
         """Export current tab values as an ``mqtt`` configuration dictionary."""
         preset = str(self.host_combo.currentData() or "127.0.0.1")
-        host = self.custom_ip_edit.text().strip() if preset == "custom" else preset
+        custom_ip = self.custom_ip_edit.text().strip() if preset == "custom" else ""
+        host = custom_ip if preset == "custom" else preset
         return {
             "enabled": self.broker_group.isChecked(),
+            "auto_start": self.auto_start_checkbox.isChecked(),
             "host": host,
             "port": self.port_spinbox.value(),
+            "bind_interface": self.host_combo.currentText(),
+            "custom_ip": custom_ip,
         }

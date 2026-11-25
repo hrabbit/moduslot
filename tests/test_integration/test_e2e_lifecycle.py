@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
+import paho.mqtt.client as mqtt
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox
 from pytestqt.qtbot import QtBot
@@ -13,8 +14,11 @@ from modules.dashboard.view import DashboardView
 from modules.race_manager.view import RaceManagerView
 from modules.track_designer.view import TrackDesignerView
 from slotforge.__main__ import bootstrap_application
+from slotforge.core.config import get_config_manager
 from slotforge.modules.loader import get_module_manager
 from slotforge.services.db import get_db_manager
+from slotforge.services.event_bus import get_event_bus
+from slotforge.services.mqtt_service import get_mqtt_service
 
 
 def test_e2e_boot_and_mount_all_reference_modules(
@@ -194,3 +198,96 @@ def test_e2e_worker_thread_db_and_log_cleanup(
     assert log_file.is_file()
     log_contents = log_file.read_text(encoding="utf-8")
     assert "Starting SlotForge safe shutdown sequence." in log_contents
+
+
+def test_e2e_mqtt_auto_start_enabled_and_status_bar_sync(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """Booting with mqtt.auto_start=True launches MQTT and updates AppStatusBar LED."""
+    assert isolated_runtime_root.name == ".slotforge"
+    mock_client = MagicMock(spec=mqtt.Client)
+
+    def _simulate_connect(*_args: object, **_kwargs: object) -> None:
+        mock_client.on_connect(mock_client, None, None, 0, None)
+
+    mock_client.connect.side_effect = _simulate_connect
+
+    with patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client):
+        _app, window = bootstrap_application([], no_mqtt=False, search_dirs=[])
+        qtbot.addWidget(window)
+        try:
+            mqtt_service = get_mqtt_service()
+            mock_client.connect.assert_called_once_with("127.0.0.1", 1883, 60)
+            mock_client.loop_start.assert_called_once()
+            assert mqtt_service.status == "connected"
+            assert window.app_status_bar.mqtt_state == "connected"
+            assert "#10B981" in window.app_status_bar._mqtt_dot.styleSheet()
+        finally:
+            window.close()
+
+
+def test_e2e_mqtt_auto_start_failure_emits_warning_toast(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """Failed MQTT auto-start sets error status and emits a warning toast."""
+    assert isolated_runtime_root.name == ".slotforge"
+    mock_client = MagicMock(spec=mqtt.Client)
+    mock_client.connect.side_effect = OSError("connection refused")
+
+    bus = get_event_bus()
+    toasts: list[tuple[str, str, str]] = []
+    bus.toast_requested.connect(lambda t, m, lvl: toasts.append((t, m, lvl)))
+
+    with patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client):
+        _app, window = bootstrap_application([], no_mqtt=False, search_dirs=[])
+        qtbot.addWidget(window)
+        try:
+            assert get_mqtt_service().status == "error"
+            assert window.app_status_bar.mqtt_state == "error"
+            assert "#EF4444" in window.app_status_bar._mqtt_dot.styleSheet()
+            assert (
+                "MQTT Warning",
+                "Failed to auto-start MQTT service. Check Preferences.",
+                "warning",
+            ) in toasts
+        finally:
+            window.close()
+
+
+def test_e2e_mqtt_auto_start_disabled_and_cli_no_mqtt_override(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """auto_start=False and --no-mqtt both skip MQTT startup cleanly."""
+    assert isolated_runtime_root.name == ".slotforge"
+    cfg_mgr = get_config_manager()
+    cfg_data = cfg_mgr.load_config()
+    cfg_data["mqtt"]["enabled"] = True
+    cfg_data["mqtt"]["auto_start"] = False
+    assert cfg_mgr.save_config(cfg_data) is True
+
+    with patch("slotforge.services.mqtt_service.mqtt.Client") as mock_cls:
+        _app, window = bootstrap_application([], no_mqtt=False, search_dirs=[])
+        qtbot.addWidget(window)
+        try:
+            mock_cls.assert_not_called()
+            assert get_mqtt_service().status == "disconnected"
+            assert window.app_status_bar.mqtt_state == "disconnected"
+        finally:
+            window.close()
+
+    # Re-enable auto_start in config, then verify --no-mqtt overrides it
+    cfg_data["mqtt"]["auto_start"] = True
+    assert cfg_mgr.save_config(cfg_data) is True
+
+    with patch("slotforge.services.mqtt_service.mqtt.Client") as mock_cls:
+        _app2, window2 = bootstrap_application([], no_mqtt=True, search_dirs=[])
+        qtbot.addWidget(window2)
+        try:
+            mock_cls.assert_not_called()
+            assert get_mqtt_service().status == "disconnected"
+            assert window2.app_status_bar.mqtt_state == "disconnected"
+        finally:
+            window2.close()

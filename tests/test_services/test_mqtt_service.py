@@ -39,7 +39,7 @@ def test_config_defaults_and_disabled_start(qapp: QApplication) -> None:
     assert service.config.port == 1883
 
     with patch("slotforge.services.mqtt_service.mqtt.Client") as mock_cls:
-        service.start(MqttConfig(enabled=False))
+        assert service.start(MqttConfig(enabled=False)) is False
         mock_cls.assert_not_called()
 
     assert service.status == "disconnected"
@@ -58,7 +58,8 @@ def test_lifecycle_connect_disconnect_and_error_states(qapp: QApplication) -> No
     service.subscribe("sensors/lane1", qos=1)
 
     with patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client):
-        service.start(MqttConfig(host="192.168.1.10", port=1884, client_id="sf-test"))
+        started = service.start(MqttConfig(host="192.168.1.10", port=1884, client_id="sf-test"))
+        assert started is True
         mock_client.connect.assert_called_once_with("192.168.1.10", 1884, 60)
         mock_client.loop_start.assert_called_once()
         assert service.status == "connecting"
@@ -101,8 +102,10 @@ def test_start_handles_connect_exception(qapp: QApplication) -> None:
     mock_client.connect.side_effect = OSError("connection refused")
 
     with patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client):
-        service.start()
+        assert service.start(host="10.0.0.2", port=1885) is False
 
+    assert service.config.host == "10.0.0.2"
+    assert service.config.port == 1885
     assert service.status == "error"
 
 

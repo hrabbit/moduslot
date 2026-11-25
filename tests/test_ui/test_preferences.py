@@ -115,6 +115,13 @@ def test_mqtt_tab_host_presets_custom_ip_validation_and_port_limits(qtbot: QtBot
     assert tab.port_spinbox.minimum() == 1024
     assert tab.port_spinbox.maximum() == 65535
     assert tab.port_spinbox.value() == 1883
+    assert tab.auto_start_checkbox.objectName() == "auto_start_checkbox"
+    assert (
+        tab.auto_start_checkbox.text() == "Start MQTT service automatically on application startup"
+    )
+    assert "application boot" in tab.auto_start_checkbox.toolTip()
+    assert tab.auto_start_checkbox.isChecked() is True
+    assert tab.auto_start_checkbox.isEnabled() is True
     assert tab.custom_ip_edit.isEnabled() is False
     assert tab.is_valid() is True
 
@@ -130,25 +137,48 @@ def test_mqtt_tab_host_presets_custom_ip_validation_and_port_limits(qtbot: QtBot
     tab.host_combo.setCurrentText("Localhost (127.0.0.1)")
     assert tab.custom_ip_edit.isEnabled() is False
 
-    # Toggling checkable group box off/on preserves disabled state on non-custom preset
+    # Toggling checkable group box off disables and unchecks auto_start_checkbox
     tab.broker_group.setChecked(False)
     assert tab.custom_ip_edit.isEnabled() is False
+    assert tab.auto_start_checkbox.isEnabled() is False
+    assert tab.auto_start_checkbox.isChecked() is False
     tab.broker_group.setChecked(True)
     assert tab.custom_ip_edit.isEnabled() is False
+    assert tab.auto_start_checkbox.isEnabled() is True
 
     # Select All Interfaces preset via config
-    tab.load_from_config({"enabled": False, "host": "0.0.0.0", "port": 99999})
+    tab.load_from_config({"enabled": False, "auto_start": True, "host": "0.0.0.0", "port": 99999})
     assert tab.broker_group.isChecked() is False
+    assert tab.auto_start_checkbox.isEnabled() is False
+    assert tab.auto_start_checkbox.isChecked() is False
     assert tab.port_spinbox.value() == 65535
     assert tab.custom_ip_edit.isEnabled() is False
-    assert tab.export_config() == {"enabled": False, "host": "0.0.0.0", "port": 65535}
+    assert tab.export_config() == {
+        "enabled": False,
+        "auto_start": False,
+        "host": "0.0.0.0",
+        "port": 65535,
+        "bind_interface": "All (0.0.0.0)",
+        "custom_ip": "",
+    }
 
-    # Select Custom Static IP via config
-    tab.load_from_config({"enabled": True, "host": "192.168.10.25", "port": 1884})
+    # Select Custom Static IP via config with auto_start disabled
+    tab.load_from_config(
+        {"enabled": True, "auto_start": False, "host": "192.168.10.25", "port": 1884}
+    )
+    assert tab.auto_start_checkbox.isEnabled() is True
+    assert tab.auto_start_checkbox.isChecked() is False
     assert tab.custom_ip_edit.isEnabled() is True
     assert tab.custom_ip_edit.text() == "192.168.10.25"
     assert tab.is_valid() is True
-    assert tab.export_config() == {"enabled": True, "host": "192.168.10.25", "port": 1884}
+    assert tab.export_config() == {
+        "enabled": True,
+        "auto_start": False,
+        "host": "192.168.10.25",
+        "port": 1884,
+        "bind_interface": "Custom",
+        "custom_ip": "192.168.10.25",
+    }
 
     # Invalid custom IP fails validation and shows feedback
     tab.custom_ip_edit.setText("999.1.2.3")
@@ -377,6 +407,7 @@ def test_preferences_dialog_apply_ok_cancel_and_live_propagation(
         assert toast_events[-1][2] == "warning"
 
         # Fix custom IP and change general + module order settings
+        dialog.mqtt_tab.auto_start_checkbox.setChecked(False)
         dialog.mqtt_tab.custom_ip_edit.setText("10.0.0.5")
         dialog.mqtt_tab.port_spinbox.setValue(1885)
         dialog.general_tab.units_combo.setCurrentIndex(
@@ -412,8 +443,11 @@ def test_preferences_dialog_apply_ok_cancel_and_live_propagation(
         }
         assert saved_on_disk["mqtt"] == {
             "enabled": True,
+            "auto_start": False,
             "host": "10.0.0.5",
             "port": 1885,
+            "bind_interface": "Custom",
+            "custom_ip": "10.0.0.5",
         }
         assert saved_on_disk["modules"] == {
             "enabled_order": ["beta", "alpha"],

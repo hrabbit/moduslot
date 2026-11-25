@@ -14,7 +14,7 @@ from slotforge import __version__
 from slotforge.core.app import SlotForgeApplication, configure_application_metadata
 from slotforge.core.config import get_config_manager
 from slotforge.core.i18n import get_i18n
-from slotforge.core.logger import setup_logging
+from slotforge.core.logger import get_logger, setup_logging
 from slotforge.core.paths import ensure_runtime_directories, set_runtime_root
 from slotforge.core.theme import DEFAULT_THEME, get_theme_manager
 from slotforge.core.venv_manager import get_venv_manager
@@ -23,6 +23,8 @@ from slotforge.services.db import get_db_manager
 from slotforge.services.event_bus import get_event_bus
 from slotforge.services.mqtt_service import MqttConfig, get_mqtt_service
 from slotforge.ui.main_window import MainWindow
+
+_logger = get_logger("bootstrap")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -109,17 +111,6 @@ def bootstrap_application(
         requested_theme = DEFAULT_THEME
     theme_manager.apply_theme(requested_theme, app=app)
 
-    if not no_mqtt:
-        mqtt_section = config.get("mqtt", {})
-        if bool(mqtt_section.get("enabled", True)):
-            mqtt_service.start(
-                MqttConfig(
-                    enabled=True,
-                    host=str(mqtt_section.get("host", "127.0.0.1")),
-                    port=int(mqtt_section.get("port", 1883)),
-                )
-            )
-
     if search_dirs is not None:
         module_manager = ModuleManager(
             event_bus=event_bus,
@@ -153,6 +144,36 @@ def bootstrap_application(
         i18n=i18n,
     )
     window.register_loaded_modules()
+
+    mqtt_enabled = bool(config_manager.get("mqtt", "enabled", True))
+    mqtt_auto_start = bool(config_manager.get("mqtt", "auto_start", True))
+    mqtt_host = str(config_manager.get("mqtt", "host", "127.0.0.1"))
+    mqtt_port = int(config_manager.get("mqtt", "port", 1883))
+
+    if not no_mqtt and mqtt_enabled and mqtt_auto_start:
+        _logger.info("Auto-starting MQTT service on %s:%s", mqtt_host, mqtt_port)
+        success = mqtt_service.start(
+            MqttConfig(
+                enabled=True,
+                host=mqtt_host,
+                port=mqtt_port,
+            )
+        )
+        if not success:
+            _logger.warning("MQTT auto-start failed to bind socket or connect.")
+            event_bus.toast_requested.emit(
+                "MQTT Warning",
+                "Failed to auto-start MQTT service. Check Preferences.",
+                "warning",
+            )
+    else:
+        _logger.info(
+            "MQTT auto-start skipped (enabled=%s, auto_start=%s, no_mqtt=%s)",
+            mqtt_enabled,
+            mqtt_auto_start,
+            no_mqtt,
+        )
+
     return app, window
 
 
