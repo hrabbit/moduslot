@@ -152,15 +152,26 @@ def bootstrap_application(
 
     if not no_mqtt and mqtt_enabled and mqtt_auto_start:
         _logger.info("Auto-starting MQTT service on %s:%s", mqtt_host, mqtt_port)
-        success = mqtt_service.start(
-            MqttConfig(
-                enabled=True,
-                host=mqtt_host,
-                port=mqtt_port,
+        try:
+            success = mqtt_service.start(
+                MqttConfig(
+                    enabled=True,
+                    host=mqtt_host,
+                    port=mqtt_port,
+                )
             )
-        )
+        except Exception as exc:
+            _logger.warning("MQTT auto-start encountered an unexpected error: %s", exc)
+            success = False
         if not success:
-            _logger.warning("MQTT auto-start failed to bind socket or connect.")
+            if mqtt_service.status == "offline":
+                _logger.warning(
+                    "MQTT broker not reachable at %s:%s — continuing offline.",
+                    mqtt_host,
+                    mqtt_port,
+                )
+            else:
+                _logger.warning("MQTT auto-start failed to bind socket or connect.")
             event_bus.toast_requested.emit(
                 "MQTT Warning",
                 "Failed to auto-start MQTT service. Check Preferences.",

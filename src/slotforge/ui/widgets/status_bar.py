@@ -17,8 +17,9 @@ FLICKER_COLOR = "#38BDF8"
 _MQTT_STATE_COLORS: dict[str, str] = {
     "connected": "#10B981",
     "connecting": "#F59E0B",
+    "offline": "#F59E0B",
     "error": "#EF4444",
-    "disconnected": "#EF4444",
+    "disconnected": "#374151",
 }
 
 

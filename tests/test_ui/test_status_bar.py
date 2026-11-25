@@ -33,6 +33,12 @@ def test_status_bar_badges_mqtt_states_flicker_and_inspector_toggle(qtbot: QtBot
     assert status_bar.status_text == "Idle"
 
     # MQTT state transitions
+    assert "#374151" in status_bar._mqtt_dot.styleSheet()
+
+    bus.mqtt_status_changed.emit("offline")
+    assert status_bar.mqtt_state == "offline"
+    assert "#F59E0B" in status_bar._mqtt_dot.styleSheet()
+
     bus.mqtt_status_changed.emit("connecting")
     assert status_bar.mqtt_state == "connecting"
     assert "#F59E0B" in status_bar._mqtt_dot.styleSheet()

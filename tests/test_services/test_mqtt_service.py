@@ -109,6 +109,43 @@ def test_start_handles_connect_exception(qapp: QApplication) -> None:
     assert service.status == "error"
 
 
+def test_start_handles_connection_refused_gracefully_and_retries(
+    qapp: QApplication,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """ConnectionRefusedError retries briefly and transitions to offline without crashing."""
+    assert qapp is not None
+    bus = EventBus()
+    service = MqttService(event_bus=bus)
+    mock_client = _make_mock_client()
+    mock_client.connect.side_effect = ConnectionRefusedError(111, "Connection refused")
+
+    with (
+        patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client),
+        patch("slotforge.services.mqtt_service.time.sleep") as mock_sleep,
+        caplog.at_level("WARNING", logger="slotforge.services.mqtt"),
+    ):
+        result = service.start(host="127.0.0.1", port=1883, retry_attempts=2, retry_delay_s=0.01)
+
+    assert result is False
+    assert service.status == "offline"
+    assert mock_client.connect.call_count == 2
+    mock_sleep.assert_called_once_with(0.01)
+    assert any("continuing offline" in rec.message for rec in caplog.records)
+
+    # Succeeding on retry connects cleanly
+    retry_client = _make_mock_client()
+    retry_client.connect.side_effect = [ConnectionRefusedError(111, "starting"), None]
+    with (
+        patch("slotforge.services.mqtt_service.mqtt.Client", return_value=retry_client),
+        patch("slotforge.services.mqtt_service.time.sleep"),
+    ):
+        assert service.start(host="127.0.0.1", port=1883, retry_attempts=2, retry_delay_s=0.01)
+        assert retry_client.connect.call_count == 2
+        retry_client.loop_start.assert_called_once()
+        service.stop()
+
+
 def test_publish_subscribe_and_activity_ticks(qapp: QApplication) -> None:
     """Publishing and receiving decode payloads, update history, and emit activity_tick."""
     assert qapp is not None

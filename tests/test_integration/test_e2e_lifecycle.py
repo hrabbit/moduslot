@@ -35,13 +35,16 @@ def test_e2e_boot_and_mount_all_reference_modules(
     try:
         module_manager = get_module_manager()
         loaded_ids = set(module_manager.get_all_modules().keys())
-        assert {"dashboard", "track_designer", "race_manager"}.issubset(loaded_ids)
+        assert {"dashboard", "parts_manager", "race_manager", "track_designer"}.issubset(loaded_ids)
 
         assert app.applicationName() == "SlotForge"
         assert app.applicationVersion() == "1.2.0"
 
         # Dashboard is anchored first and selected as the initial active view
         assert window.nav_sidebar.module_ids[0] == "dashboard"
+        assert {"dashboard", "parts_manager", "race_manager", "track_designer"}.issubset(
+            set(window.nav_sidebar.module_ids)
+        )
         assert window.active_module_id == "dashboard"
         assert isinstance(window.active_view, DashboardView)
         assert window.workspace_stack.currentWidget() is window.active_view
@@ -252,6 +255,29 @@ def test_e2e_mqtt_auto_start_failure_emits_warning_toast(
                 "Failed to auto-start MQTT service. Check Preferences.",
                 "warning",
             ) in toasts
+        finally:
+            window.close()
+
+
+def test_e2e_mqtt_connection_refused_sets_offline_amber_led(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """ConnectionRefusedError during MQTT auto-start keeps app alive in offline state."""
+    assert isolated_runtime_root.name == ".slotforge"
+    mock_client = MagicMock(spec=mqtt.Client)
+    mock_client.connect.side_effect = ConnectionRefusedError(111, "Connection refused")
+
+    with (
+        patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client),
+        patch("slotforge.services.mqtt_service.time.sleep"),
+    ):
+        _app, window = bootstrap_application([], no_mqtt=False, search_dirs=[])
+        qtbot.addWidget(window)
+        try:
+            assert get_mqtt_service().status == "offline"
+            assert window.app_status_bar.mqtt_state == "offline"
+            assert "#F59E0B" in window.app_status_bar._mqtt_dot.styleSheet()
         finally:
             window.close()
 

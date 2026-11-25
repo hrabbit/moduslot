@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from collections import deque
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -164,6 +165,8 @@ class MqttService(QObject):
         *,
         host: str | None = None,
         port: int | None = None,
+        retry_attempts: int = 2,
+        retry_delay_s: float = 0.05,
     ) -> bool:
         """Connect to the configured MQTT broker and start the background network loop."""
         if self._client is not None:
@@ -194,16 +197,32 @@ class MqttService(QObject):
             self._client = client
 
         self._set_status("connecting")
-        try:
-            client.connect(active_config.host, active_config.port, active_config.keepalive)
-            client.loop_start()
-        except Exception as exc:
-            _logger.error("Failed to start MQTT service: %s", exc)
-            with self._lock:
-                self._client = None
-            self._set_status("error")
-            return False
-        return True
+        attempts = max(1, retry_attempts)
+        for attempt in range(attempts):
+            try:
+                client.connect(active_config.host, active_config.port, active_config.keepalive)
+                client.loop_start()
+                return True
+            except ConnectionRefusedError:
+                if attempt + 1 < attempts and retry_delay_s > 0:
+                    time.sleep(retry_delay_s)
+                    continue
+                _logger.warning(
+                    "MQTT broker not reachable at %s:%s — continuing offline",
+                    active_config.host,
+                    active_config.port,
+                )
+                with self._lock:
+                    self._client = None
+                self._set_status("offline")
+                return False
+            except Exception as exc:
+                _logger.error("Failed to start MQTT service: %s", exc)
+                with self._lock:
+                    self._client = None
+                self._set_status("error")
+                return False
+        return False
 
     def stop(self) -> None:
         """Stop the background MQTT network loop and disconnect cleanly."""

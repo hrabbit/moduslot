@@ -72,34 +72,71 @@ def _parse_dependency(spec: str) -> tuple[str, str | None, str | None]:
     return match.group(1), match.group(2), match.group(3)
 
 
-def _resolve_entry_point(module_dir: Path, entry_point: str) -> tuple[Path, str]:
-    """Resolve ``'rel_module:ClassName'`` inside ``module_dir`` to ``(file_path, class_name)``."""
+def _resolve_entry_point(
+    module_dir: Path,
+    entry_point: str,
+    module_id: str | None = None,
+) -> tuple[Path, str]:
+    """Resolve an entry point string inside ``module_dir`` to ``(file_path, class_name)``.
+
+    Supports dotted package notation (``'modules.dashboard.module:DashboardModule'``),
+    relative module notation (``'dashboard.module:DashboardModule'``,
+    ``'module:DashboardModule'``, ``':DashboardModule'``), and direct file notation
+    (``'module.py:DashboardModule'``).
+    """
     if ":" not in entry_point:
         msg = f"Invalid entry_point {entry_point!r}; expected 'module:ClassName'."
         raise ValueError(msg)
 
-    rel_module, class_name = (part.strip() for part in entry_point.split(":", maxsplit=1))
-    if not rel_module or not class_name:
-        msg = f"Invalid entry_point {entry_point!r}; module and class name are required."
+    module_str, class_name = (part.strip() for part in entry_point.split(":", maxsplit=1))
+    if not class_name:
+        msg = f"Invalid entry_point {entry_point!r}; class name is required."
         raise ValueError(msg)
 
-    rel_parts = rel_module.split(".")
-    candidate_file = module_dir.joinpath(*rel_parts).with_suffix(".py")
-    if candidate_file.is_file():
-        return candidate_file, class_name
+    mod_id = (module_id or module_dir.name).strip()
 
-    candidate_pkg = module_dir.joinpath(*rel_parts) / "__init__.py"
-    if candidate_pkg.is_file():
-        return candidate_pkg, class_name
+    if module_str.endswith(".py"):
+        direct_candidate = module_dir / module_str
+        if direct_candidate.is_file():
+            return direct_candidate, class_name
+        msg = f"Entry point file not found for {entry_point!r} in {module_dir}"
+        raise FileNotFoundError(msg)
 
-    try:
-        spec = importlib.util.find_spec(rel_module)
-    except (ImportError, ModuleNotFoundError, ValueError):
-        spec = None
-    if spec is not None and spec.origin is not None:
-        origin_path = Path(spec.origin)
-        if origin_path.is_file():
-            return origin_path, class_name
+    submodule = module_str
+    for prefix in (f"modules.{mod_id}.", f"{mod_id}."):
+        if submodule.startswith(prefix):
+            submodule = submodule[len(prefix) :]
+            break
+
+    candidates: list[Path] = []
+    if submodule:
+        sub_parts = submodule.split(".")
+        candidates.append(module_dir.joinpath(*sub_parts).with_suffix(".py"))
+        candidates.append(module_dir.joinpath(*sub_parts) / "__init__.py")
+    if module_str and module_str != submodule:
+        raw_parts = module_str.split(".")
+        candidates.append(module_dir.joinpath(*raw_parts).with_suffix(".py"))
+        candidates.append(module_dir.joinpath(*raw_parts) / "__init__.py")
+    candidates.append(module_dir / "module.py")
+    candidates.append(module_dir / "__init__.py")
+
+    seen: set[Path] = set()
+    for candidate in candidates:
+        if candidate in seen:
+            continue
+        seen.add(candidate)
+        if candidate.is_file():
+            return candidate, class_name
+
+    if module_str:
+        try:
+            spec = importlib.util.find_spec(module_str)
+        except (ImportError, ModuleNotFoundError, ValueError):
+            spec = None
+        if spec is not None and spec.origin is not None:
+            origin_path = Path(spec.origin)
+            if origin_path.is_file():
+                return origin_path, class_name
 
     msg = f"Entry point file not found for {entry_point!r} in {module_dir}"
     raise FileNotFoundError(msg)
@@ -206,7 +243,11 @@ class ModuleManager(QObject):
                 raise ValueError(msg)
 
             entry_point = str(raw.get("entry_point", "")).strip()
-            entry_file, class_name = _resolve_entry_point(module_dir, entry_point)
+            entry_file, class_name = _resolve_entry_point(
+                module_dir,
+                entry_point,
+                module_id=module_id or None,
+            )
 
             metadata = ModuleMetadata(
                 id=module_id,
@@ -326,22 +367,35 @@ class ModuleManager(QObject):
                     lang_file,
                 )
 
-    def _instantiate_module(self, entry: _DiscoveredEntry) -> BaseModule:
-        rel_module = entry.metadata.entry_point.split(":", maxsplit=1)[0].strip()
-        py_module = None
-        try:
-            found_spec = importlib.util.find_spec(rel_module)
-        except (ImportError, ModuleNotFoundError, ValueError):
-            found_spec = None
+    def _ensure_package_import_root(self, entry: _DiscoveredEntry) -> None:
+        """Ensure the parent package root is on ``sys.path`` for bundled/package modules."""
+        parent_dir = entry.directory.parent
+        if (parent_dir / "__init__.py").is_file():
+            package_root = str(parent_dir.parent.resolve())
+            if package_root not in sys.path:
+                sys.path.insert(0, package_root)
 
-        if (
-            found_spec is not None
-            and found_spec.origin is not None
-            and Path(found_spec.origin).resolve() == entry.entry_file.resolve()
-        ):
-            py_module = importlib.import_module(rel_module)
-        else:
-            synthetic_name = f"slotforge_ext_{entry.metadata.id}_{entry.entry_file.stem}"
+    def _instantiate_module(self, entry: _DiscoveredEntry) -> BaseModule:
+        self._ensure_package_import_root(entry)
+
+        module_str = entry.metadata.entry_point.split(":", maxsplit=1)[0].strip()
+        py_module = None
+        if module_str and not module_str.endswith(".py"):
+            try:
+                found_spec = importlib.util.find_spec(module_str)
+            except (ImportError, ModuleNotFoundError, ValueError):
+                found_spec = None
+
+            if (
+                found_spec is not None
+                and found_spec.origin is not None
+                and Path(found_spec.origin).resolve() == entry.entry_file.resolve()
+            ):
+                py_module = importlib.import_module(module_str)
+
+        if py_module is None:
+            submodule = entry.entry_file.stem
+            synthetic_name = f"modules.{entry.metadata.id}.{submodule}"
             spec = importlib.util.spec_from_file_location(synthetic_name, entry.entry_file)
             if spec is None or spec.loader is None:
                 msg = f"Unable to create import spec for {entry.entry_file}"

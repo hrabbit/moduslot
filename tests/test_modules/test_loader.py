@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -14,9 +15,11 @@ from slotforge.core import paths
 from slotforge.core.i18n import I18nManager
 from slotforge.modules.base import ModuleState
 from slotforge.modules.loader import (
+    WORKSPACE_MODULES_DIR,
     ModuleManager,
     _parse_dependency,
     _parse_version,
+    _resolve_entry_point,
     _version_satisfies,
     get_module_manager,
     reset_module_manager,
@@ -455,3 +458,46 @@ def test_python_dependency_provisioning_success_and_failure_disables_module(
 
     manager.teardown_all()
     db_mgr.close_all()
+
+
+def test_resolve_entry_point_supports_all_notations(tmp_path: Path) -> None:
+    """_resolve_entry_point resolves dotted, relative, colon-only, and direct .py formats."""
+    mod_dir = tmp_path / "test_mod"
+    mod_dir.mkdir()
+    target_file = mod_dir / "module.py"
+    target_file.write_text("class TestMod: pass\n", encoding="utf-8")
+
+    for entry_point in (
+        "modules.test_mod.module:TestMod",
+        "test_mod.module:TestMod",
+        "module:TestMod",
+        ":TestMod",
+        "module.py:TestMod",
+    ):
+        resolved_path, cls_name = _resolve_entry_point(mod_dir, entry_point, module_id="test_mod")
+        assert resolved_path == target_file
+        assert cls_name == "TestMod"
+
+    with pytest.raises(FileNotFoundError, match="Entry point file not found"):
+        _resolve_entry_point(mod_dir, "nonexistent.py:TestMod", module_id="test_mod")
+
+
+def test_discover_all_workspace_modules_without_sys_path(
+    qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """All 4 real workspace modules discover cleanly even when repo root is absent from sys.path."""
+    assert qapp is not None
+    repo_root = str(WORKSPACE_MODULES_DIR.parent.resolve())
+    filtered_sys_path = [p for p in sys.path if str(Path(p).resolve()) != repo_root]
+    monkeypatch.setattr("sys.path", filtered_sys_path)
+
+    manager = ModuleManager(search_dirs=[WORKSPACE_MODULES_DIR])
+    errors: list[tuple[str, str]] = []
+    manager.module_error.connect(lambda mid, err: errors.append((mid, err)))
+
+    discovered = manager.discover_modules()
+    discovered_ids = {meta.id for meta in discovered}
+
+    assert errors == []
+    assert discovered_ids == {"dashboard", "parts_manager", "race_manager", "track_designer"}

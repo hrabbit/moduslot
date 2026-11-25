@@ -228,7 +228,9 @@ def test_modules_tab_auto_populates_bundled_modules_and_persists_toggle(
 
     tab = dialog.modules_tab
     ordered_ids = tab.get_ordered_module_ids()
-    assert {"dashboard", "track_designer", "race_manager"}.issubset(set(ordered_ids))
+    assert {"dashboard", "parts_manager", "race_manager", "track_designer"}.issubset(
+        set(ordered_ids)
+    )
     assert tab.module_list.currentRow() == 0
 
     # Selecting each module updates all 6 metadata summary labels
