@@ -32,12 +32,12 @@
 
 ### Phase 4: Desktop Shell UI (PySide6)
 - [ ] Implement `SlotForgeMainWindow` (6-zone responsive layout).
-- [ ] Implement `sidebar.py` (56px vertical nav bar with 3px blue active strip).
-- [ ] Implement `ribbon.py` (76px contextual action bar).
+- [x] Implement `nav_sidebar.py` (56px vertical nav bar with 3px blue active strip).
+- [x] Implement `ribbon.py` (76px contextual action bar).
 - [ ] Implement `dock_manager.py` (280px dockable/floatable properties panel).
-- [ ] Implement `status_bar.py` (active module chip, engine badges, MQTT LED globe indicator).
+- [x] Implement `status_bar.py` (active module chip, engine badges, MQTT LED globe indicator).
 - [ ] Implement `message_pane.py` (slide-out MQTT telemetry drawer).
-- [ ] Implement `toast.py` (acrylic floating notifications).
+- [x] Implement `toast.py` (acrylic floating notifications).
 - [ ] Implement Preferences dialog (General, MQTT, Modules ordering, Module preferences).
 
 ### Phase 5: Bundled Modules & End-to-End Integration
@@ -59,3 +59,4 @@
 | 2026-11-25 | Phase 2 / MQTT Service | Implemented `slotforge.services.mqtt_service` (`MqttService`, `MqttMessage`, `MqttConfig`, bounded telemetry history ring buffer, `EventBus` status/toast bridge, `activity_tick`), plus mocked unit tests (100% coverage), completing Phase 2 | Task 05 external MQTT hardware bridge and Phase 2 completion |
 | 2026-11-25 | Phase 3 / Module Contracts | Implemented `ModuleMetadata`, `ModuleState`, `BaseEngine`, `BaseView`, and `BaseModule` in `slotforge.modules.base`, plus worker `QThread` and non-destructive tab switching tests (100% coverage) | Task 06 Phase 3 microkernel contracts and module base classes |
 | 2026-11-25 | Phase 3 / Module Loader | Implemented `ModuleManager` in `slotforge.modules.loader` (manifest discovery, SemVer topological dependency resolver, cycle/missing-dep rejection, dynamic `importlib` loading, `i18n/` registration, worker `QThread` lifecycle, and teardown), plus unit/integration tests (99.58% total coverage), completing Phase 3 | Task 07 Phase 3 dynamic module loader and Phase 3 completion |
+| 2026-11-25 | Phase 4 / Shell Widgets | Implemented `NavSidebar` (56px rail, 3px `#38BDF8` active strip), `ContextualRibbon` (76px dynamic action bar), `AppStatusBar` (28px bar with EventBus badges, MQTT LED + flicker, Inspector toggle, memory badge), and `ToastManager` (bottom-right fade-in/auto-dismiss overlay), plus UI tests (99.48% total coverage) | Task 08 Phase 4 desktop shell custom UI widgets |

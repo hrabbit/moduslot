@@ -1,0 +1,118 @@
+"""Fixed 56px vertical navigation rail with active electric-blue strip indicator."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import QToolButton, QVBoxLayout, QWidget
+
+SIDEBAR_WIDTH_PX = 56
+ACTIVE_STRIP_COLOR = "#38BDF8"
+
+_INACTIVE_BTN_STYLE = (
+    "QToolButton {"
+    "  border: none;"
+    "  border-left: 3px solid transparent;"
+    "  background-color: transparent;"
+    "  color: #9CA3AF;"
+    "  font-weight: 600;"
+    "  padding: 6px;"
+    "}"
+    "QToolButton:hover {"
+    "  background-color: #1F2937;"
+    "  color: #F9FAFB;"
+    "}"
+)
+
+_ACTIVE_BTN_STYLE = (
+    "QToolButton {"
+    "  border: none;"
+    f"  border-left: 3px solid {ACTIVE_STRIP_COLOR};"
+    "  background-color: #1F2937;"
+    "  color: #F9FAFB;"
+    "  font-weight: 600;"
+    "  padding: 6px;"
+    "}"
+)
+
+
+class NavSidebar(QWidget):
+    """56px fixed-width left navigation sidebar for switching active modules."""
+
+    module_selected = Signal(str)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("NavSidebar")
+        self.setFixedWidth(SIDEBAR_WIDTH_PX)
+        self.setStyleSheet("QWidget#NavSidebar { background-color: #111827; }")
+
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 8, 0, 8)
+        self._layout.setSpacing(4)
+        self._layout.addStretch(1)
+
+        self._buttons: dict[str, QToolButton] = {}
+        self._active_module_id: str | None = None
+
+    @property
+    def active_module_id(self) -> str | None:
+        """Return the currently highlighted module ID, if any."""
+        return self._active_module_id
+
+    @property
+    def module_ids(self) -> list[str]:
+        """Return registered module IDs in visual order."""
+        return list(self._buttons.keys())
+
+    def add_module_button(self, module_id: str, icon_name: str, label: str) -> QToolButton:
+        """Register a module navigation button on the rail."""
+        cleaned_id = module_id.strip()
+        if not cleaned_id:
+            msg = "module_id must be a non-empty string."
+            raise ValueError(msg)
+        if cleaned_id in self._buttons:
+            msg = f"Module button already registered for {cleaned_id!r}."
+            raise ValueError(msg)
+
+        button = QToolButton(self)
+        button.setObjectName(f"nav_btn_{cleaned_id}")
+        button.setToolTip(label or cleaned_id)
+        button.setFixedSize(SIDEBAR_WIDTH_PX, 48)
+        button.setIconSize(QSize(22, 22))
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        icon = QIcon.fromTheme(icon_name)
+        if icon.isNull() and icon_name:
+            icon = QIcon(icon_name)
+
+        if not icon.isNull():
+            button.setIcon(icon)
+        else:
+            fallback_text = (label or cleaned_id).strip()[:2].upper()
+            button.setText(fallback_text)
+
+        button.setProperty("active", False)
+        button.setStyleSheet(_INACTIVE_BTN_STYLE)
+        button.clicked.connect(lambda _checked=False, mid=cleaned_id: self._on_button_clicked(mid))
+
+        insert_index = self._layout.count() - 1
+        self._layout.insertWidget(insert_index, button)
+        self._buttons[cleaned_id] = button
+        return button
+
+    def set_active_module(self, module_id: str) -> None:
+        """Highlight the specified module button with the 3px electric blue strip."""
+        if module_id not in self._buttons:
+            msg = f"Unknown module_id: {module_id!r}"
+            raise KeyError(msg)
+
+        self._active_module_id = module_id
+        for mid, button in self._buttons.items():
+            is_active = mid == module_id
+            button.setProperty("active", is_active)
+            button.setStyleSheet(_ACTIVE_BTN_STYLE if is_active else _INACTIVE_BTN_STYLE)
+
+    def _on_button_clicked(self, module_id: str) -> None:
+        self.set_active_module(module_id)
+        self.module_selected.emit(module_id)
