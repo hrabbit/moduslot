@@ -21,8 +21,8 @@
 - [x] Implement `slotforge.core.theme` (QSS engine supporting built-in and ~/.slotforge/themes/).
 
 ### Phase 2: Event Relays & Storage Services
-- [ ] Implement `slotforge.services.event_bus` (Qt Signal/Slot toast, badge, and tab events).
-- [ ] Implement `slotforge.services.db` (Module SQLite connection factory, WAL mode, migration runner).
+- [x] Implement `slotforge.services.event_bus` (Qt Signal/Slot toast, badge, and tab events).
+- [x] Implement `slotforge.services.db` (Module SQLite connection factory, WAL mode, migration runner).
 - [ ] Implement `slotforge.services.mqtt_service` (embedded daemon, port 1883, IP binding, QoS support).
 
 ### Phase 3: Microkernel Contracts & Module Loader
@@ -55,3 +55,4 @@
 | 2026-11-25 | Phase 1 / Core Foundations | Created `.gitignore`, `pyproject.toml`, `.venv`, `slotforge.core.paths`, CLI `--config-dir`/`--version` entrypoint in `slotforge.__main__`, and unit tests | Phase 1 Step 1 bootstrapping, runtime path resolution, and CLI override |
 | 2026-11-25 | Phase 1 / Logger & i18n | Implemented `slotforge.core.logger` (5MB rotating file + stream handlers, `slotforge.*` hierarchy) and `slotforge.core.i18n` (3-tier resolution with bundled `assets/i18n/en.json`), plus isolated unit tests (100% coverage) | Phase 1 Step 2 logging and internationalization subsystems |
 | 2026-11-25 | Phase 1 / Theme Manager | Implemented `slotforge.core.theme` (`ThemeManager` with `Modern Dark`, `Modern Light`, `High Contrast`, user `.qss` discovery, live `apply_theme` + `theme_changed` signal) and unit tests (100% coverage), completing Phase 1 | Phase 1 Step 3 QSS theme engine and Phase 1 completion |
+| 2026-11-25 | Phase 2 / Event Bus & DB | Implemented `slotforge.services.event_bus` (`EventBus` Qt Signal/Slot singleton) and `slotforge.services.db` (`DatabaseManager` WAL-mode connection pool and atomic migration runner), plus unit tests (100% coverage) | Task 04 Phase 2 internal messaging and isolated SQLite persistence |
