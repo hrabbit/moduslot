@@ -95,20 +95,50 @@ def test_general_tab_languages_themes_and_roundtrip(
 
 
 def test_mqtt_tab_host_presets_custom_ip_validation_and_port_limits(qtbot: QtBot) -> None:
-    """MqttTab enforces port bounds, custom IP enablement, and IPv4 validation."""
+    """MqttTab enforces port bounds, clean groupbox margins, custom IP state, and validation."""
     tab = MqttTab()
     qtbot.addWidget(tab)
 
-    assert tab.enabled_checkbox.isChecked() is True
+    # Checkable QGroupBox with positive margins (no title overlap)
+    assert tab.broker_group.isCheckable() is True
+    assert tab.broker_group.isChecked() is True
+    assert tab.broker_group.title() == "Enable Embedded MQTT Broker"
+    group_layout = tab.broker_group.layout()
+    assert group_layout is not None
+    margins = group_layout.contentsMargins()
+    assert margins.left() >= 16
+    assert margins.top() >= 24
+    assert margins.right() >= 16
+    assert margins.bottom() >= 16
+    assert group_layout.spacing() >= 12
+
     assert tab.port_spinbox.minimum() == 1024
     assert tab.port_spinbox.maximum() == 65535
     assert tab.port_spinbox.value() == 1883
     assert tab.custom_ip_edit.isEnabled() is False
     assert tab.is_valid() is True
 
-    # Select All Interfaces preset
+    # Switching combo text to Custom enables custom_ip_edit; switching back disables and clears it
+    tab.host_combo.setCurrentText("Custom")
+    assert tab.custom_ip_edit.isEnabled() is True
+    tab.custom_ip_edit.setText("192.168.1.50")
+
+    tab.host_combo.setCurrentText("All (0.0.0.0)")
+    assert tab.custom_ip_edit.isEnabled() is False
+    assert tab.custom_ip_edit.text() == ""
+
+    tab.host_combo.setCurrentText("Localhost (127.0.0.1)")
+    assert tab.custom_ip_edit.isEnabled() is False
+
+    # Toggling checkable group box off/on preserves disabled state on non-custom preset
+    tab.broker_group.setChecked(False)
+    assert tab.custom_ip_edit.isEnabled() is False
+    tab.broker_group.setChecked(True)
+    assert tab.custom_ip_edit.isEnabled() is False
+
+    # Select All Interfaces preset via config
     tab.load_from_config({"enabled": False, "host": "0.0.0.0", "port": 99999})
-    assert tab.enabled_checkbox.isChecked() is False
+    assert tab.broker_group.isChecked() is False
     assert tab.port_spinbox.value() == 65535
     assert tab.custom_ip_edit.isEnabled() is False
     assert tab.export_config() == {"enabled": False, "host": "0.0.0.0", "port": 65535}
@@ -130,6 +160,72 @@ def test_mqtt_tab_host_presets_custom_ip_validation_and_port_limits(qtbot: QtBot
     assert tab.custom_ip_edit.isEnabled() is False
     assert tab.is_valid() is True
     assert tab.validation_label.isHidden()
+
+
+def test_theme_qss_contains_groupbox_title_spacing(isolated_runtime_root: Path) -> None:
+    """Theme QSS defines QGroupBox margin-top/padding-top and QGroupBox::title placement."""
+    del isolated_runtime_root
+    qss = ThemeManager().load_theme_qss("Modern Dark")
+    assert "QGroupBox {" in qss
+    assert "margin-top: 18px;" in qss
+    assert "padding-top: 12px;" in qss
+    assert "QGroupBox::title {" in qss
+    assert "subcontrol-origin: margin;" in qss
+    assert "subcontrol-position: top left;" in qss
+
+
+def test_modules_tab_auto_populates_bundled_modules_and_persists_toggle(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """ModulesTab auto-populates bundled modules, updates metadata on select, and saves toggles."""
+    del isolated_runtime_root
+    bus = EventBus()
+    db_mgr = DatabaseManager()
+    i18n = I18nManager()
+    cfg_mgr = ConfigManager()
+    theme_mgr = ThemeManager()
+    mod_mgr = ModuleManager(event_bus=bus, db_manager=db_mgr, i18n=i18n)
+
+    dialog = PreferencesDialog(
+        config_manager=cfg_mgr,
+        theme_manager=theme_mgr,
+        i18n=i18n,
+        event_bus=bus,
+        module_manager=mod_mgr,
+    )
+    qtbot.addWidget(dialog)
+
+    tab = dialog.modules_tab
+    ordered_ids = tab.get_ordered_module_ids()
+    assert {"dashboard", "track_designer", "race_manager"}.issubset(set(ordered_ids))
+    assert tab.module_list.currentRow() == 0
+
+    # Selecting each module updates all 6 metadata summary labels
+    discovered = mod_mgr.get_discovered_modules()
+    for row in range(tab.module_list.count()):
+        tab.module_list.setCurrentRow(row)
+        item = tab.module_list.item(row)
+        mod_id = item.data(Qt.ItemDataRole.UserRole)
+        expected = discovered[mod_id]
+        assert tab.id_value.text() == expected.id
+        assert tab.name_value.text() == expected.name
+        assert tab.version_value.text() == expected.version
+        assert tab.author_value.text() == (expected.author or "Unknown")
+        assert tab.description_value.text() == (expected.description or "No description provided.")
+        expected_deps = ", ".join(expected.dependencies) if expected.dependencies else "None"
+        assert tab.dependencies_value.text() == expected_deps
+
+    # Toggling a module checkbox updates enabled/disabled state in saved configuration
+    target_row = ordered_ids.index("track_designer")
+    tab.module_list.item(target_row).setCheckState(Qt.CheckState.Unchecked)
+    assert "track_designer" in tab.get_disabled_ids()
+    assert "track_designer" not in tab.get_enabled_order()
+
+    assert dialog.apply_changes() is True
+    saved_modules = cfg_mgr.load_config()["modules"]
+    assert "track_designer" in saved_modules["disabled"]
+    assert "track_designer" not in saved_modules["enabled_order"]
 
 
 def test_modules_tab_reordering_checkboxes_and_summary_card(qtbot: QtBot) -> None:

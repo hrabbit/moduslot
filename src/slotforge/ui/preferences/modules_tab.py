@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from typing import override
+
 from PySide6.QtCore import QModelIndex, Qt, Signal
+from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFormLayout,
@@ -15,7 +18,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from slotforge.core.config import ConfigManager
 from slotforge.modules.base import ModuleMetadata
+from slotforge.modules.loader import ModuleManager
 
 
 class ModulesTab(QWidget):
@@ -23,10 +28,17 @@ class ModulesTab(QWidget):
 
     module_order_changed = Signal(list)
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        module_manager: ModuleManager | None = None,
+        config_manager: ConfigManager | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setObjectName("ModulesPreferencesTab")
 
+        self._module_manager = module_manager
+        self._config_manager = config_manager
         self._metadata_by_id: dict[str, ModuleMetadata] = {}
         self._populating = False
 
@@ -74,27 +86,58 @@ class ModulesTab(QWidget):
         root_layout.addWidget(self.summary_card, 1)
 
         self.module_list.currentItemChanged.connect(self._on_selection_changed)
+        self.module_list.itemSelectionChanged.connect(self._on_item_selection_changed)
         self.module_list.itemChanged.connect(self._on_item_changed)
         self.module_list.model().rowsMoved.connect(self._on_rows_moved)
 
+        if self._module_manager is not None:
+            self.populate_modules()
+
+    @override
+    def showEvent(self, event: QShowEvent) -> None:
+        """Ensure the module registry is populated when the tab is displayed."""
+        super().showEvent(event)
+        if self.module_list.count() == 0 and self._module_manager is not None:
+            self.populate_modules()
+
+    def _collect_from_manager(self) -> list[ModuleMetadata]:
+        if self._module_manager is None:
+            return []
+        by_id: dict[str, ModuleMetadata] = dict(self._module_manager.get_discovered_modules())
+        for mod_id, module in self._module_manager.get_all_modules().items():
+            by_id.setdefault(mod_id, module.metadata)
+        if not by_id:
+            for meta in self._module_manager.discover_modules():
+                by_id.setdefault(meta.id, meta)
+        return list(by_id.values())
+
     def populate_modules(
         self,
-        modules: list[ModuleMetadata],
+        modules: list[ModuleMetadata] | None = None,
         enabled_order: list[str] | None = None,
         disabled: list[str] | None = None,
     ) -> None:
         """Populate the module list respecting saved ``enabled_order`` and ``disabled`` sets."""
+        resolved_modules = self._collect_from_manager() if modules is None else modules
+
+        if (enabled_order is None or disabled is None) and self._config_manager is not None:
+            modules_cfg = self._config_manager.load_config().get("modules", {})
+            if enabled_order is None:
+                enabled_order = list(modules_cfg.get("enabled_order", []))
+            if disabled is None:
+                disabled = list(modules_cfg.get("disabled", []))
+
         self._populating = True
         try:
             self.module_list.clear()
-            self._metadata_by_id = {meta.id: meta for meta in modules}
+            self._metadata_by_id = {meta.id: meta for meta in resolved_modules}
             disabled_set = set(disabled or [])
 
             ordered_ids: list[str] = []
             for mod_id in enabled_order or []:
                 if mod_id in self._metadata_by_id and mod_id not in ordered_ids:
                     ordered_ids.append(mod_id)
-            for meta in modules:
+            for meta in resolved_modules:
                 if meta.id not in ordered_ids:
                     ordered_ids.append(meta.id)
 
@@ -176,6 +219,10 @@ class ModulesTab(QWidget):
     ) -> None:
         self._update_summary_card(current)
 
+    def _on_item_selection_changed(self) -> None:
+        selected = self.module_list.selectedItems()
+        self._update_summary_card(selected[0] if selected else self.module_list.currentItem())
+
     def _on_item_changed(self, _item: QListWidgetItem) -> None:
         if not self._populating:
             self._emit_order_changed()
@@ -194,12 +241,21 @@ class ModulesTab(QWidget):
     def _emit_order_changed(self) -> None:
         self.module_order_changed.emit(self.get_enabled_order())
 
+    def _resolve_metadata(self, mod_id: str) -> ModuleMetadata | None:
+        meta = self._metadata_by_id.get(mod_id)
+        if meta is not None or self._module_manager is None:
+            return meta
+        loaded = self._module_manager.get_module(mod_id)
+        if loaded is not None:
+            return loaded.metadata
+        return self._module_manager.get_discovered_modules().get(mod_id)
+
     def _update_summary_card(self, item: QListWidgetItem | None) -> None:
         if item is None:
             self._clear_summary_card()
             return
         mod_id = item.data(Qt.ItemDataRole.UserRole)
-        meta = self._metadata_by_id.get(mod_id) if isinstance(mod_id, str) else None
+        meta = self._resolve_metadata(mod_id) if isinstance(mod_id, str) else None
         if meta is None:
             self._clear_summary_card()
             return

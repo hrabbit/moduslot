@@ -67,10 +67,28 @@ QWidget {{
     color: {text_primary};
 }}
 
-QFrame, QGroupBox {{
+QFrame {{
     background-color: {bg_card};
     border: 1px solid {border_subtle};
     border-radius: 6px;
+}}
+
+QGroupBox {{
+    border: 1px solid {border_subtle};
+    border-radius: 6px;
+    margin-top: 18px;
+    padding-top: 12px;
+    background-color: {bg_surface};
+}}
+
+QGroupBox::title {{
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: 12px;
+    padding: 0 6px;
+    color: {text_primary};
+    font-weight: 600;
+    background-color: {bg_surface};
 }}
 
 QLabel {{
@@ -110,6 +128,11 @@ QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QSpinBox {{
 
 QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QSpinBox:focus {{
     border: 1px solid {border_focused};
+}}
+
+QLineEdit:disabled {{
+    background-color: {bg_surface};
+    color: {text_secondary};
 }}
 
 QStatusBar {{

@@ -8,7 +8,6 @@ from typing import Any
 from PySide6.QtCore import QRegularExpression
 from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QFormLayout,
     QGroupBox,
@@ -25,8 +24,8 @@ MQTT_DEFAULT_PORT = 1883
 
 HOST_PRESETS: tuple[tuple[str, str], ...] = (
     ("Localhost (127.0.0.1)", "127.0.0.1"),
-    ("All Interfaces (0.0.0.0)", "0.0.0.0"),
-    ("Custom Static IP", "custom"),
+    ("All (0.0.0.0)", "0.0.0.0"),
+    ("Custom", "custom"),
 )
 
 _IPV4_PARTIAL_REGEX = QRegularExpression(r"^[0-9.]{0,15}$")
@@ -43,28 +42,28 @@ class MqttTab(QWidget):
         root_layout.setContentsMargins(12, 12, 12, 12)
         root_layout.setSpacing(12)
 
-        group = QGroupBox("Embedded MQTT Broker", self)
-        form = QFormLayout(group)
-        form.setSpacing(10)
+        self.broker_group = QGroupBox("Enable Embedded MQTT Broker", self)
+        self.broker_group.setObjectName("mqtt_broker_group")
+        self.broker_group.setCheckable(True)
+        self.broker_group.setChecked(True)
 
-        self.enabled_checkbox = QCheckBox("Enable Embedded MQTT Broker", group)
-        self.enabled_checkbox.setObjectName("mqtt_enabled_checkbox")
-        self.enabled_checkbox.setChecked(True)
-        form.addRow(self.enabled_checkbox)
+        form = QFormLayout(self.broker_group)
+        form.setContentsMargins(16, 24, 16, 16)
+        form.setSpacing(12)
 
-        self.port_spinbox = QSpinBox(group)
+        self.port_spinbox = QSpinBox(self.broker_group)
         self.port_spinbox.setObjectName("mqtt_port_spinbox")
         self.port_spinbox.setRange(MQTT_MIN_PORT, MQTT_MAX_PORT)
         self.port_spinbox.setValue(MQTT_DEFAULT_PORT)
         form.addRow("Broker Port:", self.port_spinbox)
 
-        self.host_combo = QComboBox(group)
+        self.host_combo = QComboBox(self.broker_group)
         self.host_combo.setObjectName("mqtt_host_combo")
         for label, value in HOST_PRESETS:
             self.host_combo.addItem(label, userData=value)
         form.addRow("Bind Interface:", self.host_combo)
 
-        self.custom_ip_edit = QLineEdit(group)
+        self.custom_ip_edit = QLineEdit(self.broker_group)
         self.custom_ip_edit.setObjectName("mqtt_custom_ip_edit")
         self.custom_ip_edit.setPlaceholderText("e.g. 192.168.1.50")
         self.custom_ip_edit.setValidator(
@@ -73,21 +72,33 @@ class MqttTab(QWidget):
         self.custom_ip_edit.setEnabled(False)
         form.addRow("Custom IP Address:", self.custom_ip_edit)
 
-        self.validation_label = QLabel("", group)
+        self.validation_label = QLabel("", self.broker_group)
         self.validation_label.setObjectName("mqtt_validation_label")
         self.validation_label.setProperty("status", "danger")
         self.validation_label.hide()
         form.addRow("", self.validation_label)
 
-        root_layout.addWidget(group)
+        root_layout.addWidget(self.broker_group)
         root_layout.addStretch(1)
 
-        self.host_combo.currentIndexChanged.connect(self._on_host_preset_changed)
+        self.broker_group.toggled.connect(self._on_group_toggled)
+        self.host_combo.currentTextChanged.connect(self._on_host_preset_changed)
         self.custom_ip_edit.textChanged.connect(self._update_validation_feedback)
 
-    def _on_host_preset_changed(self, _index: int) -> None:
-        is_custom = self.host_combo.currentData() == "custom"
-        self.custom_ip_edit.setEnabled(is_custom)
+    def _on_group_toggled(self, _checked: bool) -> None:
+        self._sync_custom_ip_state(clear_on_disable=False)
+
+    def _on_host_preset_changed(self, _text: str) -> None:
+        self._sync_custom_ip_state(clear_on_disable=True)
+
+    def _sync_custom_ip_state(self, *, clear_on_disable: bool) -> None:
+        is_custom = self.host_combo.currentData() == "custom" or (
+            self.host_combo.currentText() == "Custom"
+        )
+        enabled = self.broker_group.isChecked() and is_custom
+        self.custom_ip_edit.setEnabled(enabled)
+        if not is_custom and clear_on_disable:
+            self.custom_ip_edit.clear()
         self._update_validation_feedback()
 
     def _update_validation_feedback(self) -> None:
@@ -100,7 +111,7 @@ class MqttTab(QWidget):
 
     def is_valid(self) -> bool:
         """Return ``True`` when the selected host binding is valid."""
-        if self.host_combo.currentData() != "custom":
+        if not self.broker_group.isChecked() or self.host_combo.currentData() != "custom":
             return True
         candidate = self.custom_ip_edit.text().strip()
         try:
@@ -111,7 +122,7 @@ class MqttTab(QWidget):
 
     def load_from_config(self, mqtt_cfg: dict[str, Any]) -> None:
         """Populate controls from the ``mqtt`` configuration section."""
-        self.enabled_checkbox.setChecked(bool(mqtt_cfg.get("enabled", True)))
+        self.broker_group.setChecked(bool(mqtt_cfg.get("enabled", True)))
 
         raw_port = int(mqtt_cfg.get("port", MQTT_DEFAULT_PORT))
         clamped_port = max(MQTT_MIN_PORT, min(MQTT_MAX_PORT, raw_port))
@@ -126,14 +137,14 @@ class MqttTab(QWidget):
             custom_idx = self.host_combo.findData("custom")
             self.host_combo.setCurrentIndex(custom_idx)
             self.custom_ip_edit.setText(host)
-        self._on_host_preset_changed(self.host_combo.currentIndex())
+        self._sync_custom_ip_state(clear_on_disable=False)
 
     def export_config(self) -> dict[str, Any]:
         """Export current tab values as an ``mqtt`` configuration dictionary."""
         preset = str(self.host_combo.currentData() or "127.0.0.1")
         host = self.custom_ip_edit.text().strip() if preset == "custom" else preset
         return {
-            "enabled": self.enabled_checkbox.isChecked(),
+            "enabled": self.broker_group.isChecked(),
             "host": host,
             "port": self.port_spinbox.value(),
         }

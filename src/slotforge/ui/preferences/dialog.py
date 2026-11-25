@@ -65,7 +65,11 @@ class PreferencesDialog(QDialog):
 
         self.general_tab = GeneralTab(theme_manager=self._theme_manager, parent=self.tabs)
         self.mqtt_tab = MqttTab(parent=self.tabs)
-        self.modules_tab = ModulesTab(parent=self.tabs)
+        self.modules_tab = ModulesTab(
+            module_manager=self._module_manager,
+            config_manager=self._config_manager,
+            parent=self.tabs,
+        )
         self.module_preferences_tab = ModulePreferencesTab(parent=self.tabs)
 
         self.tabs.addTab(self.general_tab, "General")
@@ -100,6 +104,9 @@ class PreferencesDialog(QDialog):
         by_id: dict[str, ModuleMetadata] = dict(self._module_manager.get_discovered_modules())
         for mod_id, module in self._module_manager.get_all_modules().items():
             by_id.setdefault(mod_id, module.metadata)
+        if not by_id:
+            for meta in self._module_manager.discover_modules():
+                by_id.setdefault(meta.id, meta)
         return list(by_id.values())
 
     def _load_initial_state(self) -> None:
