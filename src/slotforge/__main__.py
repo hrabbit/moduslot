@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -10,14 +11,17 @@ from pathlib import Path
 from PySide6.QtWidgets import QApplication
 
 from slotforge import __version__
+from slotforge.core.app import SlotForgeApplication, configure_application_metadata
+from slotforge.core.config import get_config_manager
 from slotforge.core.i18n import get_i18n
 from slotforge.core.logger import setup_logging
 from slotforge.core.paths import ensure_runtime_directories, set_runtime_root
 from slotforge.core.theme import DEFAULT_THEME, get_theme_manager
-from slotforge.modules.loader import get_module_manager
+from slotforge.core.venv_manager import get_venv_manager
+from slotforge.modules.loader import ModuleManager, get_module_manager
 from slotforge.services.db import get_db_manager
 from slotforge.services.event_bus import get_event_bus
-from slotforge.services.mqtt_service import get_mqtt_service
+from slotforge.services.mqtt_service import MqttConfig, get_mqtt_service
 from slotforge.ui.main_window import MainWindow
 
 
@@ -35,6 +39,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="Override the default ~/.slotforge runtime directory.",
     )
     parser.add_argument(
+        "--debug",
+        action="store_true",
+        default=False,
+        help="Enable DEBUG log level and verbose terminal logging.",
+    )
+    parser.add_argument(
+        "--theme",
+        type=str,
+        default=None,
+        help="Override the default UI theme at launch (e.g. 'Modern Dark').",
+    )
+    parser.add_argument(
+        "--no-mqtt",
+        action="store_true",
+        default=False,
+        help="Launch without starting the background MQTT hardware bridge.",
+    )
+    parser.add_argument(
         "--no-gui",
         action="store_true",
         default=False,
@@ -49,24 +71,77 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def bootstrap_application(argv: Sequence[str] | None = None) -> tuple[QApplication, MainWindow]:
-    """Initialize core services, QApplication, theme, and MainWindow."""
-    setup_logging()
-    get_i18n()
-    event_bus = get_event_bus()
-    db_manager = get_db_manager()
-    mqtt_service = get_mqtt_service()
-    module_manager = get_module_manager()
-    module_manager.discover_modules()
+def bootstrap_application(
+    argv: Sequence[str] | None = None,
+    *,
+    debug: bool = False,
+    theme: str | None = None,
+    no_mqtt: bool = False,
+    search_dirs: list[Path] | None = None,
+) -> tuple[QApplication, MainWindow]:
+    """Initialize core services, SlotForgeApplication, modules, theme, and MainWindow."""
+    log_level = logging.DEBUG if debug else logging.INFO
+    setup_logging(log_level=log_level)
 
     existing_app = QApplication.instance()
     if existing_app is None:
-        app = QApplication(list(argv) if argv is not None else sys.argv)
+        app: QApplication = SlotForgeApplication(list(argv) if argv is not None else sys.argv)
     else:
         app = existing_app
+        configure_application_metadata(app)
 
+    config_manager = get_config_manager()
+    config = config_manager.load_config()
+
+    i18n = get_i18n()
+    configured_lang = str(config.get("general", {}).get("language", "en"))
+    i18n.set_language(configured_lang)
+
+    event_bus = get_event_bus()
+    db_manager = get_db_manager()
+    mqtt_service = get_mqtt_service()
     theme_manager = get_theme_manager()
-    theme_manager.apply_theme(DEFAULT_THEME, app=app)
+    venv_manager = get_venv_manager()
+    venv_manager.mount_site_packages()
+
+    requested_theme = theme or str(config.get("general", {}).get("theme", DEFAULT_THEME))
+    if requested_theme not in theme_manager.get_available_themes():
+        requested_theme = DEFAULT_THEME
+    theme_manager.apply_theme(requested_theme, app=app)
+
+    if not no_mqtt:
+        mqtt_section = config.get("mqtt", {})
+        if bool(mqtt_section.get("enabled", True)):
+            mqtt_service.start(
+                MqttConfig(
+                    enabled=True,
+                    host=str(mqtt_section.get("host", "127.0.0.1")),
+                    port=int(mqtt_section.get("port", 1883)),
+                )
+            )
+
+    if search_dirs is not None:
+        module_manager = ModuleManager(
+            event_bus=event_bus,
+            db_manager=db_manager,
+            i18n=i18n,
+            search_dirs=search_dirs,
+            venv_manager=venv_manager,
+        )
+    else:
+        module_manager = get_module_manager()
+
+    module_manager.discover_modules()
+    module_manager.load_all()
+
+    bind_services = getattr(app, "bind_services", None)
+    if callable(bind_services):
+        bind_services(
+            event_bus=event_bus,
+            module_manager=module_manager,
+            mqtt_service=mqtt_service,
+            db_manager=db_manager,
+        )
 
     window = MainWindow(
         event_bus=event_bus,
@@ -74,6 +149,8 @@ def bootstrap_application(argv: Sequence[str] | None = None) -> tuple[QApplicati
         mqtt_service=mqtt_service,
         module_manager=module_manager,
         theme_manager=theme_manager,
+        config_manager=config_manager,
+        i18n=i18n,
     )
     window.register_loaded_modules()
     return app, window
@@ -89,10 +166,15 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     ensure_runtime_directories()
     if args.no_gui:
-        setup_logging()
+        setup_logging(log_level=logging.DEBUG if args.debug else logging.INFO)
         return 0
 
-    app, window = bootstrap_application(argv)
+    app, window = bootstrap_application(
+        argv,
+        debug=args.debug,
+        theme=args.theme,
+        no_mqtt=args.no_mqtt,
+    )
     window.show()
     return int(app.exec())
 

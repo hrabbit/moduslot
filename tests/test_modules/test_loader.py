@@ -150,7 +150,12 @@ def test_discover_load_i18n_qthread_and_unload(
     i18n = I18nManager()
     bus = EventBus()
     db_mgr = DatabaseManager()
-    manager = ModuleManager(event_bus=bus, db_manager=db_mgr, i18n=i18n)
+    manager = ModuleManager(
+        event_bus=bus,
+        db_manager=db_mgr,
+        i18n=i18n,
+        search_dirs=[modules_dir],
+    )
 
     discovered_ids: list[str] = []
     loaded_ids: list[str] = []

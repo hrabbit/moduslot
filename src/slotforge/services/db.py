@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import sqlite3
 import threading
 from pathlib import Path
@@ -111,9 +112,11 @@ class DatabaseManager:
                     raise
 
     def close_all(self) -> None:
-        """Close all open SQLite connections managed by this pool."""
+        """Checkpoint WAL files and close all open SQLite connections managed by this pool."""
         with self._lock:
             for module_id, conn in list(self._connections.items()):
+                with contextlib.suppress(sqlite3.Error):
+                    conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
                 conn.close()
                 _logger.debug("Closed SQLite connection for module %r", module_id)
             self._connections.clear()

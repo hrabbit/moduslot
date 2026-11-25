@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from slotforge import __version__
 from slotforge.core import paths
+from slotforge.core.app import perform_safe_shutdown
 from slotforge.core.config import ConfigManager, get_config_manager
 from slotforge.core.i18n import I18nManager, get_i18n
 from slotforge.core.theme import ThemeManager, get_theme_manager
@@ -304,9 +305,11 @@ class MainWindow(QMainWindow):
                 for module_id, view in dirty_views:
                     view.save_document(docs_dir / f"{module_id}.sf")
 
-        self._module_manager.teardown_all()
-        self._mqtt_service.stop()
-        self._db_manager.close_all()
+        perform_safe_shutdown(
+            module_manager=self._module_manager,
+            mqtt_service=self._mqtt_service,
+            db_manager=self._db_manager,
+        )
         event.accept()
 
     def resizeEvent(self, event: QResizeEvent) -> None:

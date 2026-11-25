@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import importlib.util
 import json
 import re
@@ -31,6 +32,7 @@ _logger = get_logger("modules.loader")
 
 MANIFEST_FILENAME = "module.json"
 BUNDLED_MODULES_DIR = Path(__file__).resolve().parent / "bundled"
+WORKSPACE_MODULES_DIR = Path(__file__).resolve().parents[3] / "modules"
 _DEP_PATTERN = re.compile(r"^([A-Za-z0-9_.-]+)\s*(?:(>=|<=|==|!=|>|<)\s*([0-9]+(?:\.[0-9]+)*))?$")
 
 
@@ -90,17 +92,29 @@ def _resolve_entry_point(module_dir: Path, entry_point: str) -> tuple[Path, str]
     if candidate_pkg.is_file():
         return candidate_pkg, class_name
 
+    try:
+        spec = importlib.util.find_spec(rel_module)
+    except (ImportError, ModuleNotFoundError, ValueError):
+        spec = None
+    if spec is not None and spec.origin is not None:
+        origin_path = Path(spec.origin)
+        if origin_path.is_file():
+            return origin_path, class_name
+
     msg = f"Entry point file not found for {entry_point!r} in {module_dir}"
     raise FileNotFoundError(msg)
 
 
 def _is_bundled_dir(module_dir: Path) -> bool:
-    """Return True if ``module_dir`` resides inside the bundled modules directory."""
-    try:
-        module_dir.resolve().relative_to(BUNDLED_MODULES_DIR.resolve())
-        return True
-    except ValueError:
-        return False
+    """Return True if ``module_dir`` resides inside a bundled modules directory."""
+    resolved = module_dir.resolve()
+    for bundled_root in (BUNDLED_MODULES_DIR, WORKSPACE_MODULES_DIR):
+        try:
+            resolved.relative_to(bundled_root.resolve())
+            return True
+        except ValueError:
+            continue
+    return False
 
 
 class ModuleManager(QObject):
@@ -135,7 +149,7 @@ class ModuleManager(QObject):
     def _get_search_dirs(self) -> list[Path]:
         if self._custom_search_dirs is not None:
             return list(self._custom_search_dirs)
-        return [BUNDLED_MODULES_DIR, paths.get_modules_dir()]
+        return [BUNDLED_MODULES_DIR, WORKSPACE_MODULES_DIR, paths.get_modules_dir()]
 
     def discover_modules(self) -> list[ModuleMetadata]:
         """Mount the user venv site-packages and scan module directories for manifests."""
@@ -313,15 +327,29 @@ class ModuleManager(QObject):
                 )
 
     def _instantiate_module(self, entry: _DiscoveredEntry) -> BaseModule:
-        synthetic_name = f"slotforge_ext_{entry.metadata.id}_{entry.entry_file.stem}"
-        spec = importlib.util.spec_from_file_location(synthetic_name, entry.entry_file)
-        if spec is None or spec.loader is None:
-            msg = f"Unable to create import spec for {entry.entry_file}"
-            raise ImportError(msg)
+        rel_module = entry.metadata.entry_point.split(":", maxsplit=1)[0].strip()
+        py_module = None
+        try:
+            found_spec = importlib.util.find_spec(rel_module)
+        except (ImportError, ModuleNotFoundError, ValueError):
+            found_spec = None
 
-        py_module = importlib.util.module_from_spec(spec)
-        sys.modules[synthetic_name] = py_module
-        spec.loader.exec_module(py_module)
+        if (
+            found_spec is not None
+            and found_spec.origin is not None
+            and Path(found_spec.origin).resolve() == entry.entry_file.resolve()
+        ):
+            py_module = importlib.import_module(rel_module)
+        else:
+            synthetic_name = f"slotforge_ext_{entry.metadata.id}_{entry.entry_file.stem}"
+            spec = importlib.util.spec_from_file_location(synthetic_name, entry.entry_file)
+            if spec is None or spec.loader is None:
+                msg = f"Unable to create import spec for {entry.entry_file}"
+                raise ImportError(msg)
+
+            py_module = importlib.util.module_from_spec(spec)
+            sys.modules[synthetic_name] = py_module
+            spec.loader.exec_module(py_module)
 
         module_cls = getattr(py_module, entry.class_name, None)
         if not isinstance(module_cls, type) or not issubclass(module_cls, BaseModule):
@@ -388,17 +416,17 @@ class ModuleManager(QObject):
             module = self._instantiate_module(entry)
             self._register_module_i18n(entry)
 
-            db_conn = self._db_manager.get_connection(module_id)
-            engine = module.create_engine()
-            engine.initialize(db_conn=db_conn, event_bus=self._event_bus)
+            module.initialize(event_bus=self._event_bus, db_manager=self._db_manager)
+            engine = module.engine
+            view = module.view
+            if engine is None or view is None:
+                msg = f"Module {module_id!r} did not initialize both engine and view."
+                raise RuntimeError(msg)
 
             thread = QThread()
             engine.moveToThread(thread)
             thread.started.connect(engine.start)
 
-            view = module.create_view(engine)
-            module._engine = engine
-            module._view = view
             module.state = ModuleState.ENABLED
 
             thread.start()
@@ -452,6 +480,10 @@ class ModuleManager(QObject):
         """Return the loaded ``BaseEngine`` for ``module_id``, or ``None``."""
         loaded = self._loaded.get(module_id)
         return loaded.engine if loaded is not None else None
+
+    def get_worker_threads(self) -> dict[str, QThread]:
+        """Return a mapping of loaded module IDs to their worker ``QThread`` instances."""
+        return {mod_id: entry.thread for mod_id, entry in self._loaded.items()}
 
     def get_all_modules(self) -> dict[str, BaseModule]:
         """Return a mapping of all currently loaded module IDs to their ``BaseModule``."""

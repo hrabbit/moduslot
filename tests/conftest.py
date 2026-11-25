@@ -7,7 +7,9 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from PySide6.QtWidgets import QApplication
 
+from slotforge.core.app import SlotForgeApplication
 from slotforge.core.config import reset_config_manager
 from slotforge.core.i18n import reset_i18n
 from slotforge.core.logger import ROOT_LOGGER_NAME
@@ -18,6 +20,12 @@ from slotforge.modules.loader import reset_module_manager
 from slotforge.services.db import reset_db_manager
 from slotforge.services.event_bus import reset_event_bus
 from slotforge.services.mqtt_service import reset_mqtt_service
+
+
+@pytest.fixture(scope="session")
+def qapp_cls() -> type[QApplication]:
+    """Use SlotForgeApplication as the pytest-qt QApplication class."""
+    return SlotForgeApplication
 
 
 @pytest.fixture(autouse=True)

@@ -2,13 +2,37 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from unittest.mock import patch
 
 from PySide6.QtWidgets import QApplication
 
-from slotforge.__main__ import bootstrap_application, main
+from slotforge.__main__ import bootstrap_application, build_parser, main
+from slotforge.core.logger import ROOT_LOGGER_NAME
 from slotforge.core.theme import DEFAULT_THEME, get_theme_manager
+from slotforge.services.mqtt_service import get_mqtt_service
+
+
+def test_parser_accepts_all_cli_flags(tmp_path: Path) -> None:
+    """build_parser supports --config-dir, --debug, --theme, --no-mqtt, and --no-gui."""
+    parser = build_parser()
+    args = parser.parse_args(
+        [
+            "--config-dir",
+            str(tmp_path / "cfg"),
+            "--debug",
+            "--theme",
+            "Modern Light",
+            "--no-mqtt",
+            "--no-gui",
+        ]
+    )
+    assert args.config_dir == tmp_path / "cfg"
+    assert args.debug is True
+    assert args.theme == "Modern Light"
+    assert args.no_mqtt is True
+    assert args.no_gui is True
 
 
 def test_bootstrap_application_initializes_services_theme_and_window(
@@ -19,11 +43,44 @@ def test_bootstrap_application_initializes_services_theme_and_window(
     assert qapp is not None
     assert isolated_runtime_root.name == ".slotforge"
 
-    app, window = bootstrap_application([])
+    app, window = bootstrap_application([], no_mqtt=True)
     assert app is qapp
+    assert app.applicationName() == "SlotForge"
+    assert app.applicationVersion() == "1.2.0"
     assert get_theme_manager().current_theme == DEFAULT_THEME
     assert "#0B0F19" in app.styleSheet()
+    assert get_mqtt_service().status == "disconnected"
     window.close()
+
+
+def test_bootstrap_application_respects_debug_and_theme_overrides(
+    qapp: QApplication,
+    isolated_runtime_root: Path,
+) -> None:
+    """bootstrap_application applies --debug log level and --theme override with fallback."""
+    assert qapp is not None
+    assert isolated_runtime_root.name == ".slotforge"
+
+    _app, window = bootstrap_application(
+        [],
+        debug=True,
+        theme="Modern Light",
+        no_mqtt=True,
+        search_dirs=[],
+    )
+    assert logging.getLogger(ROOT_LOGGER_NAME).level == logging.DEBUG
+    assert get_theme_manager().current_theme == "Modern Light"
+    window.close()
+
+    # Unknown theme falls back cleanly to DEFAULT_THEME
+    _app2, window2 = bootstrap_application(
+        [],
+        theme="NonExistent Theme",
+        no_mqtt=True,
+        search_dirs=[],
+    )
+    assert get_theme_manager().current_theme == DEFAULT_THEME
+    window2.close()
 
 
 def test_main_launches_gui_and_returns_app_exec_code(
@@ -35,24 +92,27 @@ def test_main_launches_gui_and_returns_app_exec_code(
     runtime_dir = tmp_path / "gui_runtime"
 
     with patch.object(QApplication, "exec", return_value=0) as mock_exec:
-        exit_code = main(["--config-dir", str(runtime_dir)])
+        exit_code = main(["--config-dir", str(runtime_dir), "--no-mqtt", "--debug"])
 
     assert exit_code == 0
     mock_exec.assert_called_once()
     assert (runtime_dir / "logs" / "slotforge.log").is_file()
+    assert logging.getLogger(ROOT_LOGGER_NAME).level == logging.DEBUG
 
 
-def test_bootstrap_creates_qapplication_when_none_exists(
+def test_bootstrap_creates_slotforge_application_when_none_exists(
     isolated_runtime_root: Path,
 ) -> None:
-    """bootstrap_application instantiates QApplication if no instance is active."""
+    """bootstrap_application instantiates SlotForgeApplication if no QApplication is active."""
     assert isolated_runtime_root.name == ".slotforge"
     real_app = QApplication.instance()
     assert isinstance(real_app, QApplication)
 
-    with patch("slotforge.__main__.QApplication", return_value=real_app) as mock_qapp_cls:
-        mock_qapp_cls.instance.return_value = None
-        app, window = bootstrap_application(["slotforge"])
-        mock_qapp_cls.assert_called_once_with(["slotforge"])
+    with (
+        patch("slotforge.__main__.QApplication.instance", return_value=None),
+        patch("slotforge.__main__.SlotForgeApplication", return_value=real_app) as mock_app_cls,
+    ):
+        app, window = bootstrap_application(["slotforge"], no_mqtt=True, search_dirs=[])
+        mock_app_cls.assert_called_once_with(["slotforge"])
         assert app is real_app
         window.close()

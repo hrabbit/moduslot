@@ -44,13 +44,19 @@
 - [x] Implement reference `track_designer` module (`module.json`, `models.py`, `engine.py`, `view.py`, `module.py`, magnetic snapping, loop closure validation, and tests).
 - [x] Implement reference `race_manager` module (`module.json`, `models.py`, `migrations.py`, `engine.py`, `view.py`, `module.py`, optical lap timing, MQTT bridge, SQLite persistence, and tests).
 - [x] Implement default `dashboard` module (`module.json`, `i18n/en.json`, `engine.py`, `view.py`, `module.py`, permanent top `NavSidebar` anchor, and tests).
-- [ ] Implement safe application exit protocol (`is_dirty()` queries on closeEvent).
-- [ ] Final end-to-end integration test suite verifying 90% coverage.
+- [x] Implement safe application exit protocol (`is_dirty()` queries on closeEvent).
+- [x] Final end-to-end integration test suite verifying 90% coverage.
 
 ### Phase 9: SemVer Dependency Resolver & Runtime Venv Manager
 - [x] Implement `slotforge.core.resolver` (`DependencyResolver` with SemVer range/caret/tilde specifiers, cycle detection, topological sort, and optional dependency handling).
 - [x] Implement `slotforge.core.venv_manager` (`VenvManager` creating `~/.slotforge/venv/`, pip subprocess provisioning with failure containment, and `site.addsitedir` mounting).
 - [x] Integrate `DependencyResolver` and `VenvManager` into `ModuleManager` (`slotforge.modules.loader`) with topological `load_all()` and automatic disabling on provisioning failure.
+
+### Phase 10: End-to-End System Integration, CLI Harness & Lifecycle Packaging
+- [x] Implement `SlotForgeApplication(QApplication)` in `slotforge.core.app` (application metadata, global `sys.excepthook` logging + error toast relay, idempotent `safe_shutdown()` wired to `aboutToQuit` with engine/MQTT/SQLite WAL checkpoint/log flush teardown).
+- [x] Enhance CLI harness & bootstrap entrypoint in `slotforge.__main__` (`--config-dir`, `--debug`, `--theme`, `--no-mqtt`, `--version`, full core service initialization, topological module mounting).
+- [x] Create cross-platform developer setup automation scripts (`scripts/setup.sh`, `scripts/setup.bat`).
+- [x] Implement comprehensive End-to-End lifecycle integration test suite (`tests/test_integration/test_e2e_lifecycle.py`) verifying boot/mount, non-destructive sidebar navigation, dirty save/cancel/accept exit, and worker `QThread`/SQLite/log cleanup.
 
 ---
 
@@ -73,3 +79,4 @@
 | 2026-11-25 | Phase 7 / Reference Module (`race_manager`) | Implemented `modules/race_manager/` (`module.json`, `models.py`, `migrations.py`, decoupled `RaceManagerEngine` with MQTT `slotforge/hardware/lane/#` bridge, optical debouncing, precision lap clock, WAL-mode SQLite persistence & EventBus telemetry, multi-lane `RaceManagerView` with ribbon controls, `RacePropertiesWidget` dock & CSV export, and `RaceManagerModule` entry point) plus unit & `pytest-qt` tests (97.59% total coverage across `src` and `modules`) | Task 12 Phase 7 reference Race Manager & Telemetry module |
 | 2026-11-25 | Phase 8 / Default Module (`dashboard`) | Implemented `modules/dashboard/` (`module.json`, `i18n/en.json`, decoupled `DashboardEngine` scanning recent tracks, querying `race_manager.db` stats, and tracking MQTT/EventBus health, dark-card `DashboardView` with Quick Launch, System Health, Recent Tracks, Leaderboard, ribbon actions, and system info dock, and `DashboardModule` entry point), added permanent top-anchor pinning for `dashboard` in `NavSidebar`/`MainWindow`, plus unit & `pytest-qt` tests (97.67% total coverage across `src` and `modules`) | Task 13 Phase 8 default Application Dashboard module and permanent top sidebar anchor |
 | 2026-11-25 | Phase 9 / Core Resolver & Venv Manager | Implemented `DependencyResolver` (`src/slotforge/core/resolver.py`) with SemVer range/caret/tilde/compatible specifiers, DFS cycle detection, topological sorting, and optional dependency support; implemented `VenvManager` (`src/slotforge/core/venv_manager.py`) managing `~/.slotforge/venv/`, pip subprocess provisioning with failure containment, and `site.addsitedir` mounting; added `get_user_dir()`/`get_venv_dir()` in `paths.py`; integrated both into `ModuleManager` (`src/slotforge/modules/loader.py`) with `load_all()` and automatic disabling on dependency/provisioning failures; added unit & integration tests (143 passed, 97.43% total coverage across `src` and `modules`) | Task 14 Phase 9 SemVer dependency resolver, runtime venv manager, and loader integration |
+| 2026-11-25 | Phase 10 / Lifecycle, CLI & E2E Packaging | Implemented `SlotForgeApplication` (`src/slotforge/core/app.py`) with application metadata (`SlotForge 1.2.0`), global `sys.excepthook` crash logging + EventBus error toast relay, and idempotent `safe_shutdown()` connected to `aboutToQuit` (tearing down module engines, stopping MQTT, checkpointing/closing SQLite WAL connections, and flushing logs); enhanced CLI entrypoint (`src/slotforge/__main__.py`) with `--debug`, `--theme`, `--no-mqtt`, `--config-dir`, and `--version`; updated `ModuleManager` (`src/slotforge/modules/loader.py`) to discover workspace bundled modules and invoke `module.initialize()`; added `scripts/setup.sh` and `scripts/setup.bat`; added `tests/test_core/test_app.py` and `tests/test_integration/test_e2e_lifecycle.py` | Task 15 Phase 10 end-to-end system integration, CLI harness, and lifecycle packaging |
