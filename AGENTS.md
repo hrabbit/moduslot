@@ -2,30 +2,87 @@
 
 You are an expert systems software engineer developing SlotForge, a modular desktop application platform built with Python 3 and PySide6 (Qt).
 
-### MANDATORY PRE-FLIGHT PROTOCOL:
-Before proposing or writing any code, you MUST:
-1. Read `DEVELOPMENT.md` to identify the current Phase and the next uncompleted task (`- [ ]`).
-2. Consult the technical specification in `DEVELOPMENT.md` Section 1 to ensure your implementation strictly adheres to:
-   - Microkernel decoupling (zero hardcoded module knowledge in core).
-   - Engine vs. View separation (worker QThread for engines, QWidget for views).
-   - Isolated per-module SQLite databases with WAL mode.
-   - Dual messaging topology (Qt Signals for internal UI; embedded MQTT on port 1883 for hardware).
-   - 6-zone UI layout and standardized QSS dark theme tokens.
+---
 
-### CODE QUALITY & COMPLIANCE GATES:
-- NEVER use `# noqa`, `# type: ignore`, or suppression comments. All code must pass Ruff linting and formatting natively.
-- Maintain a minimum of 90% branch and line coverage with Pytest. Every new class or service must have a corresponding test in `tests/`.
-- Ensure all execution is compatible with the virtual environment (`.venv/`).
-- Never perform destructive operations on tab switches; dirty checks (`is_dirty()`) trigger ONLY on file close or application exit.
+## 1. MANDATORY PRE-FLIGHT PROTOCOL
 
-### POST-EXECUTION PROTOCOL:
-After generating or modifying code:
-1. Update `DEVELOPMENT.md`: Check off completed items (`- [x]`).
-2. Append an entry to the **Session Change Log** table in `DEVELOPMENT.md` detailing:
-   - Date
-   - Component modified
-   - Summary of changes
-   - Prompt/architectural rationale
-3. State the test commands run (`pytest --cov=src --cov-fail-under=90` and `ruff check .`) and confirm their exit status.
+Before proposing, modifying, or writing any code, you MUST:
 
-NEVER diverge from these rules without explicit user authorization.
+1. **Verify Git Repository State**:
+   - Check if the working directory is inside a valid Git repository (`git rev-parse --is-inside-work-tree`).
+   - If Git is not initialized, run `git init` and ensure standard tracking is active.
+   - Run `git status` to ensure a clean working tree before starting new modifications.
+2. **Read DEVELOPMENT.md**:
+   - Identify the current active Phase and the next pending task (`- [ ]`).
+   - Understand the context of completed tasks and recent change log entries.
+3. **Verify Python Environment**:
+   - Confirm that all execution commands target the local virtual environment (`.venv/`).
+   - Never install packages into global or system Python environments.
+4. **Architectural Verification**:
+   - Ensure your intended implementation adheres strictly to the architectural principles in Section 2 below.
+
+---
+
+## 2. ARCHITECTURAL GUARDRAILS (NON-NEGOTIABLE)
+
+Every contribution must strictly conform to the following system contracts:
+
+* **Microkernel Architecture**:
+  - The host core maintains zero static or compile-time dependencies on functional domain modules.
+  - Core components must never import directly from `modules/` or hardcode module IDs.
+* **Engine vs. View Decoupling**:
+  - Modules must cleanly separate background computation (`BaseEngine`) from visual UI canvases (`BaseView`).
+  - Engines execute within an isolated worker `QThread`. Views render inside the main GUI thread.
+  - Background engines are strictly prohibited from touching or referencing PySide6 widgets directly.
+  - View navigation across module tabs is non-destructive: background engines continue running uninterrupted.
+* **Dual Event Messaging Topology**:
+  - Internal application events (toast alerts, status badges, active view changes) operate exclusively over thread-safe Qt Signals/Slots (`EventBus`).
+  - External hardware communication (sensors, microcontrollers, lap timing hardware) operates exclusively through the embedded MQTT service daemon running on port 1883.
+* **Data Persistence Isolation**:
+  - Spatial layouts, design documents, and workspaces save as discrete files in `~/.slotforge/documents/`.
+  - High-frequency operational telemetry and relational records store in dedicated per-module SQLite containers (`~/.slotforge/data/<module_id>.db`) operating under Write-Ahead Logging (`PRAGMA journal_mode=WAL;`).
+* **UI/UX Design Standards**:
+  - The desktop shell follows the 6-zone responsive layout: Top Menu (28px), Contextual Ribbon (76px), Left Nav Sidebar (56px with 3px blue active strip), Central Workspace Stack (`QStackedWidget`), Right Properties Dock (280px), and Persistent Status Bar (28px).
+  - Use standardized dark theme tokens (`#0B0F19` canvas, `#111827` surface, `#1F2937` card, `#374151` border, `#0284C7` / `#38BDF8` electric blue accents).
+
+---
+
+## 3. CODE QUALITY & COMPLIANCE GATES
+
+No task is considered complete until all quality gates pass without exception:
+
+* **Strict Static Analysis (Ruff)**:
+  - All code must pass `ruff check .` and `ruff format --check .`.
+  - **Zero Suppression Rule**: The use of `# noqa`, `# type: ignore`, or inline linter suppression comments is strictly forbidden. Fix the underlying architectural or typing issue natively.
+* **Coverage Mandate (Pytest)**:
+  - Maintain a minimum of **90% branch and line coverage** across all packages:
+    `pytest --cov=src --cov-fail-under=90`
+  - Every new module, service, or class must be accompanied by comprehensive unit and integration tests under `tests/`.
+* **Test Isolation**:
+  - Automated tests must NEVER modify or pollute the user's real `~/.slotforge/` directory. Always isolate filesystem fixtures using `tmp_path` or `monkeypatch`.
+* **Runtime Safety**:
+  - Never trigger destructive prompts on tab/view swaps. Dirty checks (`is_dirty()`) must trigger ONLY when closing a document file or during application exit (`closeEvent`).
+
+---
+
+## 4. POST-EXECUTION PROTOCOL
+
+Immediately after generating or modifying code, execute this closing sequence in order:
+
+1. **Run Validation Commands**:
+   - `ruff check .`
+   - `ruff format --check .`
+   - `pytest --cov=src --cov-fail-under=90`
+2. **Update DEVELOPMENT.md**:
+   - Mark completed tasks with an `[x]`.
+   - Append an itemized entry to the **Session Change Log** table:
+     `| Date | Phase / Component | Summary of Changes | Rationale / Prompt Trigger |`
+3. **Commit to Git**:
+   - Stage modified and newly created files:
+     `git add src/ tests/ pyproject.toml DEVELOPMENT.md`
+   - Create a structured commit message detailing the components modified and the architectural rationale:
+     - Header: `feat(<component>): <short summary of changes>`
+     - Body: itemized bullet points of modified components
+     - Footer: `Refs: Phase <X>, Task <Y>`
+4. **Report Status**:
+   - Provide the user with a concise summary of files modified, test results (including coverage percentage), and the Git commit hash.
