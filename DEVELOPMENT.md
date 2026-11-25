@@ -41,6 +41,7 @@
 - [ ] Implement Preferences dialog (General, MQTT, Modules ordering, Module preferences).
 
 ### Phase 5: Bundled Modules & End-to-End Integration
+- [x] Implement reference `track_designer` module (`module.json`, `models.py`, `engine.py`, `view.py`, `module.py`, magnetic snapping, loop closure validation, and tests).
 - [ ] Implement default `dashboard` module (`engine.py`, `view.py`, `manifest.json`).
 - [ ] Implement safe application exit protocol (`is_dirty()` queries on closeEvent).
 - [ ] Final end-to-end integration test suite verifying 90% coverage.
@@ -61,3 +62,4 @@
 | 2026-11-25 | Phase 3 / Module Loader | Implemented `ModuleManager` in `slotforge.modules.loader` (manifest discovery, SemVer topological dependency resolver, cycle/missing-dep rejection, dynamic `importlib` loading, `i18n/` registration, worker `QThread` lifecycle, and teardown), plus unit/integration tests (99.58% total coverage), completing Phase 3 | Task 07 Phase 3 dynamic module loader and Phase 3 completion |
 | 2026-11-25 | Phase 4 / Shell Widgets | Implemented `NavSidebar` (56px rail, 3px `#38BDF8` active strip), `ContextualRibbon` (76px dynamic action bar), `AppStatusBar` (28px bar with EventBus badges, MQTT LED + flicker, Inspector toggle, memory badge), and `ToastManager` (bottom-right fade-in/auto-dismiss overlay), plus UI tests (99.48% total coverage) | Task 08 Phase 4 desktop shell custom UI widgets |
 | 2026-11-25 | Phase 4 / Main Window & Bootstrap | Implemented `MessageInspectorDrawer`, 6-zone `MainWindow` with non-destructive module switching and dirty-view `closeEvent` protocol, full CLI application bootstrap in `slotforge.__main__`, and UI/CLI test suites | Task 09 Phase 4 main window shell, telemetry drawer, and application bootstrap |
+| 2026-11-25 | Phase 5 / Reference Module (`track_designer`) | Implemented `modules/track_designer/` (`module.json`, `models.py` piece catalog & `CircuitGraph`, decoupled `TrackDesignerEngine` with undo/redo & snap math, 2D `TrackDesignerView` with grid/snapping/ribbon/dock/JSON save-load, and `TrackDesignerModule` entry point) plus unit and `pytest-qt` test suites | Task 10 Phase 5 reference Track Designer module demonstrating microkernel Engine/View decoupling |
