@@ -1,0 +1,221 @@
+"""Abstract microkernel contracts and base classes for SlotForge modules."""
+
+from __future__ import annotations
+
+import sqlite3
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from enum import Enum
+from pathlib import Path
+
+from PySide6.QtCore import QObject, Signal
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import QWidget
+
+from slotforge.services.db import DatabaseManager
+from slotforge.services.event_bus import EventBus
+
+
+@dataclass(frozen=True, slots=True)
+class ModuleMetadata:
+    """Declarative metadata describing a SlotForge module."""
+
+    id: str
+    name: str
+    version: str
+    description: str = ""
+    author: str = ""
+    icon: str = ""
+    entry_point: str = ""
+    dependencies: list[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if not self.id.strip():
+            msg = "ModuleMetadata.id must be a non-empty string."
+            raise ValueError(msg)
+        if not self.name.strip():
+            msg = "ModuleMetadata.name must be a non-empty string."
+            raise ValueError(msg)
+        if not self.version.strip():
+            msg = "ModuleMetadata.version must be a non-empty string."
+            raise ValueError(msg)
+
+
+class ModuleState(Enum):
+    """Lifecycle states of a SlotForge module."""
+
+    UNLOADED = "unloaded"
+    LOADED = "loaded"
+    ENABLED = "enabled"
+    DISABLED = "disabled"
+    ERROR = "error"
+
+
+class BaseEngine(QObject):
+    """Background computational engine executed inside an isolated worker QThread.
+
+    Subclasses must never touch or reference PySide6 GUI widgets directly.
+    """
+
+    started = Signal()
+    stopped = Signal()
+    error_occurred = Signal(str)
+    status_updated = Signal(dict)
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._db_conn: sqlite3.Connection | None = None
+        self._event_bus: EventBus | None = None
+        self._running = False
+
+    @property
+    def db_conn(self) -> sqlite3.Connection | None:
+        """Return the module's isolated SQLite connection, if initialized."""
+        return self._db_conn
+
+    @property
+    def event_bus(self) -> EventBus | None:
+        """Return the shared EventBus reference, if initialized."""
+        return self._event_bus
+
+    @property
+    def is_running(self) -> bool:
+        """Return True while the background engine is actively running."""
+        return self._running
+
+    def initialize(
+        self,
+        db_conn: sqlite3.Connection | None = None,
+        event_bus: EventBus | None = None,
+    ) -> None:
+        """Store resource handles and prepare the engine for execution."""
+        self._db_conn = db_conn
+        self._event_bus = event_bus
+
+    def start(self) -> None:
+        """Start background execution and emit ``started``."""
+        self._running = True
+        self.started.emit()
+
+    def stop(self) -> None:
+        """Stop background execution cleanly and emit ``stopped``."""
+        self._running = False
+        self.stopped.emit()
+
+    def teardown(self) -> None:
+        """Stop if active and release resource references."""
+        if self._running:
+            self.stop()
+        self._db_conn = None
+        self._event_bus = None
+
+
+class BaseView(QWidget):
+    """Primary visual canvas rendered in the central QStackedWidget on the GUI thread."""
+
+    def __init__(
+        self,
+        engine: BaseEngine | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._engine = engine
+        self._active = False
+
+    @property
+    def engine(self) -> BaseEngine | None:
+        """Return the decoupled background engine wired to this view."""
+        return self._engine
+
+    @engine.setter
+    def engine(self, value: BaseEngine | None) -> None:
+        self._engine = value
+
+    @property
+    def is_active(self) -> bool:
+        """Return True when this view is currently active in the workspace stack."""
+        return self._active
+
+    def get_ribbon_actions(self) -> list[QAction | QWidget]:
+        """Return contextual actions or widgets for the 76px Ribbon."""
+        return []
+
+    def get_dock_widget(self) -> QWidget | None:
+        """Return an optional properties widget for the 280px Right Properties Dock."""
+        return None
+
+    def on_activated(self) -> None:
+        """Non-destructive hook invoked when the user navigates to this view."""
+        self._active = True
+
+    def on_deactivated(self) -> None:
+        """Non-destructive hook invoked when the user navigates away from this view."""
+        self._active = False
+
+    def is_dirty(self) -> bool:
+        """Return True if the view has unsaved document changes."""
+        return False
+
+    def save_document(self, path: Path) -> bool:
+        """Serialize the active document to ``path``."""
+        del path
+        return False
+
+    def load_document(self, path: Path) -> bool:
+        """Deserialize a document from ``path``."""
+        del path
+        return False
+
+
+class BaseModule(ABC):
+    """Abstract microkernel contract defining a loadable SlotForge module."""
+
+    def __init__(self, metadata: ModuleMetadata) -> None:
+        self.metadata = metadata
+        self.state = ModuleState.UNLOADED
+        self._engine: BaseEngine | None = None
+        self._view: BaseView | None = None
+        self._event_bus: EventBus | None = None
+        self._db_manager: DatabaseManager | None = None
+
+    @property
+    def engine(self) -> BaseEngine | None:
+        """Return the module's engine instance once initialized."""
+        return self._engine
+
+    @property
+    def view(self) -> BaseView | None:
+        """Return the module's view instance once initialized."""
+        return self._view
+
+    @abstractmethod
+    def create_engine(self) -> BaseEngine:
+        """Instantiate and return the module's ``BaseEngine`` subclass."""
+
+    @abstractmethod
+    def create_view(self, engine: BaseEngine) -> BaseView:
+        """Instantiate and return the module's ``BaseView`` subclass."""
+
+    def initialize(self, event_bus: EventBus, db_manager: DatabaseManager) -> None:
+        """Wire the engine, isolated DB connection, EventBus, and view."""
+        self._event_bus = event_bus
+        self._db_manager = db_manager
+        db_conn = db_manager.get_connection(self.metadata.id)
+
+        engine = self.create_engine()
+        engine.initialize(db_conn=db_conn, event_bus=event_bus)
+        view = self.create_view(engine)
+
+        self._engine = engine
+        self._view = view
+        self.state = ModuleState.LOADED
+
+    def teardown(self) -> None:
+        """Cleanly tear down the engine and reset module state to UNLOADED."""
+        if self._engine is not None:
+            self._engine.teardown()
+        self._engine = None
+        self._view = None
+        self._event_bus = None
+        self._db_manager = None
+        self.state = ModuleState.UNLOADED

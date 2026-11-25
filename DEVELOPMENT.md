@@ -26,7 +26,7 @@
 - [x] Implement `slotforge.services.mqtt_service` (embedded daemon, port 1883, IP binding, QoS support).
 
 ### Phase 3: Microkernel Contracts & Module Loader
-- [ ] Implement `BaseModule`, `BaseEngine`, and `BaseView` in `slotforge.core.base_module`.
+- [x] Implement `BaseModule`, `BaseEngine`, and `BaseView` in `slotforge.modules.base`.
 - [ ] Implement `slotforge.core.loader` (directory scanner for `modules/` and `~/.slotforge/modules/`).
 - [ ] Implement `slotforge.core.resolver` (SemVer dependency checking and failure isolation).
 
@@ -57,3 +57,4 @@
 | 2026-11-25 | Phase 1 / Theme Manager | Implemented `slotforge.core.theme` (`ThemeManager` with `Modern Dark`, `Modern Light`, `High Contrast`, user `.qss` discovery, live `apply_theme` + `theme_changed` signal) and unit tests (100% coverage), completing Phase 1 | Phase 1 Step 3 QSS theme engine and Phase 1 completion |
 | 2026-11-25 | Phase 2 / Event Bus & DB | Implemented `slotforge.services.event_bus` (`EventBus` Qt Signal/Slot singleton) and `slotforge.services.db` (`DatabaseManager` WAL-mode connection pool and atomic migration runner), plus unit tests (100% coverage) | Task 04 Phase 2 internal messaging and isolated SQLite persistence |
 | 2026-11-25 | Phase 2 / MQTT Service | Implemented `slotforge.services.mqtt_service` (`MqttService`, `MqttMessage`, `MqttConfig`, bounded telemetry history ring buffer, `EventBus` status/toast bridge, `activity_tick`), plus mocked unit tests (100% coverage), completing Phase 2 | Task 05 external MQTT hardware bridge and Phase 2 completion |
+| 2026-11-25 | Phase 3 / Module Contracts | Implemented `ModuleMetadata`, `ModuleState`, `BaseEngine`, `BaseView`, and `BaseModule` in `slotforge.modules.base`, plus worker `QThread` and non-destructive tab switching tests (100% coverage) | Task 06 Phase 3 microkernel contracts and module base classes |

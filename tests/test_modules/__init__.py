@@ -1,0 +1,1 @@
+"""Module contract tests."""
