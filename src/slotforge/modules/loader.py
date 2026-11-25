@@ -368,6 +368,10 @@ class ModuleManager(QObject):
         """Return a mapping of all currently loaded module IDs to their ``BaseModule``."""
         return {mod_id: entry.module for mod_id, entry in self._loaded.items()}
 
+    def get_discovered_modules(self) -> dict[str, ModuleMetadata]:
+        """Return a mapping of all discovered module IDs to their ``ModuleMetadata``."""
+        return {mod_id: entry.metadata for mod_id, entry in self._discovered.items()}
+
     def teardown_all(self) -> None:
         """Unload all active modules in reverse load order."""
         for module_id in list(reversed(list(self._loaded.keys()))):

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QCloseEvent, QResizeEvent
+from PySide6.QtGui import QCloseEvent, QKeySequence, QResizeEvent
 from PySide6.QtWidgets import (
     QDockWidget,
     QHBoxLayout,
@@ -16,12 +16,15 @@ from PySide6.QtWidgets import (
 
 from slotforge import __version__
 from slotforge.core import paths
+from slotforge.core.config import ConfigManager, get_config_manager
+from slotforge.core.i18n import I18nManager, get_i18n
 from slotforge.core.theme import ThemeManager, get_theme_manager
 from slotforge.modules.base import BaseView
 from slotforge.modules.loader import ModuleManager, get_module_manager
 from slotforge.services.db import DatabaseManager, get_db_manager
 from slotforge.services.event_bus import EventBus, get_event_bus
 from slotforge.services.mqtt_service import MqttService, get_mqtt_service
+from slotforge.ui.preferences.dialog import PreferencesDialog
 from slotforge.ui.widgets.inspector_drawer import MessageInspectorDrawer
 from slotforge.ui.widgets.nav_sidebar import NavSidebar
 from slotforge.ui.widgets.ribbon import ContextualRibbon
@@ -41,6 +44,8 @@ class MainWindow(QMainWindow):
         mqtt_service: MqttService | None = None,
         module_manager: ModuleManager | None = None,
         theme_manager: ThemeManager | None = None,
+        config_manager: ConfigManager | None = None,
+        i18n: I18nManager | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -55,6 +60,10 @@ class MainWindow(QMainWindow):
             module_manager if module_manager is not None else get_module_manager()
         )
         self._theme_manager = theme_manager if theme_manager is not None else get_theme_manager()
+        self._config_manager = (
+            config_manager if config_manager is not None else get_config_manager()
+        )
+        self._i18n = i18n if i18n is not None else get_i18n()
 
         self._active_module_id: str | None = None
         self._active_view: BaseView | None = None
@@ -84,7 +93,10 @@ class MainWindow(QMainWindow):
         self.exit_action = file_menu.addAction("Exit")
         self.exit_action.triggered.connect(self.close)
 
-        menu_bar.addMenu("Edit")
+        edit_menu = menu_bar.addMenu("Edit")
+        self.preferences_action = edit_menu.addAction("Preferences")
+        self.preferences_action.setShortcut(QKeySequence("Ctrl+,"))
+        self.preferences_action.triggered.connect(self.open_preferences_dialog)
 
         view_menu = menu_bar.addMenu("View")
         self.toggle_theme_action = view_menu.addAction("Toggle Theme")
@@ -118,6 +130,7 @@ class MainWindow(QMainWindow):
         # Zone 3: Left Nav Sidebar (56px)
         self.nav_sidebar = NavSidebar(body_container)
         self.nav_sidebar.module_selected.connect(self.switch_to_module)
+        self.nav_sidebar.preferences_requested.connect(self.open_preferences_dialog)
         body_layout.addWidget(self.nav_sidebar)
 
         # Zone 4: Central Workspace Stack + collapsible Telemetry Drawer
@@ -231,6 +244,19 @@ class MainWindow(QMainWindow):
             "About SlotForge",
             f"SlotForge v{__version__}\nModular Desktop Application Platform",
         )
+
+    def open_preferences_dialog(self) -> int:
+        """Open the modal multi-tab Preferences dialog."""
+        dialog = PreferencesDialog(
+            config_manager=self._config_manager,
+            theme_manager=self._theme_manager,
+            i18n=self._i18n,
+            event_bus=self._event_bus,
+            module_manager=self._module_manager,
+            nav_sidebar=self.nav_sidebar,
+            parent=self,
+        )
+        return dialog.exec()
 
     def _get_dirty_views(self) -> list[tuple[str, BaseView]]:
         dirty: list[tuple[str, BaseView]] = []

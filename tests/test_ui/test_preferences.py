@@ -1,0 +1,376 @@
+"""Unit and pytest-qt UI tests for the Preferences subsystem."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import patch
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QDialog, QLabel, QWidget
+from pytestqt.qtbot import QtBot
+
+from slotforge.core.config import ConfigManager
+from slotforge.core.i18n import I18nManager
+from slotforge.core.theme import ThemeManager
+from slotforge.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata
+from slotforge.modules.loader import ModuleManager
+from slotforge.services.db import DatabaseManager
+from slotforge.services.event_bus import EventBus
+from slotforge.services.mqtt_service import MqttService
+from slotforge.ui.main_window import MainWindow
+from slotforge.ui.preferences import (
+    GeneralTab,
+    ModulePreferencesTab,
+    ModulesTab,
+    MqttTab,
+    PreferencesDialog,
+)
+from slotforge.ui.widgets.nav_sidebar import NavSidebar
+
+
+class _StubModule(BaseModule):
+    """Minimal concrete BaseModule for preferences dialog testing."""
+
+    def __init__(self, metadata: ModuleMetadata, *, with_prefs: bool = False) -> None:
+        super().__init__(metadata)
+        self._with_prefs = with_prefs
+
+    def create_engine(self) -> BaseEngine:
+        return BaseEngine()
+
+    def create_view(self, engine: BaseEngine) -> BaseView:
+        return BaseView(engine=engine)
+
+    def get_preference_widget(self) -> QWidget | None:
+        if not self._with_prefs:
+            return None
+        return QLabel(f"Settings for {self.metadata.name}")
+
+
+def test_general_tab_languages_themes_and_roundtrip(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """GeneralTab discovers user languages/themes and round-trips selections."""
+    langs_dir = isolated_runtime_root / "languages"
+    (langs_dir / "de").mkdir(parents=True, exist_ok=True)
+    (langs_dir / "fr.json").write_text("{}", encoding="utf-8")
+
+    themes_dir = isolated_runtime_root / "themes"
+    themes_dir.mkdir(parents=True, exist_ok=True)
+    (themes_dir / "MidnightBlue.qss").write_text("QWidget {}", encoding="utf-8")
+
+    theme_mgr = ThemeManager()
+    tab = GeneralTab(theme_manager=theme_mgr)
+    qtbot.addWidget(tab)
+
+    lang_items = [tab.language_combo.itemData(i) for i in range(tab.language_combo.count())]
+    assert lang_items == ["en", "de", "fr"]
+
+    theme_items = [tab.theme_combo.itemText(i) for i in range(tab.theme_combo.count())]
+    assert "Modern Dark" in theme_items
+    assert "MidnightBlue" in theme_items
+
+    tab.load_from_config(
+        {
+            "units": "imperial",
+            "language": "es",
+            "theme": "Modern Light",
+        }
+    )
+    exported = tab.export_config()
+    assert exported == {
+        "units": "imperial",
+        "language": "es",
+        "theme": "Modern Light",
+    }
+
+    # Refreshing preserves current selections when still available
+    tab.language_combo.setCurrentIndex(tab.language_combo.findData("de"))
+    tab.refresh_languages()
+    assert tab.language_combo.currentData() == "de"
+
+    tab.refresh_themes()
+    assert tab.theme_combo.currentText() == "Modern Light"
+
+
+def test_mqtt_tab_host_presets_custom_ip_validation_and_port_limits(qtbot: QtBot) -> None:
+    """MqttTab enforces port bounds, custom IP enablement, and IPv4 validation."""
+    tab = MqttTab()
+    qtbot.addWidget(tab)
+
+    assert tab.enabled_checkbox.isChecked() is True
+    assert tab.port_spinbox.minimum() == 1024
+    assert tab.port_spinbox.maximum() == 65535
+    assert tab.port_spinbox.value() == 1883
+    assert tab.custom_ip_edit.isEnabled() is False
+    assert tab.is_valid() is True
+
+    # Select All Interfaces preset
+    tab.load_from_config({"enabled": False, "host": "0.0.0.0", "port": 99999})
+    assert tab.enabled_checkbox.isChecked() is False
+    assert tab.port_spinbox.value() == 65535
+    assert tab.custom_ip_edit.isEnabled() is False
+    assert tab.export_config() == {"enabled": False, "host": "0.0.0.0", "port": 65535}
+
+    # Select Custom Static IP via config
+    tab.load_from_config({"enabled": True, "host": "192.168.10.25", "port": 1884})
+    assert tab.custom_ip_edit.isEnabled() is True
+    assert tab.custom_ip_edit.text() == "192.168.10.25"
+    assert tab.is_valid() is True
+    assert tab.export_config() == {"enabled": True, "host": "192.168.10.25", "port": 1884}
+
+    # Invalid custom IP fails validation and shows feedback
+    tab.custom_ip_edit.setText("999.1.2.3")
+    assert tab.is_valid() is False
+    assert not tab.validation_label.isHidden()
+
+    # Switching back to Localhost clears invalid state
+    tab.host_combo.setCurrentIndex(tab.host_combo.findData("127.0.0.1"))
+    assert tab.custom_ip_edit.isEnabled() is False
+    assert tab.is_valid() is True
+    assert tab.validation_label.isHidden()
+
+
+def test_modules_tab_reordering_checkboxes_and_summary_card(qtbot: QtBot) -> None:
+    """ModulesTab supports reordering, checkbox toggling, and metadata inspection."""
+    tab = ModulesTab()
+    qtbot.addWidget(tab)
+
+    meta_a = ModuleMetadata(
+        id="alpha",
+        name="Alpha Module",
+        version="1.2.0",
+        author="SlotForge",
+        description="First module",
+        dependencies=["core_lib>=1.0.0"],
+    )
+    meta_b = ModuleMetadata(
+        id="beta",
+        name="Beta Module",
+        version="2.0.1",
+        description="",
+    )
+
+    tab.populate_modules([meta_a, meta_b], enabled_order=["beta", "alpha"], disabled=["alpha"])
+    assert tab.get_ordered_module_ids() == ["beta", "alpha"]
+    assert tab.get_enabled_order() == ["beta"]
+    assert tab.get_disabled_ids() == ["alpha"]
+
+    # Summary card shows initially selected row (beta)
+    assert tab.id_value.text() == "beta"
+    assert tab.author_value.text() == "Unknown"
+    assert tab.dependencies_value.text() == "None"
+
+    # Selecting second row updates summary card to alpha
+    tab.module_list.setCurrentRow(1)
+    assert tab.id_value.text() == "alpha"
+    assert tab.name_value.text() == "Alpha Module"
+    assert tab.version_value.text() == "1.2.0"
+    assert tab.author_value.text() == "SlotForge"
+    assert tab.description_value.text() == "First module"
+    assert tab.dependencies_value.text() == "core_lib>=1.0.0"
+
+    # Enabling alpha emits module_order_changed
+    with qtbot.waitSignal(tab.module_order_changed, timeout=1000) as blocker:
+        tab.module_list.item(1).setCheckState(Qt.CheckState.Checked)
+    assert blocker.args == [["beta", "alpha"]]
+
+    # Reordering row 1 -> row 0 emits updated order
+    with qtbot.waitSignal(tab.module_order_changed, timeout=1000) as blocker:
+        assert tab.move_module(1, 0) is True
+    assert blocker.args == [["alpha", "beta"]]
+    assert tab.export_config() == {"enabled_order": ["alpha", "beta"], "disabled": []}
+
+    # Invalid move indices return False
+    assert tab.move_module(0, 0) is False
+    assert tab.move_module(-1, 5) is False
+
+    # Empty list clears summary card
+    tab.populate_modules([])
+    assert tab.id_value.text() == "-"
+
+
+def test_dynamic_module_preferences_tab_ordering_and_empty_state(qtbot: QtBot) -> None:
+    """ModulePreferencesTab renders enabled module preference widgets in exact order."""
+    pane_tab = ModulePreferencesTab()
+    qtbot.addWidget(pane_tab)
+
+    assert pane_tab.active_module_ids == []
+    assert pane_tab.sub_tabs.isHidden()
+    assert not pane_tab.empty_label.isHidden()
+
+    mod_a = _StubModule(ModuleMetadata(id="alpha", name="Alpha", version="1.0.0"), with_prefs=True)
+    mod_b = _StubModule(ModuleMetadata(id="beta", name="Beta", version="1.0.0"), with_prefs=False)
+    mod_c = _StubModule(ModuleMetadata(id="gamma", name="Gamma", version="1.0.0"), with_prefs=True)
+    modules_map = {"alpha": mod_a, "beta": mod_b, "gamma": mod_c}
+
+    pane_tab.rebuild_panes(["gamma", "beta", "alpha", "missing"], modules_map)
+    assert pane_tab.active_module_ids == ["gamma", "alpha"]
+    assert pane_tab.sub_tabs.count() == 2
+    assert pane_tab.sub_tabs.tabText(0) == "Gamma"
+    assert pane_tab.sub_tabs.tabText(1) == "Alpha"
+    assert not pane_tab.sub_tabs.isHidden()
+    assert pane_tab.empty_label.isHidden()
+
+    # Reordering keeps cached widgets in new order
+    pane_tab.rebuild_panes(["alpha", "gamma"], modules_map)
+    assert pane_tab.active_module_ids == ["alpha", "gamma"]
+    assert pane_tab.sub_tabs.tabText(0) == "Alpha"
+    assert pane_tab.sub_tabs.tabText(1) == "Gamma"
+
+
+def test_preferences_dialog_apply_ok_cancel_and_live_propagation(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """PreferencesDialog persists config and propagates theme, i18n, units, and sidebar order."""
+    (isolated_runtime_root / "languages" / "fr").mkdir(parents=True, exist_ok=True)
+
+    bus = EventBus()
+    cfg_mgr = ConfigManager()
+    theme_mgr = ThemeManager()
+    i18n = I18nManager()
+    db_mgr = DatabaseManager()
+    mod_mgr = ModuleManager(event_bus=bus, db_manager=db_mgr, i18n=i18n)
+
+    mod_a = _StubModule(ModuleMetadata(id="alpha", name="Alpha", version="1.0.0"), with_prefs=True)
+    mod_b = _StubModule(ModuleMetadata(id="beta", name="Beta", version="1.0.0"), with_prefs=True)
+
+    sidebar = NavSidebar()
+    qtbot.addWidget(sidebar)
+    sidebar.add_module_button("alpha", "", "Alpha")
+    sidebar.add_module_button("beta", "", "Beta")
+
+    with (
+        patch.object(mod_mgr, "get_discovered_modules", return_value={}),
+        patch.object(mod_mgr, "get_all_modules", return_value={"alpha": mod_a, "beta": mod_b}),
+    ):
+        dialog = PreferencesDialog(
+            config_manager=cfg_mgr,
+            theme_manager=theme_mgr,
+            i18n=i18n,
+            event_bus=bus,
+            module_manager=mod_mgr,
+            nav_sidebar=sidebar,
+        )
+        qtbot.addWidget(dialog)
+
+        assert dialog.tabs.count() == 4
+        assert dialog.module_preferences_tab.active_module_ids == ["alpha", "beta"]
+
+        units_events: list[str] = []
+        lang_events: list[str] = []
+        order_events: list[list[str]] = []
+        badge_events: list[tuple[str, str]] = []
+        toast_events: list[tuple[str, str, str]] = []
+        theme_events: list[str] = []
+
+        bus.units_changed.connect(units_events.append)
+        bus.language_changed.connect(lang_events.append)
+        bus.module_order_changed.connect(order_events.append)
+        bus.status_badge_updated.connect(lambda k, v: badge_events.append((k, v)))
+        bus.toast_requested.connect(lambda t, m, lvl: toast_events.append((t, m, lvl)))
+        theme_mgr.theme_changed.connect(theme_events.append)
+
+        # Invalid custom IP blocks Apply and switches to MQTT tab
+        dialog.mqtt_tab.host_combo.setCurrentIndex(dialog.mqtt_tab.host_combo.findData("custom"))
+        dialog.mqtt_tab.custom_ip_edit.setText("bad.ip")
+        assert dialog.apply_changes() is False
+        assert dialog.tabs.currentWidget() is dialog.mqtt_tab
+        assert toast_events[-1][2] == "warning"
+
+        # Fix custom IP and change general + module order settings
+        dialog.mqtt_tab.custom_ip_edit.setText("10.0.0.5")
+        dialog.mqtt_tab.port_spinbox.setValue(1885)
+        dialog.general_tab.units_combo.setCurrentIndex(
+            dialog.general_tab.units_combo.findData("imperial")
+        )
+        dialog.general_tab.language_combo.setCurrentIndex(
+            dialog.general_tab.language_combo.findData("fr")
+        )
+        dialog.general_tab.theme_combo.setCurrentIndex(
+            dialog.general_tab.theme_combo.findText("Modern Light")
+        )
+        assert dialog.modules_tab.move_module(1, 0) is True
+        assert dialog.module_preferences_tab.active_module_ids == ["beta", "alpha"]
+
+        # Click Apply -> persists and propagates without closing
+        qtbot.mouseClick(dialog.apply_button, Qt.MouseButton.LeftButton)
+
+        assert theme_mgr.current_theme == "Modern Light"
+        assert theme_events == ["Modern Light"]
+        assert i18n.current_language == "fr"
+        assert lang_events == ["fr"]
+        assert units_events == ["imperial"]
+        assert order_events == [["beta", "alpha"]]
+        assert sidebar.module_ids == ["beta", "alpha"]
+        assert ("preferences", "Saved") in badge_events
+        assert toast_events[-1][2] == "success"
+
+        saved_on_disk = cfg_mgr.load_config()
+        assert saved_on_disk["general"] == {
+            "units": "imperial",
+            "language": "fr",
+            "theme": "Modern Light",
+        }
+        assert saved_on_disk["mqtt"] == {
+            "enabled": True,
+            "host": "10.0.0.5",
+            "port": 1885,
+        }
+        assert saved_on_disk["modules"] == {
+            "enabled_order": ["beta", "alpha"],
+            "disabled": [],
+        }
+
+        # Save failure emits error toast
+        with patch.object(cfg_mgr, "save_config", return_value=False):
+            assert dialog.apply_changes() is False
+            assert toast_events[-1][2] == "error"
+
+        # OK button accepts dialog
+        qtbot.mouseClick(dialog.ok_button, Qt.MouseButton.LeftButton)
+        assert dialog.result() == QDialog.DialogCode.Accepted
+
+        # Cancel button rejects without saving changes
+        dialog.general_tab.units_combo.setCurrentIndex(
+            dialog.general_tab.units_combo.findData("metric")
+        )
+        qtbot.mouseClick(dialog.cancel_button, Qt.MouseButton.LeftButton)
+        assert dialog.result() == QDialog.DialogCode.Rejected
+        assert cfg_mgr.load_config()["general"]["units"] == "imperial"
+
+
+def test_main_window_preferences_bindings(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """Edit -> Preferences (Ctrl+,) and sidebar gear button launch PreferencesDialog."""
+    del isolated_runtime_root
+    bus = EventBus()
+    db_mgr = DatabaseManager()
+    mqtt_svc = MqttService(event_bus=bus)
+    mod_mgr = ModuleManager(event_bus=bus, db_manager=db_mgr)
+    window = MainWindow(
+        event_bus=bus,
+        db_manager=db_mgr,
+        mqtt_service=mqtt_svc,
+        module_manager=mod_mgr,
+    )
+    qtbot.addWidget(window)
+
+    assert window.preferences_action.shortcut().toString() == "Ctrl+,"
+
+    with patch.object(
+        PreferencesDialog,
+        "exec",
+        return_value=QDialog.DialogCode.Accepted,
+    ) as m_exec:
+        window.preferences_action.trigger()
+        assert m_exec.call_count == 1
+
+        qtbot.mouseClick(window.nav_sidebar.preferences_button, Qt.MouseButton.LeftButton)
+        assert m_exec.call_count == 2
+
+    window.close()

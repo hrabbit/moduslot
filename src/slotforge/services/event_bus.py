@@ -15,6 +15,10 @@ class EventBus(QObject):
     active_module_changed = Signal(str)
     mqtt_status_changed = Signal(str)
     message_inspector_toggled = Signal(bool)
+    preferences_updated = Signal(dict)
+    units_changed = Signal(str)
+    language_changed = Signal(str)
+    module_order_changed = Signal(list)
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)

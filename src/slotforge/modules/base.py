@@ -196,6 +196,10 @@ class BaseModule(ABC):
     def create_view(self, engine: BaseEngine) -> BaseView:
         """Instantiate and return the module's ``BaseView`` subclass."""
 
+    def get_preference_widget(self) -> QWidget | None:
+        """Return an optional preferences widget contributed to the Module Settings tab."""
+        return None
+
     def initialize(self, event_bus: EventBus, db_manager: DatabaseManager) -> None:
         """Wire the engine, isolated DB connection, EventBus, and view."""
         self._event_bus = event_bus

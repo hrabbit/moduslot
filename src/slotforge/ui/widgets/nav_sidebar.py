@@ -40,6 +40,7 @@ class NavSidebar(QWidget):
     """56px fixed-width left navigation sidebar for switching active modules."""
 
     module_selected = Signal(str)
+    preferences_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -51,6 +52,16 @@ class NavSidebar(QWidget):
         self._layout.setContentsMargins(0, 8, 0, 8)
         self._layout.setSpacing(4)
         self._layout.addStretch(1)
+
+        self.preferences_button = QToolButton(self)
+        self.preferences_button.setObjectName("nav_btn_preferences")
+        self.preferences_button.setToolTip("Preferences (Ctrl+,)")
+        self.preferences_button.setText("⚙")
+        self.preferences_button.setFixedSize(SIDEBAR_WIDTH_PX, 44)
+        self.preferences_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.preferences_button.setStyleSheet(_INACTIVE_BTN_STYLE)
+        self.preferences_button.clicked.connect(self.preferences_requested.emit)
+        self._layout.addWidget(self.preferences_button)
 
         self._buttons: dict[str, QToolButton] = {}
         self._active_module_id: str | None = None
@@ -96,10 +107,30 @@ class NavSidebar(QWidget):
         button.setStyleSheet(_INACTIVE_BTN_STYLE)
         button.clicked.connect(lambda _checked=False, mid=cleaned_id: self._on_button_clicked(mid))
 
-        insert_index = self._layout.count() - 1
+        insert_index = len(self._buttons)
         self._layout.insertWidget(insert_index, button)
         self._buttons[cleaned_id] = button
         return button
+
+    def reorder_modules(self, ordered_ids: list[str]) -> None:
+        """Reorder registered module buttons on the rail to match ``ordered_ids``."""
+        new_order: list[str] = []
+        for mod_id in ordered_ids:
+            if mod_id in self._buttons and mod_id not in new_order:
+                new_order.append(mod_id)
+        for mod_id in self._buttons:
+            if mod_id not in new_order:
+                new_order.append(mod_id)
+
+        for button in self._buttons.values():
+            self._layout.removeWidget(button)
+
+        reordered: dict[str, QToolButton] = {}
+        for idx, mod_id in enumerate(new_order):
+            button = self._buttons[mod_id]
+            self._layout.insertWidget(idx, button)
+            reordered[mod_id] = button
+        self._buttons = reordered
 
     def set_active_module(self, module_id: str) -> None:
         """Highlight the specified module button with the 3px electric blue strip."""
