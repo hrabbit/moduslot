@@ -1,0 +1,220 @@
+{
+  "entity_type": "track_set",
+  "schema_version": "2026-11-r1-draft.wip.1",
+  "set_number": "C1388",
+  "name": "ARC PRO Sunset Speedway Race Set",
+  "brand": "Scalextric",
+  "scale": "1:32",
+  "system_type": "Digital",
+  "description": "Scalextric 1:32 Digital ARC PRO Sunset Speedway boxed set featuring 3 wireless controllers, 3 digital supercars, digital pit lane diverge/merge units, and a 6.81 m extended road course.",
+  "packaging": {
+    "box_length_mm": 838.2,
+    "box_width_mm": 482.6,
+    "box_height_mm": 152.4,
+    "weight_g": 6700.0,
+    "ean": "5055286650208"
+  },
+  "inventory": [
+    {
+      "part_number": "C8435",
+      "quantity": 1,
+      "description": "ARC PRO Powerbase Straight (powerbase_digital)"
+    },
+    {
+      "part_number": "C7036",
+      "quantity": 1,
+      "description": "Digital Straight Double Lane Changer (lane_change_double)"
+    },
+    {
+      "part_number": "C7014 (CA)",
+      "quantity": 1,
+      "description": "Digital Pit Lane Diverge Left (pit_entry_diverge)"
+    },
+    {
+      "part_number": "C7015 (CA)",
+      "quantity": 1,
+      "description": "Digital Pit Lane Merge Left (pit_exit_merge)"
+    },
+    {
+      "part_number": "C8205",
+      "quantity": 2,
+      "description": "Standard Straight 350.0 mm (mainline_straight)"
+    },
+    {
+      "part_number": "C8207",
+      "quantity": 7,
+      "description": "Half Straight 175.0 mm (half_straight)"
+    },
+    {
+      "part_number": "C7016 (CC)",
+      "quantity": 3,
+      "description": "Single-Lane Pit Half Straight 175.0 mm (pit_lane_lane)"
+    },
+    {
+      "part_number": "C8206 (C)",
+      "quantity": 8,
+      "description": "Standard Curve R2 45\u00b0 (curve_r2_45)"
+    },
+    {
+      "part_number": "C8201 (J)",
+      "quantity": 4,
+      "description": "Standard Curve R1 90\u00b0 (curve_r1_90)"
+    }
+  ],
+  "layouts": [
+    {
+      "name": "Sunset Speedway Extended Road Course with Pit Lane",
+      "footprint_length_mm": 2950.0,
+      "footprint_width_mm": 1500.0,
+      "running_length_mm": 6810.0,
+      "description": "2.95 m x 1.50 m extended road course (6.81 m lane length) with digital double lane changer and single-lane pit lane.",
+      "connections": [
+        {
+          "part_number": "C8435",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "PB_01"
+        },
+        {
+          "part_number": "C7036",
+          "entry_port_id": "PORT_ENTRY",
+          "exit_port_id": "PORT_EXIT",
+          "instance_id": "DLC_01"
+        },
+        {
+          "part_number": "C8205",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "ST_01"
+        },
+        {
+          "part_number": "C8201 (J)",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "CH_01"
+        },
+        {
+          "part_number": "C8201 (J)",
+          "entry_port_id": "PORT_B",
+          "exit_port_id": "PORT_A",
+          "instance_id": "CH_02"
+        },
+        {
+          "part_number": "C8207",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "HS_01"
+        },
+        {
+          "part_number": "C8206 (C)",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "T1_01"
+        },
+        {
+          "part_number": "C8206 (C)",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "T1_02"
+        },
+        {
+          "part_number": "C8206 (C)",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "T1_03"
+        },
+        {
+          "part_number": "C8206 (C)",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "T1_04"
+        },
+        {
+          "part_number": "C8207",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "HS_02"
+        },
+        {
+          "part_number": "C8207",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "HS_03"
+        },
+        {
+          "part_number": "C8205",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "ST_02"
+        },
+        {
+          "part_number": "C8201 (J)",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "CH_03"
+        },
+        {
+          "part_number": "C8201 (J)",
+          "entry_port_id": "PORT_B",
+          "exit_port_id": "PORT_A",
+          "instance_id": "CH_04"
+        },
+        {
+          "part_number": "C8207",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "HS_04"
+        },
+        {
+          "part_number": "C8207",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "HS_05"
+        },
+        {
+          "part_number": "C8207",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "HS_06"
+        },
+        {
+          "part_number": "C8207",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "HS_07"
+        },
+        {
+          "part_number": "C8206 (C)",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "T2_01"
+        },
+        {
+          "part_number": "C8206 (C)",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "T2_02"
+        },
+        {
+          "part_number": "C8206 (C)",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "T2_03"
+        },
+        {
+          "part_number": "C8206 (C)",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "T2_04"
+        }
+      ]
+    }
+  ],
+  "accessories": [
+    "3x ARC AIR/PRO Wireless Hand Controllers (C8438)",
+    "3x Digital 1:32 Supercars (Lamborghini Centenario White, Jaguar C-X75 Metallic Yellow, McLaren 720S Mauvine Blue)",
+    "1x 15V 4A Multi-Voltage DC Transformer (P9400)",
+    "1x Smart Device Cradle",
+    "8x Large Support Feet & 2x Bridge Track Supports"
+  ]
+}

@@ -1,0 +1,290 @@
+{
+  "schema_version": "2026-11-r1-draft.wip.1",
+  "part_number": "C7014 (CA)",
+  "name": "Digital Pit Lane Diverge Left (1:2 Split)",
+  "brand": "Scalextric",
+  "scale": "1:32",
+  "system_type": "Digital",
+  "category": "Digital Pit",
+  "description": "Scalextric Digital 1:32 left-hand 1:2 pit entry diverger (725.0 mm, 78->156 mm smoothly contoured roadbed) with IR sensor and solenoid flipper.",
+  "catalog_sku": "C7014",
+  "subvariant_code": "CA",
+  "surface": {
+    "boundary_polygon": [
+      {
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "x": 78.0,
+        "y": 0.0
+      },
+      {
+        "x": 78.0,
+        "y": 725.0
+      },
+      {
+        "x": -78.0,
+        "y": 725.0
+      },
+      {
+        "x": -77.09372052065805,
+        "y": 677.192137365466
+      },
+      {
+        "x": -74.51415059386329,
+        "y": 634.6081695455906
+      },
+      {
+        "x": -70.4752944201407,
+        "y": 596.5329738372753
+      },
+      {
+        "x": -65.20707234492482,
+        "y": 562.2954212447905
+      },
+      {
+        "x": -58.96710955746211,
+        "y": 531.268608619407
+      },
+      {
+        "x": -52.04523796931109,
+        "y": 502.8532357960714
+      },
+      {
+        "x": -44.751136936866224,
+        "y": 476.4442526403075
+      },
+      {
+        "x": -37.38449462085782,
+        "y": 451.39146445551654
+      },
+      {
+        "x": -30.202308811866224,
+        "y": 426.9691549840575
+      },
+      {
+        "x": -23.40461296931109,
+        "y": 402.3649545460714
+      },
+      {
+        "x": -17.14875018246211,
+        "y": 376.69097190065696
+      },
+      {
+        "x": -11.582072344924825,
+        "y": 349.01417124479053
+      },
+      {
+        "x": -6.871778795140692,
+        "y": 318.3957668060254
+      },
+      {
+        "x": -3.2172755938632918,
+        "y": 283.92457579559056
+      },
+      {
+        "x": -0.84567364565806,
+        "y": 244.73364127171598
+      },
+      {
+        "x": 0.0,
+        "y": 200.0
+      }
+    ],
+    "width_mm": 156.0,
+    "length_mm": 725.0,
+    "thickness_mm": 8.0,
+    "sweep_angle_deg": null,
+    "finish": {
+      "material": "ABS-Polymer",
+      "color_hex": "#1E222A",
+      "texture": "textured_asphalt",
+      "grip_coefficient": 0.88
+    }
+  },
+  "ports": [
+    {
+      "port_id": "PORT_ENTRY",
+      "position": {
+        "x": 39.0,
+        "y": 0.0
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": -1.0
+      },
+      "width_mm": 78.0,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_ENTRY_L0",
+          "lane_index": 0,
+          "position": {
+            "x": 39.0,
+            "y": 0.0
+          },
+          "polarity": "standard"
+        }
+      ]
+    },
+    {
+      "port_id": "PORT_MAIN_EXIT",
+      "position": {
+        "x": 39.0,
+        "y": 725.0
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": 1.0
+      },
+      "width_mm": 78.0,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_MAIN_EXIT_L0",
+          "lane_index": 0,
+          "position": {
+            "x": 39.0,
+            "y": 725.0
+          },
+          "polarity": "standard"
+        }
+      ]
+    },
+    {
+      "port_id": "PORT_PIT_EXIT",
+      "position": {
+        "x": -39.0,
+        "y": 725.0
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": 1.0
+      },
+      "width_mm": 78.0,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_PIT_EXIT_L0",
+          "lane_index": 0,
+          "position": {
+            "x": -39.0,
+            "y": 725.0
+          },
+          "polarity": "standard"
+        }
+      ]
+    }
+  ],
+  "slots": [
+    {
+      "slot_id": "SLOT_THROUGH",
+      "start_terminal_id": "PORT_ENTRY_L0",
+      "end_terminal_id": "PORT_MAIN_EXIT_L0",
+      "geometry": {
+        "type": "line",
+        "p0": {
+          "x": 39.0,
+          "y": 0.0
+        },
+        "p1": {
+          "x": 39.0,
+          "y": 725.0
+        }
+      },
+      "profile": {
+        "slot_width_mm": 2.5,
+        "slot_depth_mm": 7.0,
+        "rail_inset_mm": 10.0,
+        "rail_width_mm": 1.2
+      },
+      "bidirectional": false
+    },
+    {
+      "slot_id": "SLOT_DIVERT",
+      "start_terminal_id": "PORT_ENTRY_L0",
+      "end_terminal_id": "PORT_PIT_EXIT_L0",
+      "geometry": {
+        "type": "composite",
+        "segments": [
+          {
+            "type": "line",
+            "p0": {
+              "x": 39.0,
+              "y": 0.0
+            },
+            "p1": {
+              "x": 39.0,
+              "y": 200.0
+            }
+          },
+          {
+            "type": "cubic_bezier",
+            "p0": {
+              "x": 39.0,
+              "y": 200.0
+            },
+            "p1": {
+              "x": 39.0,
+              "y": 462.5
+            },
+            "p2": {
+              "x": -39.0,
+              "y": 462.5
+            },
+            "p3": {
+              "x": -39.0,
+              "y": 725.0
+            }
+          }
+        ]
+      },
+      "profile": {
+        "slot_width_mm": 2.5,
+        "slot_depth_mm": 7.0,
+        "rail_inset_mm": 10.0,
+        "rail_width_mm": 1.2
+      },
+      "bidirectional": false
+    }
+  ],
+  "interaction": {
+    "sensors": [
+      {
+        "sensor_id": "SENS_IR_PIT_IN",
+        "sensor_type": "ir_optical",
+        "position": {
+          "x": 39.0,
+          "y": 120.0
+        },
+        "monitored_slot_id": "SLOT_THROUGH"
+      }
+    ],
+    "switches": [
+      {
+        "switch_id": "SW_PIT_FLIPPER",
+        "pivot_position": {
+          "x": 39.0,
+          "y": 200.0
+        },
+        "default_slot_id": "SLOT_THROUGH",
+        "branches": [
+          {
+            "state_name": "straight",
+            "active_slot_id": "SLOT_THROUGH"
+          },
+          {
+            "state_name": "divert",
+            "active_slot_id": "SLOT_DIVERT"
+          }
+        ],
+        "trigger_sensor_id": "SENS_IR_PIT_IN",
+        "actuation_type": "solenoid"
+      }
+    ]
+  }
+}

@@ -184,6 +184,10 @@ class BaseModule(ABC):
         """Return the module's engine instance once initialized."""
         return self._engine
 
+    def get_engine(self) -> BaseEngine | None:
+        """Return the module's engine instance once initialized."""
+        return self._engine
+
     @property
     def view(self) -> BaseView | None:
         """Return the module's view instance once initialized."""

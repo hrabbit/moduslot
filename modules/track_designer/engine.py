@@ -14,6 +14,8 @@ from modules.track_designer.models import (
     PlacedPiece,
     TrackBrand,
     TrackPieceType,
+    get_parts_manager_catalog,
+    get_piece_catalog,
     get_piece_definition,
     normalize_angle_deg,
 )
@@ -86,6 +88,29 @@ class TrackDesignerEngine(BaseEngine):
     def get_all_pieces(self) -> list[PlacedPiece]:
         """Return a list of all currently placed pieces."""
         return list(self._graph.pieces.values())
+
+    def get_available_parts(
+        self,
+        filter_criteria: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return available track part definitions from ``parts_manager`` or built-in fallback."""
+        criteria = dict(filter_criteria) if filter_criteria is not None else {}
+        criteria.setdefault("brand", self._brand.value)
+        catalog = get_parts_manager_catalog(criteria)
+        if catalog:
+            return catalog
+        return [
+            {
+                "id": defn.piece_type.value,
+                "name": defn.display_name,
+                "brand": defn.brand.value,
+                "surface": {
+                    "width_mm": defn.track_width_mm,
+                    "length_mm": defn.length_mm,
+                },
+            }
+            for defn in get_piece_catalog(self._brand).values()
+        ]
 
     def add_piece(
         self,

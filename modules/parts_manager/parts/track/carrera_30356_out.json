@@ -1,0 +1,263 @@
+{
+  "schema_version": "2026-11-r1-draft.wip.1",
+  "part_number": "30356-OUT",
+  "name": "Digital Pit Exit Merger (2:1 Merge)",
+  "brand": "Carrera",
+  "scale": "1:24",
+  "system_type": "Digital",
+  "category": "Digital Pit",
+  "description": "Carrera Digital 124/132 pit exit merger (345.0 mm, 297->198 mm) with passive trailing flipper at y=205 mm.",
+  "surface": {
+    "boundary_polygon": [
+      {
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "x": 297.0,
+        "y": 0.0
+      },
+      {
+        "x": 297.0,
+        "y": 105.0
+      },
+      {
+        "x": 198.0,
+        "y": 205.0
+      },
+      {
+        "x": 198.0,
+        "y": 345.0
+      },
+      {
+        "x": 0.0,
+        "y": 345.0
+      }
+    ],
+    "width_mm": 297.0,
+    "length_mm": 345.0,
+    "thickness_mm": 8.0,
+    "sweep_angle_deg": null,
+    "finish": {
+      "material": "ABS-Polymer",
+      "color_hex": "#1E222A",
+      "texture": "textured_asphalt",
+      "grip_coefficient": 0.86
+    }
+  },
+  "ports": [
+    {
+      "port_id": "PORT_MAIN_ENTRY",
+      "position": {
+        "x": 99.0,
+        "y": 0.0
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": -1.0
+      },
+      "width_mm": 198.0,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_MAIN_ENTRY_L0",
+          "lane_index": 0,
+          "position": {
+            "x": 49.5,
+            "y": 0.0
+          },
+          "polarity": "standard"
+        },
+        {
+          "terminal_id": "PORT_MAIN_ENTRY_L1",
+          "lane_index": 1,
+          "position": {
+            "x": 148.5,
+            "y": 0.0
+          },
+          "polarity": "standard"
+        }
+      ]
+    },
+    {
+      "port_id": "PORT_PIT_ENTRY",
+      "position": {
+        "x": 247.5,
+        "y": 0.0
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": -1.0
+      },
+      "width_mm": 99.0,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_PIT_ENTRY_L0",
+          "lane_index": 0,
+          "position": {
+            "x": 247.5,
+            "y": 0.0
+          },
+          "polarity": "standard"
+        }
+      ]
+    },
+    {
+      "port_id": "PORT_EXIT",
+      "position": {
+        "x": 99.0,
+        "y": 345.0
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": 1.0
+      },
+      "width_mm": 198.0,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_EXIT_L0",
+          "lane_index": 0,
+          "position": {
+            "x": 49.5,
+            "y": 345.0
+          },
+          "polarity": "standard"
+        },
+        {
+          "terminal_id": "PORT_EXIT_L1",
+          "lane_index": 1,
+          "position": {
+            "x": 148.5,
+            "y": 345.0
+          },
+          "polarity": "standard"
+        }
+      ]
+    }
+  ],
+  "slots": [
+    {
+      "slot_id": "SLOT_MAIN_L0",
+      "start_terminal_id": "PORT_MAIN_ENTRY_L0",
+      "end_terminal_id": "PORT_EXIT_L0",
+      "geometry": {
+        "type": "line",
+        "p0": {
+          "x": 49.5,
+          "y": 0.0
+        },
+        "p1": {
+          "x": 49.5,
+          "y": 345.0
+        }
+      },
+      "profile": {
+        "slot_width_mm": 3.0,
+        "slot_depth_mm": 8.0,
+        "rail_inset_mm": 12.0,
+        "rail_width_mm": 1.4
+      },
+      "bidirectional": false
+    },
+    {
+      "slot_id": "SLOT_MAIN_L1",
+      "start_terminal_id": "PORT_MAIN_ENTRY_L1",
+      "end_terminal_id": "PORT_EXIT_L1",
+      "geometry": {
+        "type": "line",
+        "p0": {
+          "x": 148.5,
+          "y": 0.0
+        },
+        "p1": {
+          "x": 148.5,
+          "y": 345.0
+        }
+      },
+      "profile": {
+        "slot_width_mm": 3.0,
+        "slot_depth_mm": 8.0,
+        "rail_inset_mm": 12.0,
+        "rail_width_mm": 1.4
+      },
+      "bidirectional": false
+    },
+    {
+      "slot_id": "SLOT_PIT_MERGE",
+      "start_terminal_id": "PORT_PIT_ENTRY_L0",
+      "end_terminal_id": "PORT_EXIT_L1",
+      "geometry": {
+        "type": "composite",
+        "segments": [
+          {
+            "type": "cubic_bezier",
+            "p0": {
+              "x": 247.5,
+              "y": 0.0
+            },
+            "p1": {
+              "x": 247.5,
+              "y": 102.5
+            },
+            "p2": {
+              "x": 148.5,
+              "y": 102.5
+            },
+            "p3": {
+              "x": 148.5,
+              "y": 205.0
+            }
+          },
+          {
+            "type": "line",
+            "p0": {
+              "x": 148.5,
+              "y": 205.0
+            },
+            "p1": {
+              "x": 148.5,
+              "y": 345.0
+            }
+          }
+        ]
+      },
+      "profile": {
+        "slot_width_mm": 3.0,
+        "slot_depth_mm": 8.0,
+        "rail_inset_mm": 12.0,
+        "rail_width_mm": 1.4
+      },
+      "bidirectional": false
+    }
+  ],
+  "interaction": {
+    "sensors": [],
+    "switches": [
+      {
+        "switch_id": "SW_PIT_MERGE_FLIPPER",
+        "pivot_position": {
+          "x": 148.5,
+          "y": 205.0
+        },
+        "default_slot_id": "SLOT_MAIN_L1",
+        "branches": [
+          {
+            "state_name": "main",
+            "active_slot_id": "SLOT_MAIN_L1"
+          },
+          {
+            "state_name": "merge",
+            "active_slot_id": "SLOT_PIT_MERGE"
+          }
+        ],
+        "trigger_sensor_id": null,
+        "actuation_type": "spring"
+      }
+    ]
+  }
+}

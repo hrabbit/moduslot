@@ -212,11 +212,65 @@ TRACK_CATALOGS: dict[TrackBrand, dict[TrackPieceType, TrackPieceDefinition]] = {
 }
 
 
+def get_parts_manager_catalog(
+    filter_criteria: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Query the loaded ``parts_manager`` module for universal track part definitions.
+
+    Uses ``ModuleManager`` dynamically so ``track_designer`` maintains zero static
+    imports on ``parts_manager``. Returns an empty list if ``parts_manager`` is not loaded.
+    """
+    from slotforge.modules.loader import get_module_manager
+
+    parts_module = get_module_manager().get_module("parts_manager")
+    if parts_module is None:
+        return []
+    engine = parts_module.get_engine()
+    if engine is None or not hasattr(engine, "get_catalog"):
+        return []
+    result = engine.get_catalog(filter_criteria)
+    return list(result) if isinstance(result, list) else []
+
+
 def get_piece_catalog(
     brand: TrackBrand = TrackBrand.CARRERA,
 ) -> dict[TrackPieceType, TrackPieceDefinition]:
-    """Return the track piece definition catalog for ``brand``."""
-    return TRACK_CATALOGS[brand]
+    """Return the track piece definition catalog for ``brand``.
+
+    Enriches standard dimensions from ``parts_manager`` when loaded, falling back to
+    built-in ``TRACK_CATALOGS`` defaults when running standalone.
+    """
+    catalog = dict(TRACK_CATALOGS[brand])
+    external_parts = get_parts_manager_catalog({"brand": brand.value})
+    if not external_parts:
+        return catalog
+
+    # Derive track width from the first matching catalog part with valid Layer 1 surface
+    for part in external_parts:
+        surface = part.get("surface")
+        if not isinstance(surface, dict):
+            continue
+        width = float(surface.get("width_mm", 0.0))
+        length = float(surface.get("length_mm", 0.0))
+        category = str(part.get("category", "")).lower()
+        name = str(part.get("name", "")).lower()
+        if width > 0.0 and length > 0.0 and "straight" in category and "standard" in name:
+            base = catalog[TrackPieceType.STRAIGHT_STANDARD]
+            catalog[TrackPieceType.STRAIGHT_STANDARD] = TrackPieceDefinition(
+                piece_type=base.piece_type,
+                display_name=base.display_name,
+                length_mm=length,
+                radius_mm=base.radius_mm,
+                angle_deg=base.angle_deg,
+                lane_count=base.lane_count,
+                lane_spacing_mm=round(width / max(1, base.lane_count), 2),
+                track_width_mm=width,
+                brand=brand,
+                swaps_lanes=base.swaps_lanes,
+            )
+            break
+
+    return catalog
 
 
 def get_piece_definition(
@@ -224,7 +278,7 @@ def get_piece_definition(
     brand: TrackBrand = TrackBrand.CARRERA,
 ) -> TrackPieceDefinition:
     """Return the ``TrackPieceDefinition`` for ``piece_type`` and ``brand``."""
-    return TRACK_CATALOGS[brand][piece_type]
+    return get_piece_catalog(brand)[piece_type]
 
 
 @dataclass

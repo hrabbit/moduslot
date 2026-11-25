@@ -1,0 +1,216 @@
+{
+  "schema_version": "2026-11-r1-draft.wip.1",
+  "part_number": "30373-C",
+  "name": "Chicane Exit Expansion (30373-C)",
+  "brand": "Carrera",
+  "scale": "1:24",
+  "system_type": "Digital",
+  "category": "Assembly Sub-Component",
+  "description": "Section C of Carrera 30373 chicane set (345.0 mm, 45->99 mm lane expansion).",
+  "catalog_sku": "30373",
+  "subvariant_code": "C",
+  "surface": {
+    "boundary_polygon": [
+      {
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "x": 144.0,
+        "y": 0.0
+      },
+      {
+        "x": 144.9838182922756,
+        "y": 36.94104646363079
+      },
+      {
+        "x": 147.64506640506983,
+        "y": 67.5550904811436
+      },
+      {
+        "x": 151.58679737821873,
+        "y": 93.284267840265
+      },
+      {
+        "x": 156.51713749822824,
+        "y": 115.75261638691714
+      },
+      {
+        "x": 162.2752565809434,
+        "y": 136.68307089037995
+      },
+      {
+        "x": 168.7394439102136,
+        "y": 157.71200016723748
+      },
+      {
+        "x": 175.65025658094342,
+        "y": 180.20737644593555
+      },
+      {
+        "x": 182.51713749822824,
+        "y": 205.1970608313616
+      },
+      {
+        "x": 188.71179737821873,
+        "y": 233.44051784026502
+      },
+      {
+        "x": 193.6450664050698,
+        "y": 265.61064603669917
+      },
+      {
+        "x": 196.8588182922756,
+        "y": 302.47924090807516
+      },
+      {
+        "x": 198.0,
+        "y": 345.0
+      },
+      {
+        "x": 0.0,
+        "y": 345.0
+      }
+    ],
+    "width_mm": 198.0,
+    "length_mm": 345.0,
+    "thickness_mm": 8.0,
+    "sweep_angle_deg": null,
+    "finish": {
+      "material": "ABS-Polymer",
+      "color_hex": "#1E222A",
+      "texture": "textured_asphalt",
+      "grip_coefficient": 0.86
+    }
+  },
+  "ports": [
+    {
+      "port_id": "PORT_MID_BC",
+      "position": {
+        "x": 72.0,
+        "y": 0.0
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": -1.0
+      },
+      "width_mm": 144.0,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_MID_BC_L0",
+          "lane_index": 0,
+          "position": {
+            "x": 49.5,
+            "y": 0.0
+          },
+          "polarity": "standard"
+        },
+        {
+          "terminal_id": "PORT_MID_BC_L1",
+          "lane_index": 1,
+          "position": {
+            "x": 94.5,
+            "y": 0.0
+          },
+          "polarity": "standard"
+        }
+      ]
+    },
+    {
+      "port_id": "PORT_EXIT",
+      "position": {
+        "x": 99.0,
+        "y": 345.0
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": 1.0
+      },
+      "width_mm": 198.0,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_EXIT_L0",
+          "lane_index": 0,
+          "position": {
+            "x": 49.5,
+            "y": 345.0
+          },
+          "polarity": "standard"
+        },
+        {
+          "terminal_id": "PORT_EXIT_L1",
+          "lane_index": 1,
+          "position": {
+            "x": 148.5,
+            "y": 345.0
+          },
+          "polarity": "standard"
+        }
+      ]
+    }
+  ],
+  "slots": [
+    {
+      "slot_id": "SLOT_STRAIGHT_L0",
+      "start_terminal_id": "PORT_MID_BC_L0",
+      "end_terminal_id": "PORT_EXIT_L0",
+      "geometry": {
+        "type": "line",
+        "p0": {
+          "x": 49.5,
+          "y": 0.0
+        },
+        "p1": {
+          "x": 49.5,
+          "y": 345.0
+        }
+      },
+      "profile": {
+        "slot_width_mm": 3.0,
+        "slot_depth_mm": 8.0,
+        "rail_inset_mm": 12.0,
+        "rail_width_mm": 1.4
+      },
+      "bidirectional": true
+    },
+    {
+      "slot_id": "SLOT_EXPAND_OUT_L1",
+      "start_terminal_id": "PORT_MID_BC_L1",
+      "end_terminal_id": "PORT_EXIT_L1",
+      "geometry": {
+        "type": "cubic_bezier",
+        "p0": {
+          "x": 94.5,
+          "y": 0.0
+        },
+        "p1": {
+          "x": 94.5,
+          "y": 172.5
+        },
+        "p2": {
+          "x": 148.5,
+          "y": 172.5
+        },
+        "p3": {
+          "x": 148.5,
+          "y": 345.0
+        }
+      },
+      "profile": {
+        "slot_width_mm": 3.0,
+        "slot_depth_mm": 8.0,
+        "rail_inset_mm": 12.0,
+        "rail_width_mm": 1.4
+      },
+      "bidirectional": true
+    }
+  ],
+  "interaction": {
+    "sensors": [],
+    "switches": []
+  }
+}

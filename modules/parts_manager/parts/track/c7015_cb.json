@@ -1,0 +1,280 @@
+{
+  "schema_version": "2026-11-r1-draft.wip.1",
+  "part_number": "C7015 (CB)",
+  "name": "Digital Pit Lane Merge Right (2:1 Merge)",
+  "brand": "Scalextric",
+  "scale": "1:32",
+  "system_type": "Digital",
+  "category": "Digital Pit",
+  "description": "Scalextric Digital 1:32 right-hand 2:1 pit exit merger (725.0 mm, 156->78 mm smoothly contoured roadbed) with passive spring trailing flipper.",
+  "catalog_sku": "C7015",
+  "subvariant_code": "CB",
+  "surface": {
+    "boundary_polygon": [
+      {
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "x": 156.0,
+        "y": 0.0
+      },
+      {
+        "x": 155.09372052065805,
+        "y": 47.80786263453402
+      },
+      {
+        "x": 152.5141505938633,
+        "y": 90.39183045440943
+      },
+      {
+        "x": 148.4752944201407,
+        "y": 128.4670261627246
+      },
+      {
+        "x": 143.20707234492482,
+        "y": 162.70457875520947
+      },
+      {
+        "x": 136.9671095574621,
+        "y": 193.73139138059304
+      },
+      {
+        "x": 130.04523796931107,
+        "y": 222.14676420392863
+      },
+      {
+        "x": 122.75113693686623,
+        "y": 248.55574735969248
+      },
+      {
+        "x": 115.38449462085782,
+        "y": 273.60853554448346
+      },
+      {
+        "x": 108.20230881186623,
+        "y": 298.0308450159425
+      },
+      {
+        "x": 101.40461296931109,
+        "y": 322.6350454539286
+      },
+      {
+        "x": 95.14875018246211,
+        "y": 348.30902809934304
+      },
+      {
+        "x": 89.58207234492482,
+        "y": 375.98582875520947
+      },
+      {
+        "x": 84.8717787951407,
+        "y": 406.6042331939746
+      },
+      {
+        "x": 81.21727559386329,
+        "y": 441.07542420440944
+      },
+      {
+        "x": 78.84567364565805,
+        "y": 480.266358728284
+      },
+      {
+        "x": 78.0,
+        "y": 525.0
+      },
+      {
+        "x": 78.0,
+        "y": 725.0
+      },
+      {
+        "x": 0.0,
+        "y": 725.0
+      }
+    ],
+    "width_mm": 156.0,
+    "length_mm": 725.0,
+    "thickness_mm": 8.0,
+    "sweep_angle_deg": null,
+    "finish": {
+      "material": "ABS-Polymer",
+      "color_hex": "#1E222A",
+      "texture": "textured_asphalt",
+      "grip_coefficient": 0.88
+    }
+  },
+  "ports": [
+    {
+      "port_id": "PORT_MAIN_ENTRY",
+      "position": {
+        "x": 39.0,
+        "y": 0.0
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": -1.0
+      },
+      "width_mm": 78.0,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_MAIN_ENTRY_L0",
+          "lane_index": 0,
+          "position": {
+            "x": 39.0,
+            "y": 0.0
+          },
+          "polarity": "standard"
+        }
+      ]
+    },
+    {
+      "port_id": "PORT_PIT_ENTRY",
+      "position": {
+        "x": 117.0,
+        "y": 0.0
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": -1.0
+      },
+      "width_mm": 78.0,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_PIT_ENTRY_L0",
+          "lane_index": 0,
+          "position": {
+            "x": 117.0,
+            "y": 0.0
+          },
+          "polarity": "standard"
+        }
+      ]
+    },
+    {
+      "port_id": "PORT_EXIT",
+      "position": {
+        "x": 39.0,
+        "y": 725.0
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": 1.0
+      },
+      "width_mm": 78.0,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_EXIT_L0",
+          "lane_index": 0,
+          "position": {
+            "x": 39.0,
+            "y": 725.0
+          },
+          "polarity": "standard"
+        }
+      ]
+    }
+  ],
+  "slots": [
+    {
+      "slot_id": "SLOT_THROUGH",
+      "start_terminal_id": "PORT_MAIN_ENTRY_L0",
+      "end_terminal_id": "PORT_EXIT_L0",
+      "geometry": {
+        "type": "line",
+        "p0": {
+          "x": 39.0,
+          "y": 0.0
+        },
+        "p1": {
+          "x": 39.0,
+          "y": 725.0
+        }
+      },
+      "profile": {
+        "slot_width_mm": 2.5,
+        "slot_depth_mm": 7.0,
+        "rail_inset_mm": 10.0,
+        "rail_width_mm": 1.2
+      },
+      "bidirectional": false
+    },
+    {
+      "slot_id": "SLOT_MERGE",
+      "start_terminal_id": "PORT_PIT_ENTRY_L0",
+      "end_terminal_id": "PORT_EXIT_L0",
+      "geometry": {
+        "type": "composite",
+        "segments": [
+          {
+            "type": "cubic_bezier",
+            "p0": {
+              "x": 117.0,
+              "y": 0.0
+            },
+            "p1": {
+              "x": 117.0,
+              "y": 262.5
+            },
+            "p2": {
+              "x": 39.0,
+              "y": 262.5
+            },
+            "p3": {
+              "x": 39.0,
+              "y": 525.0
+            }
+          },
+          {
+            "type": "line",
+            "p0": {
+              "x": 39.0,
+              "y": 525.0
+            },
+            "p1": {
+              "x": 39.0,
+              "y": 725.0
+            }
+          }
+        ]
+      },
+      "profile": {
+        "slot_width_mm": 2.5,
+        "slot_depth_mm": 7.0,
+        "rail_inset_mm": 10.0,
+        "rail_width_mm": 1.2
+      },
+      "bidirectional": false
+    }
+  ],
+  "interaction": {
+    "sensors": [],
+    "switches": [
+      {
+        "switch_id": "SW_PIT_MERGE_FLIPPER",
+        "pivot_position": {
+          "x": 39.0,
+          "y": 525.0
+        },
+        "default_slot_id": "SLOT_THROUGH",
+        "branches": [
+          {
+            "state_name": "main",
+            "active_slot_id": "SLOT_THROUGH"
+          },
+          {
+            "state_name": "merge",
+            "active_slot_id": "SLOT_MERGE"
+          }
+        ],
+        "trigger_sensor_id": null,
+        "actuation_type": "spring"
+      }
+    ]
+  }
+}

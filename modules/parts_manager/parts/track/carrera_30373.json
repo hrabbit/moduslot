@@ -1,0 +1,328 @@
+{
+  "schema_version": "2026-11-r1-draft.wip.1",
+  "part_number": "30373",
+  "name": "Chicane Set (3-Piece Assembly, 1035mm)",
+  "brand": "Carrera",
+  "scale": "1:24",
+  "system_type": "Digital",
+  "category": "Chicane",
+  "description": "Carrera Digital 124/132 3-piece compound chicane assembly (1035.0 mm total): 30373-A entry squeeze (99->45 mm gap), 30373-B mid bottleneck (45 mm gap), and 30373-C exit expansion (45->99 mm gap).",
+  "assembly_info": {
+    "is_assembly": true,
+    "sub_components": [
+      {
+        "part_number": "30373-A",
+        "name": "Entry Squeeze",
+        "role": "entry_squeeze_in",
+        "dimensions": "345.0 mm x 198->144 mm"
+      },
+      {
+        "part_number": "30373-B",
+        "name": "Mid Bottleneck",
+        "role": "mid_squeeze_straight",
+        "dimensions": "345.0 mm x 144 mm (45 mm gap)"
+      },
+      {
+        "part_number": "30373-C",
+        "name": "Exit Expansion",
+        "role": "exit_squeeze_out",
+        "dimensions": "345.0 mm x 144->198 mm"
+      }
+    ],
+    "joint_offsets_y": [
+      345.0,
+      690.0
+    ]
+  },
+  "surface": {
+    "boundary_polygon": [
+      {
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "x": 198.0,
+        "y": 0.0
+      },
+      {
+        "x": 196.85881829227557,
+        "y": 42.520759091924766
+      },
+      {
+        "x": 193.6450664050698,
+        "y": 79.38935396330086
+      },
+      {
+        "x": 188.71179737821873,
+        "y": 111.559482159735
+      },
+      {
+        "x": 182.51713749822824,
+        "y": 139.8029391686384
+      },
+      {
+        "x": 175.6502565809434,
+        "y": 164.79262355406445
+      },
+      {
+        "x": 168.7394439102136,
+        "y": 187.28799983276252
+      },
+      {
+        "x": 162.27525658094342,
+        "y": 208.31692910962005
+      },
+      {
+        "x": 156.51713749822824,
+        "y": 229.24738361308286
+      },
+      {
+        "x": 151.58679737821873,
+        "y": 251.71573215973498
+      },
+      {
+        "x": 147.6450664050698,
+        "y": 277.4449095188565
+      },
+      {
+        "x": 144.9838182922756,
+        "y": 308.0589535363692
+      },
+      {
+        "x": 144.0,
+        "y": 345.0
+      },
+      {
+        "x": 144.0,
+        "y": 690.0
+      },
+      {
+        "x": 144.9838182922756,
+        "y": 726.9410464636306
+      },
+      {
+        "x": 147.64506640506983,
+        "y": 757.5550904811437
+      },
+      {
+        "x": 151.58679737821873,
+        "y": 783.284267840265
+      },
+      {
+        "x": 156.51713749822824,
+        "y": 805.7526163869172
+      },
+      {
+        "x": 162.2752565809434,
+        "y": 826.6830708903799
+      },
+      {
+        "x": 168.7394439102136,
+        "y": 847.7120001672375
+      },
+      {
+        "x": 175.65025658094342,
+        "y": 870.2073764459354
+      },
+      {
+        "x": 182.51713749822824,
+        "y": 895.1970608313616
+      },
+      {
+        "x": 188.71179737821873,
+        "y": 923.440517840265
+      },
+      {
+        "x": 193.6450664050698,
+        "y": 955.6106460366992
+      },
+      {
+        "x": 196.8588182922756,
+        "y": 992.4792409080753
+      },
+      {
+        "x": 198.0,
+        "y": 1035.0
+      },
+      {
+        "x": 0.0,
+        "y": 1035.0
+      }
+    ],
+    "width_mm": 198.0,
+    "length_mm": 1035.0,
+    "thickness_mm": 8.0,
+    "sweep_angle_deg": null,
+    "finish": {
+      "material": "ABS-Polymer",
+      "color_hex": "#1E222A",
+      "texture": "textured_asphalt",
+      "grip_coefficient": 0.86
+    }
+  },
+  "ports": [
+    {
+      "port_id": "PORT_ENTRY",
+      "position": {
+        "x": 99.0,
+        "y": 0.0
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": -1.0
+      },
+      "width_mm": 198.0,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_ENTRY_L0",
+          "lane_index": 0,
+          "position": {
+            "x": 49.5,
+            "y": 0.0
+          },
+          "polarity": "standard"
+        },
+        {
+          "terminal_id": "PORT_ENTRY_L1",
+          "lane_index": 1,
+          "position": {
+            "x": 148.5,
+            "y": 0.0
+          },
+          "polarity": "standard"
+        }
+      ]
+    },
+    {
+      "port_id": "PORT_EXIT",
+      "position": {
+        "x": 99.0,
+        "y": 1035.0
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": 1.0
+      },
+      "width_mm": 198.0,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_EXIT_L0",
+          "lane_index": 0,
+          "position": {
+            "x": 49.5,
+            "y": 1035.0
+          },
+          "polarity": "standard"
+        },
+        {
+          "terminal_id": "PORT_EXIT_L1",
+          "lane_index": 1,
+          "position": {
+            "x": 148.5,
+            "y": 1035.0
+          },
+          "polarity": "standard"
+        }
+      ]
+    }
+  ],
+  "slots": [
+    {
+      "slot_id": "SLOT_STRAIGHT_L0",
+      "start_terminal_id": "PORT_ENTRY_L0",
+      "end_terminal_id": "PORT_EXIT_L0",
+      "geometry": {
+        "type": "line",
+        "p0": {
+          "x": 49.5,
+          "y": 0.0
+        },
+        "p1": {
+          "x": 49.5,
+          "y": 1035.0
+        }
+      },
+      "profile": {
+        "slot_width_mm": 3.0,
+        "slot_depth_mm": 8.0,
+        "rail_inset_mm": 12.0,
+        "rail_width_mm": 1.4
+      },
+      "bidirectional": true
+    },
+    {
+      "slot_id": "SLOT_CHICANE_L1",
+      "start_terminal_id": "PORT_ENTRY_L1",
+      "end_terminal_id": "PORT_EXIT_L1",
+      "geometry": {
+        "type": "composite",
+        "segments": [
+          {
+            "type": "cubic_bezier",
+            "p0": {
+              "x": 148.5,
+              "y": 0.0
+            },
+            "p1": {
+              "x": 148.5,
+              "y": 172.5
+            },
+            "p2": {
+              "x": 94.5,
+              "y": 172.5
+            },
+            "p3": {
+              "x": 94.5,
+              "y": 345.0
+            }
+          },
+          {
+            "type": "line",
+            "p0": {
+              "x": 94.5,
+              "y": 345.0
+            },
+            "p1": {
+              "x": 94.5,
+              "y": 690.0
+            }
+          },
+          {
+            "type": "cubic_bezier",
+            "p0": {
+              "x": 94.5,
+              "y": 690.0
+            },
+            "p1": {
+              "x": 94.5,
+              "y": 862.5
+            },
+            "p2": {
+              "x": 148.5,
+              "y": 862.5
+            },
+            "p3": {
+              "x": 148.5,
+              "y": 1035.0
+            }
+          }
+        ]
+      },
+      "profile": {
+        "slot_width_mm": 3.0,
+        "slot_depth_mm": 8.0,
+        "rail_inset_mm": 12.0,
+        "rail_width_mm": 1.4
+      },
+      "bidirectional": true
+    }
+  ],
+  "interaction": {
+    "sensors": [],
+    "switches": []
+  }
+}

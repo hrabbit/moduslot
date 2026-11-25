@@ -1,0 +1,162 @@
+{
+  "schema_version": "2026-11-r1-draft.wip.1",
+  "part_number": "C8200",
+  "name": "Quarter Straight 87.5mm",
+  "brand": "Scalextric",
+  "scale": "1:32",
+  "system_type": "Analogue",
+  "category": "Straight",
+  "description": "Scalextric Sport 1:32 quarter-module straight (87.5 mm).",
+  "surface": {
+    "boundary_polygon": [
+      {
+        "x": -78.0,
+        "y": 0.0
+      },
+      {
+        "x": 78.0,
+        "y": 0.0
+      },
+      {
+        "x": 78.0,
+        "y": 87.5
+      },
+      {
+        "x": -78.0,
+        "y": 87.5
+      }
+    ],
+    "width_mm": 156.0,
+    "length_mm": 87.5,
+    "thickness_mm": 8.0,
+    "sweep_angle_deg": null,
+    "finish": {
+      "material": "ABS-Polymer",
+      "color_hex": "#1E222A",
+      "texture": "textured_asphalt",
+      "grip_coefficient": 0.88
+    }
+  },
+  "ports": [
+    {
+      "port_id": "PORT_A",
+      "position": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": -1.0
+      },
+      "width_mm": 156.0,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_A_L0",
+          "lane_index": 0,
+          "position": {
+            "x": -39.0,
+            "y": 0.0
+          },
+          "polarity": "standard"
+        },
+        {
+          "terminal_id": "PORT_A_L1",
+          "lane_index": 1,
+          "position": {
+            "x": 39.0,
+            "y": 0.0
+          },
+          "polarity": "standard"
+        }
+      ]
+    },
+    {
+      "port_id": "PORT_B",
+      "position": {
+        "x": 0.0,
+        "y": 87.5
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": 1.0
+      },
+      "width_mm": 156.0,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_B_L0",
+          "lane_index": 0,
+          "position": {
+            "x": -39.0,
+            "y": 87.5
+          },
+          "polarity": "standard"
+        },
+        {
+          "terminal_id": "PORT_B_L1",
+          "lane_index": 1,
+          "position": {
+            "x": 39.0,
+            "y": 87.5
+          },
+          "polarity": "standard"
+        }
+      ]
+    }
+  ],
+  "slots": [
+    {
+      "slot_id": "SLOT_L0",
+      "start_terminal_id": "PORT_A_L0",
+      "end_terminal_id": "PORT_B_L0",
+      "geometry": {
+        "type": "line",
+        "p0": {
+          "x": -39.0,
+          "y": 0.0
+        },
+        "p1": {
+          "x": -39.0,
+          "y": 87.5
+        }
+      },
+      "profile": {
+        "slot_width_mm": 2.5,
+        "slot_depth_mm": 7.0,
+        "rail_inset_mm": 10.0,
+        "rail_width_mm": 1.2
+      },
+      "bidirectional": true
+    },
+    {
+      "slot_id": "SLOT_L1",
+      "start_terminal_id": "PORT_A_L1",
+      "end_terminal_id": "PORT_B_L1",
+      "geometry": {
+        "type": "line",
+        "p0": {
+          "x": 39.0,
+          "y": 0.0
+        },
+        "p1": {
+          "x": 39.0,
+          "y": 87.5
+        }
+      },
+      "profile": {
+        "slot_width_mm": 2.5,
+        "slot_depth_mm": 7.0,
+        "rail_inset_mm": 10.0,
+        "rail_width_mm": 1.2
+      },
+      "bidirectional": true
+    }
+  ],
+  "interaction": {
+    "sensors": [],
+    "switches": []
+  }
+}

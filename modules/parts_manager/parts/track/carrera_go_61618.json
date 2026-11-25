@@ -1,0 +1,178 @@
+{
+  "schema_version": "2026-11-r1-draft.wip.1",
+  "part_number": "61618",
+  "name": "Mechanical Crossover 342mm",
+  "brand": "Carrera GO!!!",
+  "scale": "1:43",
+  "system_type": "Analogue",
+  "category": "Crossover",
+  "description": "Carrera GO!!! 1:43 mechanical crossover straight (342.0 mm) swapping Lane 0 and Lane 1.",
+  "surface": {
+    "boundary_polygon": [
+      {
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "x": 114.0,
+        "y": 0.0
+      },
+      {
+        "x": 114.0,
+        "y": 342.0
+      },
+      {
+        "x": 0.0,
+        "y": 342.0
+      }
+    ],
+    "width_mm": 114.0,
+    "length_mm": 342.0,
+    "thickness_mm": 6.0,
+    "sweep_angle_deg": null,
+    "finish": {
+      "material": "ABS-Polymer",
+      "color_hex": "#1E222A",
+      "texture": "textured_asphalt",
+      "grip_coefficient": 0.85
+    }
+  },
+  "ports": [
+    {
+      "port_id": "PORT_A",
+      "position": {
+        "x": 57.0,
+        "y": 0.0
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": -1.0
+      },
+      "width_mm": 114.0,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_A_L0",
+          "lane_index": 0,
+          "position": {
+            "x": 28.5,
+            "y": 0.0
+          },
+          "polarity": "standard"
+        },
+        {
+          "terminal_id": "PORT_A_L1",
+          "lane_index": 1,
+          "position": {
+            "x": 85.5,
+            "y": 0.0
+          },
+          "polarity": "standard"
+        }
+      ]
+    },
+    {
+      "port_id": "PORT_B",
+      "position": {
+        "x": 57.0,
+        "y": 342.0
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": 1.0
+      },
+      "width_mm": 114.0,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_B_L0",
+          "lane_index": 0,
+          "position": {
+            "x": 28.5,
+            "y": 342.0
+          },
+          "polarity": "standard"
+        },
+        {
+          "terminal_id": "PORT_B_L1",
+          "lane_index": 1,
+          "position": {
+            "x": 85.5,
+            "y": 342.0
+          },
+          "polarity": "standard"
+        }
+      ]
+    }
+  ],
+  "slots": [
+    {
+      "slot_id": "SLOT_CROSS_0_TO_1",
+      "start_terminal_id": "PORT_A_L0",
+      "end_terminal_id": "PORT_B_L1",
+      "geometry": {
+        "type": "cubic_bezier",
+        "p0": {
+          "x": 28.5,
+          "y": 0.0
+        },
+        "p1": {
+          "x": 28.5,
+          "y": 130.0
+        },
+        "p2": {
+          "x": 85.5,
+          "y": 212.0
+        },
+        "p3": {
+          "x": 85.5,
+          "y": 342.0
+        }
+      },
+      "profile": {
+        "slot_width_mm": 2.0,
+        "slot_depth_mm": 5.5,
+        "rail_inset_mm": 8.0,
+        "rail_width_mm": 1.0
+      },
+      "bidirectional": true
+    },
+    {
+      "slot_id": "SLOT_CROSS_1_TO_0",
+      "start_terminal_id": "PORT_A_L1",
+      "end_terminal_id": "PORT_B_L0",
+      "geometry": {
+        "type": "cubic_bezier",
+        "p0": {
+          "x": 85.5,
+          "y": 0.0
+        },
+        "p1": {
+          "x": 85.5,
+          "y": 130.0
+        },
+        "p2": {
+          "x": 28.5,
+          "y": 212.0
+        },
+        "p3": {
+          "x": 28.5,
+          "y": 342.0
+        }
+      },
+      "profile": {
+        "slot_width_mm": 2.0,
+        "slot_depth_mm": 5.5,
+        "rail_inset_mm": 8.0,
+        "rail_width_mm": 1.0
+      },
+      "bidirectional": true
+    }
+  ],
+  "interaction": {
+    "sensors": [],
+    "switches": []
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "title": "Parts Catalog & Blueprint Inspector",
+  "view": {
+    "mode_2d": "2D CAD Schematic",
+    "mode_3d": "3D Isometric View",
+    "mode_split": "Split View",
+    "reload_catalog": "Reload Catalog",
+    "validate_json": "Validate Part JSON",
+    "open_user_folder": "Open User Parts Folder",
+    "search_placeholder": "Filter parts by name, number, or brand...",
+    "all_brands": "All Brands",
+    "all_scales": "All Scales",
+    "all_categories": "All Categories"
+  },
+  "layers": {
+    "layer_1": "Layer 1: Surface & Boundary",
+    "layer_2": "Layer 2: Connection Ports & Terminals",
+    "layer_3": "Layer 3: Procedural Guide Slots",
+    "layer_4": "Layer 4: Interaction & Logic"
+  },
+  "columns": {
+    "nominal_width": "Nominal Width",
+    "nominal_length": "Nominal Length",
+    "thickness": "Thickness",
+    "sweep_angle": "Sweep Angle",
+    "boundary_vertices": "Boundary Vertices",
+    "material": "Material",
+    "friction": "Friction",
+    "port_id": "Port ID",
+    "center": "Center (mm)",
+    "outward_normal": "Outward Normal",
+    "width": "Width",
+    "direction": "Direction",
+    "latch_type": "Latch Type",
+    "terminals": "Terminals",
+    "slot_id": "Slot ID",
+    "curve_type": "Curve Type",
+    "connectivity": "Connectivity",
+    "arc_length": "Arc Length",
+    "channel": "Channel",
+    "rail_inset": "Rail Inset",
+    "bidirectional": "Bidirectional"
+  },
+  "status": {
+    "passive_component": "Passive component — no active Layer 4 sensors or solenoid switches.",
+    "origin_bundled": "Bundled",
+    "origin_user": "User",
+    "no_part_selected": "Select a part from the catalog to inspect its technical blueprint."
+  }
+}

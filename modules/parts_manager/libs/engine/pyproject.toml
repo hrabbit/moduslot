@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "engine"
+version = "2.2.0"
+description = "Pure domain library for procedural slot car track CAD geometry, validation, catalog loading, and 2D/3D rendering."
+requires-python = ">=3.12"
+dependencies = [
+    "matplotlib",
+    "numpy",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]

@@ -33,13 +33,20 @@ slotforge = ["assets/i18n/*.json"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-extend-exclude = ["slotforge_watch*.py", "watcher.py"]
+extend-exclude = ["slotforge_watch*.py", "watcher.py", "modules/parts_manager/libs"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "UP", "B", "A", "C4", "SIM", "ARG"]
 
 [tool.ruff.lint.pep8-naming]
-ignore-names = ["closeEvent", "resizeEvent", "drawBackground", "wheelEvent", "mouseReleaseEvent"]
+ignore-names = [
+    "closeEvent",
+    "resizeEvent",
+    "drawBackground",
+    "wheelEvent",
+    "mouseReleaseEvent",
+    "paintEvent",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -48,6 +55,7 @@ addopts = "--cov=src --cov=modules --cov-report=term-missing --cov-report=html:h
 [tool.coverage.run]
 branch = true
 source = ["src", "modules"]
+omit = ["modules/parts_manager/libs/*"]
 
 [tool.coverage.html]
 directory = "htmlcov"

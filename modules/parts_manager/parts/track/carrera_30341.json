@@ -1,0 +1,121 @@
+{
+  "schema_version": "2026-11-r1-draft.wip.1",
+  "part_number": "30341",
+  "name": "Single-Lane Pit Straight 345mm",
+  "brand": "Carrera",
+  "scale": "1:24",
+  "system_type": "Digital",
+  "category": "Digital Pit",
+  "description": "Carrera Digital 124/132 single-lane pit straight extension (99.0 mm x 345.0 mm).",
+  "surface": {
+    "boundary_polygon": [
+      {
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "x": 99.0,
+        "y": 0.0
+      },
+      {
+        "x": 99.0,
+        "y": 345.0
+      },
+      {
+        "x": 0.0,
+        "y": 345.0
+      }
+    ],
+    "width_mm": 99.0,
+    "length_mm": 345.0,
+    "thickness_mm": 8.0,
+    "sweep_angle_deg": null,
+    "finish": {
+      "material": "ABS-Polymer",
+      "color_hex": "#1E222A",
+      "texture": "textured_asphalt",
+      "grip_coefficient": 0.86
+    }
+  },
+  "ports": [
+    {
+      "port_id": "PORT_ENTRY",
+      "position": {
+        "x": 49.5,
+        "y": 0.0
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": -1.0
+      },
+      "width_mm": 99.0,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_ENTRY_L0",
+          "lane_index": 0,
+          "position": {
+            "x": 49.5,
+            "y": 0.0
+          },
+          "polarity": "standard"
+        }
+      ]
+    },
+    {
+      "port_id": "PORT_EXIT",
+      "position": {
+        "x": 49.5,
+        "y": 345.0
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": 1.0
+      },
+      "width_mm": 99.0,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_EXIT_L0",
+          "lane_index": 0,
+          "position": {
+            "x": 49.5,
+            "y": 345.0
+          },
+          "polarity": "standard"
+        }
+      ]
+    }
+  ],
+  "slots": [
+    {
+      "slot_id": "SLOT_PIT_L0",
+      "start_terminal_id": "PORT_ENTRY_L0",
+      "end_terminal_id": "PORT_EXIT_L0",
+      "geometry": {
+        "type": "line",
+        "p0": {
+          "x": 49.5,
+          "y": 0.0
+        },
+        "p1": {
+          "x": 49.5,
+          "y": 345.0
+        }
+      },
+      "profile": {
+        "slot_width_mm": 3.0,
+        "slot_depth_mm": 8.0,
+        "rail_inset_mm": 12.0,
+        "rail_width_mm": 1.4
+      },
+      "bidirectional": true
+    }
+  ],
+  "interaction": {
+    "sensors": [],
+    "switches": []
+  }
+}

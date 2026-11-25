@@ -1,0 +1,221 @@
+{
+  "entity_type": "track_set",
+  "schema_version": "2026-11-r1-draft.wip.1",
+  "set_number": "C1374",
+  "name": "ARC PRO Platinum GT Set",
+  "brand": "Scalextric",
+  "scale": "1:32",
+  "system_type": "Digital",
+  "description": "Scalextric 1:32 Digital ARC PRO Platinum GT boxed set featuring wireless app-based race management, twin double lane changers, and a 9.18 m flowing GT circuit.",
+  "packaging": {
+    "box_length_mm": 710.0,
+    "box_width_mm": 460.0,
+    "box_height_mm": 160.0,
+    "weight_g": 8800.0,
+    "ean": "5010963413743"
+  },
+  "inventory": [
+    {
+      "part_number": "C8435",
+      "quantity": 1,
+      "description": "ARC PRO Digital Powerbase Straight (350.0 mm)"
+    },
+    {
+      "part_number": "C7036",
+      "quantity": 2,
+      "description": "Digital Double Lane Changers (525.0 mm)"
+    },
+    {
+      "part_number": "C8205",
+      "quantity": 4,
+      "description": "Standard Straights (350.0 mm)"
+    },
+    {
+      "part_number": "C8207",
+      "quantity": 2,
+      "description": "Half Straights (175.0 mm)"
+    },
+    {
+      "part_number": "C8206 (C)",
+      "quantity": 12,
+      "description": "Radius 2 Curves 45\u00b0"
+    },
+    {
+      "part_number": "C8203 (E)",
+      "quantity": 4,
+      "description": "Radius 2 Half Curves 22.5\u00b0"
+    },
+    {
+      "part_number": "C8228 (BD)",
+      "quantity": 12,
+      "description": "Outer Curve Track Borders R2 45\u00b0"
+    }
+  ],
+  "layouts": [
+    {
+      "name": "ARC PRO Platinum GT Road Circuit",
+      "footprint_length_mm": 4000.0,
+      "footprint_width_mm": 1520.0,
+      "running_length_mm": 9180.0,
+      "description": "Extended flowing digital GT circuit (13' 1\" x 5' 0\") with twin overtaking zones.",
+      "connections": [
+        {
+          "part_number": "C8435",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "PB_01"
+        },
+        {
+          "part_number": "C7036",
+          "entry_port_id": "PORT_ENTRY",
+          "exit_port_id": "PORT_EXIT",
+          "instance_id": "DLC_01"
+        },
+        {
+          "part_number": "C8205",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "ST_01"
+        },
+        {
+          "part_number": "C8206 (C)",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "CH_01"
+        },
+        {
+          "part_number": "C8206 (C)",
+          "entry_port_id": "PORT_B",
+          "exit_port_id": "PORT_A",
+          "instance_id": "CH_02"
+        },
+        {
+          "part_number": "C8203 (E)",
+          "entry_port_id": "PORT_B",
+          "exit_port_id": "PORT_A",
+          "instance_id": "CH_03"
+        },
+        {
+          "part_number": "C8203 (E)",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "CH_04"
+        },
+        {
+          "part_number": "C8205",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "ST_02"
+        },
+        {
+          "part_number": "C8206 (C)",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "T1_01"
+        },
+        {
+          "part_number": "C8206 (C)",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "T1_02"
+        },
+        {
+          "part_number": "C8206 (C)",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "T1_03"
+        },
+        {
+          "part_number": "C8206 (C)",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "T1_04"
+        },
+        {
+          "part_number": "C8207",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "HS_01"
+        },
+        {
+          "part_number": "C8205",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "ST_03"
+        },
+        {
+          "part_number": "C7036",
+          "entry_port_id": "PORT_ENTRY",
+          "exit_port_id": "PORT_EXIT",
+          "instance_id": "DLC_02"
+        },
+        {
+          "part_number": "C8206 (C)",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "CH_05"
+        },
+        {
+          "part_number": "C8206 (C)",
+          "entry_port_id": "PORT_B",
+          "exit_port_id": "PORT_A",
+          "instance_id": "CH_06"
+        },
+        {
+          "part_number": "C8203 (E)",
+          "entry_port_id": "PORT_B",
+          "exit_port_id": "PORT_A",
+          "instance_id": "CH_07"
+        },
+        {
+          "part_number": "C8203 (E)",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "CH_08"
+        },
+        {
+          "part_number": "C8205",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "ST_04"
+        },
+        {
+          "part_number": "C8207",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "HS_02"
+        },
+        {
+          "part_number": "C8206 (C)",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "T2_01"
+        },
+        {
+          "part_number": "C8206 (C)",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "T2_02"
+        },
+        {
+          "part_number": "C8206 (C)",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "T2_03"
+        },
+        {
+          "part_number": "C8206 (C)",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "T2_04"
+        }
+      ]
+    }
+  ],
+  "accessories": [
+    "4x 2.4GHz Wireless Hand Controllers",
+    "4x Digital GT Race Cars",
+    "2x 15V Power Transformers",
+    "Crash Barriers & Track Supports"
+  ]
+}

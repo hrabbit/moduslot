@@ -1,0 +1,226 @@
+{
+  "schema_version": "2026-11-r1-draft.wip.1",
+  "part_number": "20516",
+  "name": "Narrow Section Chicane 345mm",
+  "brand": "Carrera",
+  "scale": "1:24",
+  "system_type": "Analogue",
+  "category": "Chicane",
+  "description": "Carrera 1:24 narrow chicane section (345.0 mm; pair forms 690.0 mm squeeze).",
+  "surface": {
+    "boundary_polygon": [
+      {
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "x": 198.0,
+        "y": 0.0
+      },
+      {
+        "x": 198.0,
+        "y": 345.0
+      },
+      {
+        "x": 0.0,
+        "y": 345.0
+      }
+    ],
+    "width_mm": 198.0,
+    "length_mm": 345.0,
+    "thickness_mm": 8.0,
+    "sweep_angle_deg": null,
+    "finish": {
+      "material": "ABS-Polymer",
+      "color_hex": "#1E222A",
+      "texture": "textured_asphalt",
+      "grip_coefficient": 0.86
+    }
+  },
+  "ports": [
+    {
+      "port_id": "PORT_A",
+      "position": {
+        "x": 99.0,
+        "y": 0.0
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": -1.0
+      },
+      "width_mm": 198.0,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_A_L0",
+          "lane_index": 0,
+          "position": {
+            "x": 49.5,
+            "y": 0.0
+          },
+          "polarity": "standard"
+        },
+        {
+          "terminal_id": "PORT_A_L1",
+          "lane_index": 1,
+          "position": {
+            "x": 148.5,
+            "y": 0.0
+          },
+          "polarity": "standard"
+        }
+      ]
+    },
+    {
+      "port_id": "PORT_B",
+      "position": {
+        "x": 99.0,
+        "y": 345.0
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": 1.0
+      },
+      "width_mm": 198.0,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_B_L0",
+          "lane_index": 0,
+          "position": {
+            "x": 49.5,
+            "y": 345.0
+          },
+          "polarity": "standard"
+        },
+        {
+          "terminal_id": "PORT_B_L1",
+          "lane_index": 1,
+          "position": {
+            "x": 148.5,
+            "y": 345.0
+          },
+          "polarity": "standard"
+        }
+      ]
+    }
+  ],
+  "slots": [
+    {
+      "slot_id": "SLOT_CHICANE_L0",
+      "start_terminal_id": "PORT_A_L0",
+      "end_terminal_id": "PORT_B_L0",
+      "geometry": {
+        "type": "composite",
+        "segments": [
+          {
+            "type": "cubic_bezier",
+            "p0": {
+              "x": 49.5,
+              "y": 0.0
+            },
+            "p1": {
+              "x": 49.5,
+              "y": 86.25
+            },
+            "p2": {
+              "x": 79.0,
+              "y": 86.25
+            },
+            "p3": {
+              "x": 79.0,
+              "y": 172.5
+            }
+          },
+          {
+            "type": "cubic_bezier",
+            "p0": {
+              "x": 79.0,
+              "y": 172.5
+            },
+            "p1": {
+              "x": 79.0,
+              "y": 258.75
+            },
+            "p2": {
+              "x": 49.5,
+              "y": 258.75
+            },
+            "p3": {
+              "x": 49.5,
+              "y": 345.0
+            }
+          }
+        ]
+      },
+      "profile": {
+        "slot_width_mm": 3.0,
+        "slot_depth_mm": 8.0,
+        "rail_inset_mm": 12.0,
+        "rail_width_mm": 1.4
+      },
+      "bidirectional": true
+    },
+    {
+      "slot_id": "SLOT_CHICANE_L1",
+      "start_terminal_id": "PORT_A_L1",
+      "end_terminal_id": "PORT_B_L1",
+      "geometry": {
+        "type": "composite",
+        "segments": [
+          {
+            "type": "cubic_bezier",
+            "p0": {
+              "x": 148.5,
+              "y": 0.0
+            },
+            "p1": {
+              "x": 148.5,
+              "y": 86.25
+            },
+            "p2": {
+              "x": 119.0,
+              "y": 86.25
+            },
+            "p3": {
+              "x": 119.0,
+              "y": 172.5
+            }
+          },
+          {
+            "type": "cubic_bezier",
+            "p0": {
+              "x": 119.0,
+              "y": 172.5
+            },
+            "p1": {
+              "x": 119.0,
+              "y": 258.75
+            },
+            "p2": {
+              "x": 148.5,
+              "y": 258.75
+            },
+            "p3": {
+              "x": 148.5,
+              "y": 345.0
+            }
+          }
+        ]
+      },
+      "profile": {
+        "slot_width_mm": 3.0,
+        "slot_depth_mm": 8.0,
+        "rail_inset_mm": 12.0,
+        "rail_width_mm": 1.4
+      },
+      "bidirectional": true
+    }
+  ],
+  "interaction": {
+    "sensors": [],
+    "switches": []
+  }
+}

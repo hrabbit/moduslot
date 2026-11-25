@@ -1,0 +1,193 @@
+{
+  "entity_type": "track_set",
+  "schema_version": "2026-11-r1-draft.wip.1",
+  "set_number": "30018",
+  "name": "Digital 132 DTM Bull and Horses Set",
+  "brand": "Carrera",
+  "scale": "1:24",
+  "system_type": "Digital",
+  "description": "Carrera Digital 132 DTM boxed race set built on 1:24 wide-track (198.0 mm) geometry with Control Unit powerbase and 690.0 mm double lane changer.",
+  "packaging": {
+    "box_length_mm": 740.0,
+    "box_width_mm": 480.0,
+    "box_height_mm": 130.0,
+    "weight_g": 9200.0,
+    "ean": "4007486300186"
+  },
+  "inventory": [
+    {
+      "part_number": "20509",
+      "quantity": 11,
+      "description": "Standard Straights (345.0 mm)"
+    },
+    {
+      "part_number": "20571",
+      "quantity": 10,
+      "description": "Curve 1/60\u00b0 Sections"
+    },
+    {
+      "part_number": "30352",
+      "quantity": 1,
+      "description": "Control Unit Powerbase Straight (345.0 mm)"
+    },
+    {
+      "part_number": "30347",
+      "quantity": 1,
+      "description": "Double Lane Changer (690.0 mm)"
+    }
+  ],
+  "layouts": [
+    {
+      "name": "DTM Bull and Horses Circuit",
+      "footprint_length_mm": 3050.0,
+      "footprint_width_mm": 1900.0,
+      "running_length_mm": 7600.0,
+      "description": "7.6 m high-speed DTM circuit featuring a 690 mm double lane change overtaking straight.",
+      "connections": [
+        {
+          "part_number": "30352",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "CU_01"
+        },
+        {
+          "part_number": "30347",
+          "entry_port_id": "PORT_ENTRY",
+          "exit_port_id": "PORT_EXIT",
+          "instance_id": "DLC_01"
+        },
+        {
+          "part_number": "20509",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "ST_01"
+        },
+        {
+          "part_number": "20509",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "ST_02"
+        },
+        {
+          "part_number": "20571",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "CH_01"
+        },
+        {
+          "part_number": "20571",
+          "entry_port_id": "PORT_B",
+          "exit_port_id": "PORT_A",
+          "instance_id": "CH_02"
+        },
+        {
+          "part_number": "20509",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "ST_03"
+        },
+        {
+          "part_number": "20509",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "ST_04"
+        },
+        {
+          "part_number": "20571",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "T1_01"
+        },
+        {
+          "part_number": "20571",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "T1_02"
+        },
+        {
+          "part_number": "20571",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "T1_03"
+        },
+        {
+          "part_number": "20509",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "ST_05"
+        },
+        {
+          "part_number": "20509",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "ST_06"
+        },
+        {
+          "part_number": "20509",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "ST_07"
+        },
+        {
+          "part_number": "20509",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "ST_08"
+        },
+        {
+          "part_number": "20571",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "CH_03"
+        },
+        {
+          "part_number": "20571",
+          "entry_port_id": "PORT_B",
+          "exit_port_id": "PORT_A",
+          "instance_id": "CH_04"
+        },
+        {
+          "part_number": "20509",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "ST_09"
+        },
+        {
+          "part_number": "20509",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "ST_10"
+        },
+        {
+          "part_number": "20509",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "ST_11"
+        },
+        {
+          "part_number": "20571",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "T2_01"
+        },
+        {
+          "part_number": "20571",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "T2_02"
+        },
+        {
+          "part_number": "20571",
+          "entry_port_id": "PORT_A",
+          "exit_port_id": "PORT_B",
+          "instance_id": "T2_03"
+        }
+      ]
+    }
+  ],
+  "accessories": [
+    "2x Digital Wireless+ Hand Controllers",
+    "2x DTM 1:32 Digital Race Cars",
+    "14.8V Digital Power Transformer"
+  ]
+}

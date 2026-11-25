@@ -1,0 +1,11 @@
+{
+  "id": "parts_manager",
+  "name": "Parts Catalog & Blueprint Inspector",
+  "version": "1.0.0",
+  "description": "Universal track part catalog, 2D/3D technical blueprint inspector, and four-layer geometry provider.",
+  "author": "SlotForge Team",
+  "icon": "tool",
+  "entry_point": "modules.parts_manager.module:PartsManagerModule",
+  "dependencies": [],
+  "python_dependencies": []
+}

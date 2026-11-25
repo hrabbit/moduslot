@@ -57,6 +57,11 @@ def get_modules_dir() -> Path:
     return get_runtime_root() / "modules"
 
 
+def get_bundled_modules_dir() -> Path:
+    """Return the workspace directory containing bundled SlotForge modules."""
+    return Path(__file__).resolve().parents[3] / "modules"
+
+
 def get_languages_dir() -> Path:
     """Return the directory for user translation overrides."""
     return get_runtime_root() / "languages"

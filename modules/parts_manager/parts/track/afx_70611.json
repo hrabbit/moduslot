@@ -1,0 +1,308 @@
+{
+  "schema_version": "2026-11-r1-draft.wip.1",
+  "part_number": "AFX-70611",
+  "name": "9\" 90\u00b0 Intersection (228.6 mm)",
+  "brand": "Tomy AFX",
+  "scale": "1:64",
+  "system_type": "Analogue",
+  "category": "Crossover",
+  "description": "Tomy AFX 1:64 HO 9\" x 9\" (228.6 mm x 228.6 mm) 4-port 90-degree intersection.",
+  "surface": {
+    "boundary_polygon": [
+      {
+        "x": -38.1,
+        "y": -114.3
+      },
+      {
+        "x": 38.1,
+        "y": -114.3
+      },
+      {
+        "x": 38.1,
+        "y": -38.1
+      },
+      {
+        "x": 114.3,
+        "y": -38.1
+      },
+      {
+        "x": 114.3,
+        "y": 38.1
+      },
+      {
+        "x": 38.1,
+        "y": 38.1
+      },
+      {
+        "x": 38.1,
+        "y": 114.3
+      },
+      {
+        "x": -38.1,
+        "y": 114.3
+      },
+      {
+        "x": -38.1,
+        "y": 38.1
+      },
+      {
+        "x": -114.3,
+        "y": 38.1
+      },
+      {
+        "x": -114.3,
+        "y": -38.1
+      },
+      {
+        "x": -38.1,
+        "y": -38.1
+      }
+    ],
+    "width_mm": 228.6,
+    "length_mm": 228.6,
+    "thickness_mm": 5.0,
+    "sweep_angle_deg": null,
+    "finish": {
+      "material": "ABS-Polymer",
+      "color_hex": "#1E222A",
+      "texture": "textured_ho_asphalt",
+      "grip_coefficient": 0.86
+    }
+  },
+  "ports": [
+    {
+      "port_id": "PORT_NORTH",
+      "position": {
+        "x": 0.0,
+        "y": 114.3
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": 1.0
+      },
+      "width_mm": 76.2,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_NORTH_L0",
+          "lane_index": 0,
+          "position": {
+            "x": -19.05,
+            "y": 114.3
+          },
+          "polarity": "standard"
+        },
+        {
+          "terminal_id": "PORT_NORTH_L1",
+          "lane_index": 1,
+          "position": {
+            "x": 19.05,
+            "y": 114.3
+          },
+          "polarity": "standard"
+        }
+      ]
+    },
+    {
+      "port_id": "PORT_SOUTH",
+      "position": {
+        "x": 0.0,
+        "y": -114.3
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": -1.0
+      },
+      "width_mm": 76.2,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_SOUTH_L0",
+          "lane_index": 0,
+          "position": {
+            "x": -19.05,
+            "y": -114.3
+          },
+          "polarity": "standard"
+        },
+        {
+          "terminal_id": "PORT_SOUTH_L1",
+          "lane_index": 1,
+          "position": {
+            "x": 19.05,
+            "y": -114.3
+          },
+          "polarity": "standard"
+        }
+      ]
+    },
+    {
+      "port_id": "PORT_EAST",
+      "position": {
+        "x": 114.3,
+        "y": 0.0
+      },
+      "normal": {
+        "dx": 1.0,
+        "dy": 0.0
+      },
+      "width_mm": 76.2,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_EAST_L0",
+          "lane_index": 0,
+          "position": {
+            "x": 114.3,
+            "y": -19.05
+          },
+          "polarity": "standard"
+        },
+        {
+          "terminal_id": "PORT_EAST_L1",
+          "lane_index": 1,
+          "position": {
+            "x": 114.3,
+            "y": 19.05
+          },
+          "polarity": "standard"
+        }
+      ]
+    },
+    {
+      "port_id": "PORT_WEST",
+      "position": {
+        "x": -114.3,
+        "y": 0.0
+      },
+      "normal": {
+        "dx": -1.0,
+        "dy": 0.0
+      },
+      "width_mm": 76.2,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_WEST_L0",
+          "lane_index": 0,
+          "position": {
+            "x": -114.3,
+            "y": -19.05
+          },
+          "polarity": "standard"
+        },
+        {
+          "terminal_id": "PORT_WEST_L1",
+          "lane_index": 1,
+          "position": {
+            "x": -114.3,
+            "y": 19.05
+          },
+          "polarity": "standard"
+        }
+      ]
+    }
+  ],
+  "slots": [
+    {
+      "slot_id": "SLOT_NS_L0",
+      "start_terminal_id": "PORT_SOUTH_L0",
+      "end_terminal_id": "PORT_NORTH_L0",
+      "geometry": {
+        "type": "line",
+        "p0": {
+          "x": -19.05,
+          "y": -114.3
+        },
+        "p1": {
+          "x": -19.05,
+          "y": 114.3
+        }
+      },
+      "profile": {
+        "slot_width_mm": 1.6,
+        "slot_depth_mm": 4.0,
+        "rail_inset_mm": 6.35,
+        "rail_width_mm": 0.8
+      },
+      "bidirectional": true
+    },
+    {
+      "slot_id": "SLOT_NS_L1",
+      "start_terminal_id": "PORT_SOUTH_L1",
+      "end_terminal_id": "PORT_NORTH_L1",
+      "geometry": {
+        "type": "line",
+        "p0": {
+          "x": 19.05,
+          "y": -114.3
+        },
+        "p1": {
+          "x": 19.05,
+          "y": 114.3
+        }
+      },
+      "profile": {
+        "slot_width_mm": 1.6,
+        "slot_depth_mm": 4.0,
+        "rail_inset_mm": 6.35,
+        "rail_width_mm": 0.8
+      },
+      "bidirectional": true
+    },
+    {
+      "slot_id": "SLOT_EW_L0",
+      "start_terminal_id": "PORT_WEST_L0",
+      "end_terminal_id": "PORT_EAST_L0",
+      "geometry": {
+        "type": "line",
+        "p0": {
+          "x": -114.3,
+          "y": -19.05
+        },
+        "p1": {
+          "x": 114.3,
+          "y": -19.05
+        }
+      },
+      "profile": {
+        "slot_width_mm": 1.6,
+        "slot_depth_mm": 4.0,
+        "rail_inset_mm": 6.35,
+        "rail_width_mm": 0.8
+      },
+      "bidirectional": true
+    },
+    {
+      "slot_id": "SLOT_EW_L1",
+      "start_terminal_id": "PORT_WEST_L1",
+      "end_terminal_id": "PORT_EAST_L1",
+      "geometry": {
+        "type": "line",
+        "p0": {
+          "x": -114.3,
+          "y": 19.05
+        },
+        "p1": {
+          "x": 114.3,
+          "y": 19.05
+        }
+      },
+      "profile": {
+        "slot_width_mm": 1.6,
+        "slot_depth_mm": 4.0,
+        "rail_inset_mm": 6.35,
+        "rail_width_mm": 0.8
+      },
+      "bidirectional": true
+    }
+  ],
+  "interaction": {
+    "sensors": [],
+    "switches": []
+  }
+}
