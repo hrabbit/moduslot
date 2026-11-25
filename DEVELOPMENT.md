@@ -27,8 +27,8 @@
 
 ### Phase 3: Microkernel Contracts & Module Loader
 - [x] Implement `BaseModule`, `BaseEngine`, and `BaseView` in `slotforge.modules.base`.
-- [ ] Implement `slotforge.core.loader` (directory scanner for `modules/` and `~/.slotforge/modules/`).
-- [ ] Implement `slotforge.core.resolver` (SemVer dependency checking and failure isolation).
+- [x] Implement `slotforge.modules.loader` (directory scanner for bundled and `~/.slotforge/modules/`, dynamic loading, worker `QThread` lifecycle).
+- [x] Implement dependency resolution in `slotforge.modules.loader` (SemVer dependency checking, topological sort, cycle detection, and failure isolation).
 
 ### Phase 4: Desktop Shell UI (PySide6)
 - [ ] Implement `SlotForgeMainWindow` (6-zone responsive layout).
@@ -58,3 +58,4 @@
 | 2026-11-25 | Phase 2 / Event Bus & DB | Implemented `slotforge.services.event_bus` (`EventBus` Qt Signal/Slot singleton) and `slotforge.services.db` (`DatabaseManager` WAL-mode connection pool and atomic migration runner), plus unit tests (100% coverage) | Task 04 Phase 2 internal messaging and isolated SQLite persistence |
 | 2026-11-25 | Phase 2 / MQTT Service | Implemented `slotforge.services.mqtt_service` (`MqttService`, `MqttMessage`, `MqttConfig`, bounded telemetry history ring buffer, `EventBus` status/toast bridge, `activity_tick`), plus mocked unit tests (100% coverage), completing Phase 2 | Task 05 external MQTT hardware bridge and Phase 2 completion |
 | 2026-11-25 | Phase 3 / Module Contracts | Implemented `ModuleMetadata`, `ModuleState`, `BaseEngine`, `BaseView`, and `BaseModule` in `slotforge.modules.base`, plus worker `QThread` and non-destructive tab switching tests (100% coverage) | Task 06 Phase 3 microkernel contracts and module base classes |
+| 2026-11-25 | Phase 3 / Module Loader | Implemented `ModuleManager` in `slotforge.modules.loader` (manifest discovery, SemVer topological dependency resolver, cycle/missing-dep rejection, dynamic `importlib` loading, `i18n/` registration, worker `QThread` lifecycle, and teardown), plus unit/integration tests (99.58% total coverage), completing Phase 3 | Task 07 Phase 3 dynamic module loader and Phase 3 completion |

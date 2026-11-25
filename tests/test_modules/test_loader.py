@@ -1,0 +1,350 @@
+"""Unit and integration tests for slotforge.modules.loader."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from PySide6.QtWidgets import QApplication
+from pytestqt.qtbot import QtBot
+
+from slotforge.core import paths
+from slotforge.core.i18n import I18nManager
+from slotforge.modules.base import ModuleState
+from slotforge.modules.loader import (
+    ModuleManager,
+    _parse_dependency,
+    _parse_version,
+    _version_satisfies,
+    get_module_manager,
+    reset_module_manager,
+)
+from slotforge.services.db import DatabaseManager
+from slotforge.services.event_bus import EventBus
+
+_VALID_PLUGIN_SOURCE = """
+from PySide6.QtCore import QThread
+from slotforge.modules.base import BaseEngine, BaseModule, BaseView
+
+
+class PluginEngine(BaseEngine):
+    def __init__(self):
+        super().__init__()
+        self.started_thread = None
+
+    def start(self):
+        self.started_thread = QThread.currentThread()
+        super().start()
+
+
+class PluginView(BaseView):
+    pass
+
+
+class PluginModule(BaseModule):
+    def create_engine(self) -> BaseEngine:
+        return PluginEngine()
+
+    def create_view(self, engine: BaseEngine) -> BaseView:
+        return PluginView(engine=engine)
+"""
+
+
+def _write_module(
+    modules_root: Path,
+    mod_id: str,
+    *,
+    version: str = "1.0.0",
+    dependencies: list[str] | None = None,
+    entry_point: str = "plugin:PluginModule",
+    source: str = _VALID_PLUGIN_SOURCE,
+    as_package: bool = False,
+    i18n_en: dict[str, str] | None = None,
+) -> Path:
+    mod_dir = modules_root / mod_id
+    mod_dir.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        "id": mod_id,
+        "name": f"Module {mod_id}",
+        "version": version,
+        "description": "Test module",
+        "author": "Tester",
+        "icon": "icon.svg",
+        "entry_point": entry_point,
+        "dependencies": dependencies or [],
+    }
+    (mod_dir / "module.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    if as_package:
+        pkg_dir = mod_dir / "plugin"
+        pkg_dir.mkdir(exist_ok=True)
+        (pkg_dir / "__init__.py").write_text(source, encoding="utf-8")
+    else:
+        (mod_dir / "plugin.py").write_text(source, encoding="utf-8")
+
+    if i18n_en is not None:
+        i18n_dir = mod_dir / "i18n"
+        i18n_dir.mkdir(exist_ok=True)
+        (i18n_dir / "en.json").write_text(json.dumps(i18n_en), encoding="utf-8")
+
+    return mod_dir
+
+
+def test_semver_helpers_and_dependency_parsing() -> None:
+    """SemVer parsing and comparison helpers evaluate constraints accurately."""
+    assert _parse_version("1.2.3") == (1, 2, 3)
+    assert _version_satisfies("1.2.0", ">=", "1.2") is True
+    assert _version_satisfies("1.2.0", "==", "1.2.0") is True
+    assert _version_satisfies("1.2.0", "!=", "2.0.0") is True
+    assert _version_satisfies("1.2.0", "<=", "1.2.0") is True
+    assert _version_satisfies("1.3.0", ">", "1.2.0") is True
+    assert _version_satisfies("1.1.0", "<", "1.2.0") is True
+    assert _parse_dependency("telemetry>=1.0.0") == ("telemetry", ">=", "1.0.0")
+    assert _parse_dependency("dashboard") == ("dashboard", None, None)
+
+    with pytest.raises(ValueError, match="Invalid SemVer"):
+        _parse_version("not-a-version")
+    with pytest.raises(ValueError, match="Invalid dependency specifier"):
+        _parse_dependency("bad spec !!!")
+
+
+def test_discover_load_i18n_qthread_and_unload(
+    qapp: QApplication,
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """ModuleManager discovers modules, loads dependencies, runs worker QThread, and unloads."""
+    assert qapp is not None
+    modules_dir = isolated_runtime_root / "modules"
+    modules_dir.mkdir(parents=True, exist_ok=True)
+
+    _write_module(
+        modules_dir,
+        "core_dep",
+        version="1.2.0",
+        as_package=True,
+        i18n_en={"dep.hello": "Hello from dep"},
+    )
+    _write_module(
+        modules_dir,
+        "race_app",
+        version="0.5.0",
+        dependencies=["core_dep>=1.0.0"],
+    )
+    # Non-module files and directories without module.json are ignored cleanly
+    (modules_dir / "README.txt").write_text("ignore", encoding="utf-8")
+    (modules_dir / "empty_folder").mkdir()
+
+    i18n = I18nManager()
+    bus = EventBus()
+    db_mgr = DatabaseManager()
+    manager = ModuleManager(event_bus=bus, db_manager=db_mgr, i18n=i18n)
+
+    discovered_ids: list[str] = []
+    loaded_ids: list[str] = []
+    unloaded_ids: list[str] = []
+    manager.module_discovered.connect(discovered_ids.append)
+    manager.module_loaded.connect(loaded_ids.append)
+    manager.module_unloaded.connect(unloaded_ids.append)
+
+    discovered = manager.discover_modules()
+    assert {m.id for m in discovered} == {"core_dep", "race_app"}
+    assert set(discovered_ids) == {"core_dep", "race_app"}
+    assert manager.resolve_load_order() == ["core_dep", "race_app"]
+
+    # Loading race_app automatically loads core_dep first
+    assert manager.load_module("race_app") is True
+    assert manager.load_module("race_app") is True  # idempotent
+    assert loaded_ids == ["core_dep", "race_app"]
+    assert i18n.t("dep.hello") == "Hello from dep"
+
+    engine = manager.get_engine("race_app")
+    view = manager.get_view("race_app")
+    module = manager.get_module("race_app")
+    assert engine is not None
+    assert view is not None
+    assert module is not None
+    assert view.engine is engine
+    assert module.state is ModuleState.ENABLED
+    assert set(manager.get_all_modules().keys()) == {"core_dep", "race_app"}
+
+    qtbot.waitUntil(lambda: engine.is_running, timeout=2000)
+    assert engine.thread() is not QApplication.instance().thread()
+
+    assert manager.unload_module("unknown") is False
+    manager.teardown_all()
+    assert unloaded_ids == ["race_app", "core_dep"]
+    assert manager.get_module("race_app") is None
+    assert manager.get_view("race_app") is None
+    assert manager.get_engine("race_app") is None
+    db_mgr.close_all()
+
+
+def test_invalid_manifests_rejected_with_module_error(
+    qapp: QApplication,
+    tmp_path: Path,
+) -> None:
+    """Malformed JSON, bad dependency types, and missing entry points emit module_error."""
+    assert qapp is not None
+    modules_dir = tmp_path / "modules"
+    modules_dir.mkdir()
+
+    # 1. Non-dict JSON
+    (modules_dir / "bad_json").mkdir()
+    (modules_dir / "bad_json" / "module.json").write_text('["not-a-dict"]', encoding="utf-8")
+
+    # 2. Invalid dependencies field type
+    (modules_dir / "bad_deps").mkdir()
+    (modules_dir / "bad_deps" / "module.json").write_text(
+        json.dumps(
+            {
+                "id": "bad_deps",
+                "name": "Bad Deps",
+                "version": "1.0.0",
+                "entry_point": "plugin:Cls",
+                "dependencies": "not-a-list",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # 3. Missing colon in entry_point
+    (modules_dir / "bad_ep_format").mkdir()
+    (modules_dir / "bad_ep_format" / "module.json").write_text(
+        json.dumps(
+            {
+                "id": "bad_ep_format",
+                "name": "Bad EP",
+                "version": "1.0.0",
+                "entry_point": "no_colon_here",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # 4. Empty class name in entry_point
+    (modules_dir / "empty_ep_cls").mkdir()
+    (modules_dir / "empty_ep_cls" / "module.json").write_text(
+        json.dumps(
+            {
+                "id": "empty_ep_cls",
+                "name": "Empty EP",
+                "version": "1.0.0",
+                "entry_point": "plugin:",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # 5. Missing entry point .py file
+    (modules_dir / "missing_file").mkdir()
+    (modules_dir / "missing_file" / "module.json").write_text(
+        json.dumps(
+            {
+                "id": "missing_file",
+                "name": "Missing File",
+                "version": "1.0.0",
+                "entry_point": "missing:PluginModule",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    manager = ModuleManager(search_dirs=[modules_dir])
+    errors: list[tuple[str, str]] = []
+    manager.module_error.connect(lambda mid, err: errors.append((mid, err)))
+
+    discovered = manager.discover_modules()
+    assert discovered == []
+    assert len(errors) == 5
+
+
+def test_circular_missing_and_incompatible_dependencies(
+    qapp: QApplication,
+    tmp_path: Path,
+) -> None:
+    """Circular, missing, and incompatible version dependencies are rejected cleanly."""
+    assert qapp is not None
+    modules_dir = tmp_path / "modules"
+    modules_dir.mkdir()
+
+    _write_module(modules_dir, "cycle_a", dependencies=["cycle_b"])
+    _write_module(modules_dir, "cycle_b", dependencies=["cycle_a"])
+    _write_module(modules_dir, "needs_missing", dependencies=["ghost_mod"])
+    _write_module(modules_dir, "old_lib", version="0.9.0")
+    _write_module(modules_dir, "needs_new", dependencies=["old_lib>=2.0.0"])
+
+    manager = ModuleManager(search_dirs=[modules_dir])
+    errors: list[tuple[str, str]] = []
+    manager.module_error.connect(lambda mid, err: errors.append((mid, err)))
+    manager.discover_modules()
+
+    assert manager.load_module("cycle_a") is False
+    assert manager.load_module("needs_missing") is False
+    assert manager.load_module("needs_new") is False
+    assert manager.load_module("not_discovered") is False
+
+    error_texts = [err for _, err in errors]
+    assert any("Circular dependency" in text for text in error_texts)
+    assert any("Missing required dependency" in text for text in error_texts)
+    assert any("does not satisfy" in text for text in error_texts)
+    assert any("has not been discovered" in text for text in error_texts)
+
+
+def test_runtime_load_failures_and_dependency_failure_propagation(
+    qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Non-BaseModule entry points, broken deps, and spec failures emit module_error safely."""
+    assert qapp is not None
+    monkeypatch.setattr(paths, "get_data_dir", lambda: tmp_path / "data")
+    modules_dir = tmp_path / "modules"
+    modules_dir.mkdir()
+
+    _write_module(modules_dir, "not_a_module", source="class PluginModule:\n    pass\n")
+    _write_module(modules_dir, "depends_on_bad", dependencies=["not_a_module"])
+    _write_module(modules_dir, "spec_fail")
+    _write_module(
+        modules_dir,
+        "view_boom",
+        source=(
+            "from slotforge.modules.base import BaseEngine, BaseModule\n"
+            "class PluginModule(BaseModule):\n"
+            "    def create_engine(self): return BaseEngine()\n"
+            "    def create_view(self, engine): raise RuntimeError('boom')\n"
+        ),
+    )
+
+    manager = ModuleManager(search_dirs=[modules_dir])
+    errors: list[tuple[str, str]] = []
+    manager.module_error.connect(lambda mid, err: errors.append((mid, err)))
+    manager.discover_modules()
+
+    assert manager.load_module("depends_on_bad") is False
+    assert manager.load_module("view_boom") is False
+
+    with patch(
+        "slotforge.modules.loader.importlib.util.spec_from_file_location",
+        return_value=None,
+    ):
+        assert manager.load_module("spec_fail") is False
+
+    assert any("not a BaseModule subclass" in err for _, err in errors)
+    assert any("Failed to load dependency" in err for _, err in errors)
+    assert any("boom" in err for _, err in errors)
+    assert any("Unable to create import spec" in err for _, err in errors)
+
+
+def test_module_manager_singleton_and_reset(qapp: QApplication) -> None:
+    """get_module_manager returns a singleton until reset_module_manager is called."""
+    assert qapp is not None
+    first = get_module_manager()
+    second = get_module_manager()
+    assert first is second
+
+    reset_module_manager()
+    third = get_module_manager()
+    assert third is not first

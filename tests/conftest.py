@@ -12,6 +12,7 @@ from slotforge.core.i18n import reset_i18n
 from slotforge.core.logger import ROOT_LOGGER_NAME
 from slotforge.core.paths import set_runtime_root
 from slotforge.core.theme import reset_theme_manager
+from slotforge.modules.loader import reset_module_manager
 from slotforge.services.db import reset_db_manager
 from slotforge.services.event_bus import reset_event_bus
 from slotforge.services.mqtt_service import reset_mqtt_service
@@ -19,8 +20,9 @@ from slotforge.services.mqtt_service import reset_mqtt_service
 
 @pytest.fixture(autouse=True)
 def reset_core_state() -> Iterator[None]:
-    """Ensure every test starts and ends with clean singleton, DB, MQTT, and path state."""
+    """Ensure every test starts and ends with clean singleton, DB, MQTT, and module state."""
     set_runtime_root(None)
+    reset_module_manager()
     reset_i18n()
     reset_theme_manager()
     reset_mqtt_service()
@@ -31,6 +33,7 @@ def reset_core_state() -> Iterator[None]:
     for handler in list(root_logger.handlers):
         root_logger.removeHandler(handler)
         handler.close()
+    reset_module_manager()
     reset_mqtt_service()
     reset_db_manager()
     reset_event_bus()
