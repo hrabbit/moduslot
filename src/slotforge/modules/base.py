@@ -28,6 +28,7 @@ class ModuleMetadata:
     icon: str = ""
     entry_point: str = ""
     dependencies: list[str] = field(default_factory=list)
+    python_dependencies: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if not self.id.strip():

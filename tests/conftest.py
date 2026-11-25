@@ -13,6 +13,7 @@ from slotforge.core.i18n import reset_i18n
 from slotforge.core.logger import ROOT_LOGGER_NAME
 from slotforge.core.paths import set_runtime_root
 from slotforge.core.theme import reset_theme_manager
+from slotforge.core.venv_manager import reset_venv_manager
 from slotforge.modules.loader import reset_module_manager
 from slotforge.services.db import reset_db_manager
 from slotforge.services.event_bus import reset_event_bus
@@ -24,6 +25,7 @@ def reset_core_state() -> Iterator[None]:
     """Ensure every test starts and ends with clean singleton, DB, MQTT, and module state."""
     set_runtime_root(None)
     reset_config_manager()
+    reset_venv_manager()
     reset_module_manager()
     reset_i18n()
     reset_theme_manager()
@@ -41,6 +43,7 @@ def reset_core_state() -> Iterator[None]:
     reset_event_bus()
     reset_theme_manager()
     reset_i18n()
+    reset_venv_manager()
     reset_config_manager()
     set_runtime_root(None)
 

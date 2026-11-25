@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from PySide6.QtWidgets import QApplication
@@ -58,6 +58,9 @@ def _write_module(
     *,
     version: str = "1.0.0",
     dependencies: list[str] | None = None,
+    optional_dependencies: list[str] | None = None,
+    python_dependencies: list[str] | None = None,
+    requirements_txt: str | None = None,
     entry_point: str = "plugin:PluginModule",
     source: str = _VALID_PLUGIN_SOURCE,
     as_package: bool = False,
@@ -65,7 +68,7 @@ def _write_module(
 ) -> Path:
     mod_dir = modules_root / mod_id
     mod_dir.mkdir(parents=True, exist_ok=True)
-    manifest = {
+    manifest: dict[str, object] = {
         "id": mod_id,
         "name": f"Module {mod_id}",
         "version": version,
@@ -75,7 +78,14 @@ def _write_module(
         "entry_point": entry_point,
         "dependencies": dependencies or [],
     }
+    if optional_dependencies is not None:
+        manifest["optional_dependencies"] = optional_dependencies
+    if python_dependencies is not None:
+        manifest["python_dependencies"] = python_dependencies
     (mod_dir / "module.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    if requirements_txt is not None:
+        (mod_dir / "requirements.txt").write_text(requirements_txt, encoding="utf-8")
 
     if as_package:
         pkg_dir = mod_dir / "plugin"
@@ -348,3 +358,95 @@ def test_module_manager_singleton_and_reset(qapp: QApplication) -> None:
     reset_module_manager()
     third = get_module_manager()
     assert third is not first
+
+
+def test_load_all_uses_topological_order_and_isolates_broken_modules(
+    qapp: QApplication,
+    isolated_runtime_root: Path,
+) -> None:
+    """ModuleManager.load_all loads modules in topological order and disables failed ones."""
+    assert qapp is not None
+    modules_dir = isolated_runtime_root / "modules"
+    modules_dir.mkdir(parents=True, exist_ok=True)
+
+    _write_module(modules_dir, "z_app", version="1.0.0", dependencies=["m_mid>=1.0.0, <2.0.0"])
+    _write_module(modules_dir, "m_mid", version="1.2.0", dependencies=["a_core ^1.0.0"])
+    _write_module(modules_dir, "a_core", version="1.5.0")
+    _write_module(modules_dir, "broken_mod", version="1.0.0", dependencies=["missing_dep"])
+
+    db_mgr = DatabaseManager()
+    manager = ModuleManager(db_manager=db_mgr, search_dirs=[modules_dir])
+
+    loaded_events: list[str] = []
+    errors: list[tuple[str, str]] = []
+    manager.module_loaded.connect(loaded_events.append)
+    manager.module_error.connect(lambda mid, err: errors.append((mid, err)))
+
+    manager.discover_modules()
+    loaded_order = manager.load_all()
+
+    assert loaded_order == ["a_core", "m_mid", "z_app"]
+    assert loaded_events == ["a_core", "m_mid", "z_app"]
+    assert manager.is_disabled("broken_mod") is True
+    assert "broken_mod" in manager.get_disabled_modules()
+    assert any(mid == "broken_mod" and "Missing required dependency" in err for mid, err in errors)
+
+    manager.teardown_all()
+    db_mgr.close_all()
+
+
+def test_python_dependency_provisioning_success_and_failure_disables_module(
+    qapp: QApplication,
+    isolated_runtime_root: Path,
+) -> None:
+    """VenvManager provisions user module Python deps and disables on failure."""
+    assert qapp is not None
+    modules_dir = isolated_runtime_root / "modules"
+    modules_dir.mkdir(parents=True, exist_ok=True)
+
+    _write_module(
+        modules_dir,
+        "ok_py_deps",
+        python_dependencies=["example-pkg>=1.0"],
+        requirements_txt="another-pkg==2.0\n",
+    )
+    _write_module(
+        modules_dir,
+        "fail_py_deps",
+        python_dependencies=["broken-pkg==9.9.9"],
+    )
+    _write_module(
+        modules_dir,
+        "fail_req_file",
+        requirements_txt="bad-req==0.0.0\n",
+    )
+
+    mock_venv = MagicMock()
+    mock_venv.mount_site_packages.return_value = True
+    mock_venv.install_requirements.side_effect = lambda reqs: "broken-pkg==9.9.9" not in reqs
+    mock_venv.install_requirements_file.side_effect = lambda req_file: (
+        req_file.parent.name != "fail_req_file"
+    )
+
+    db_mgr = DatabaseManager()
+    manager = ModuleManager(
+        db_manager=db_mgr,
+        search_dirs=[modules_dir],
+        venv_manager=mock_venv,
+    )
+    errors: list[tuple[str, str]] = []
+    manager.module_error.connect(lambda mid, err: errors.append((mid, err)))
+
+    manager.discover_modules()
+    assert mock_venv.mount_site_packages.call_count >= 1
+
+    loaded = manager.load_all()
+    assert loaded == ["ok_py_deps"]
+    assert manager.is_disabled("ok_py_deps") is False
+    assert manager.is_disabled("fail_py_deps") is True
+    assert manager.is_disabled("fail_req_file") is True
+    assert any(mid == "fail_py_deps" and "python_dependencies" in err for mid, err in errors)
+    assert any(mid == "fail_req_file" and "requirements.txt" in err for mid, err in errors)
+
+    manager.teardown_all()
+    db_mgr.close_all()

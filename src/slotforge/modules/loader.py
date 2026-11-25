@@ -7,14 +7,22 @@ import json
 import re
 import sys
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from PySide6.QtCore import QObject, QThread, Signal
 
 from slotforge.core import paths
 from slotforge.core.i18n import I18nManager, get_i18n
 from slotforge.core.logger import get_logger
+from slotforge.core.resolver import (
+    DependencyResolver,
+    parse_dependency_spec,
+    parse_version,
+    version_satisfies,
+)
+from slotforge.core.venv_manager import VenvManager, get_venv_manager
 from slotforge.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata, ModuleState
 from slotforge.services.db import DatabaseManager, get_db_manager
 from slotforge.services.event_bus import EventBus, get_event_bus
@@ -32,6 +40,7 @@ class _DiscoveredEntry:
     directory: Path
     entry_file: Path
     class_name: str
+    optional_dependencies: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -44,30 +53,12 @@ class _LoadedEntry:
 
 def _parse_version(version_str: str) -> tuple[int, ...]:
     """Parse a dot-separated numeric SemVer string into an integer tuple."""
-    parts = version_str.strip().split(".")
-    if not parts or not all(part.isdigit() for part in parts):
-        msg = f"Invalid SemVer version string: {version_str!r}"
-        raise ValueError(msg)
-    return tuple(int(part) for part in parts)
+    return parse_version(version_str)
 
 
 def _version_satisfies(actual: str, operator: str, expected: str) -> bool:
     """Evaluate a simple SemVer comparison."""
-    lhs = _parse_version(actual)
-    rhs = _parse_version(expected)
-    max_len = max(len(lhs), len(rhs))
-    lhs_padded = lhs + (0,) * (max_len - len(lhs))
-    rhs_padded = rhs + (0,) * (max_len - len(rhs))
-
-    comparisons = {
-        "==": lhs_padded == rhs_padded,
-        "!=": lhs_padded != rhs_padded,
-        ">=": lhs_padded >= rhs_padded,
-        "<=": lhs_padded <= rhs_padded,
-        ">": lhs_padded > rhs_padded,
-        "<": lhs_padded < rhs_padded,
-    }
-    return comparisons[operator]
+    return version_satisfies(actual, f"{operator}{expected}")
 
 
 def _parse_dependency(spec: str) -> tuple[str, str | None, str | None]:
@@ -103,6 +94,15 @@ def _resolve_entry_point(module_dir: Path, entry_point: str) -> tuple[Path, str]
     raise FileNotFoundError(msg)
 
 
+def _is_bundled_dir(module_dir: Path) -> bool:
+    """Return True if ``module_dir`` resides inside the bundled modules directory."""
+    try:
+        module_dir.resolve().relative_to(BUNDLED_MODULES_DIR.resolve())
+        return True
+    except ValueError:
+        return False
+
+
 class ModuleManager(QObject):
     """Discovers, validates, resolves, and manages the lifecycle of SlotForge modules."""
 
@@ -117,15 +117,20 @@ class ModuleManager(QObject):
         db_manager: DatabaseManager | None = None,
         i18n: I18nManager | None = None,
         search_dirs: list[Path] | None = None,
+        venv_manager: VenvManager | None = None,
+        resolver: DependencyResolver | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._event_bus = event_bus if event_bus is not None else get_event_bus()
         self._db_manager = db_manager if db_manager is not None else get_db_manager()
         self._i18n = i18n if i18n is not None else get_i18n()
+        self._venv_manager = venv_manager if venv_manager is not None else get_venv_manager()
+        self._resolver = resolver if resolver is not None else DependencyResolver()
         self._custom_search_dirs = search_dirs
         self._discovered: dict[str, _DiscoveredEntry] = {}
         self._loaded: dict[str, _LoadedEntry] = {}
+        self._disabled: dict[str, str] = {}
 
     def _get_search_dirs(self) -> list[Path]:
         if self._custom_search_dirs is not None:
@@ -133,8 +138,10 @@ class ModuleManager(QObject):
         return [BUNDLED_MODULES_DIR, paths.get_modules_dir()]
 
     def discover_modules(self) -> list[ModuleMetadata]:
-        """Scan configured module directories for valid ``module.json`` manifests."""
+        """Mount the user venv site-packages and scan module directories for manifests."""
+        self._venv_manager.mount_site_packages()
         self._discovered.clear()
+        self._disabled.clear()
         discovered_list: list[ModuleMetadata] = []
 
         for base_dir in self._get_search_dirs():
@@ -170,6 +177,20 @@ class ModuleManager(QObject):
                 msg = "Manifest 'dependencies' must be a list of strings."
                 raise ValueError(msg)
 
+            raw_opt_deps = raw.get("optional_dependencies", [])
+            if not isinstance(raw_opt_deps, list) or not all(
+                isinstance(d, str) for d in raw_opt_deps
+            ):
+                msg = "Manifest 'optional_dependencies' must be a list of strings."
+                raise ValueError(msg)
+
+            raw_py_deps = raw.get("python_dependencies", [])
+            if not isinstance(raw_py_deps, list) or not all(
+                isinstance(d, str) for d in raw_py_deps
+            ):
+                msg = "Manifest 'python_dependencies' must be a list of strings."
+                raise ValueError(msg)
+
             entry_point = str(raw.get("entry_point", "")).strip()
             entry_file, class_name = _resolve_entry_point(module_dir, entry_point)
 
@@ -182,64 +203,102 @@ class ModuleManager(QObject):
                 icon=str(raw.get("icon", "")),
                 entry_point=entry_point,
                 dependencies=list(raw_deps),
+                python_dependencies=list(raw_py_deps),
             )
-            _parse_version(metadata.version)
+            parse_version(metadata.version)
             return _DiscoveredEntry(
                 metadata=metadata,
                 directory=module_dir,
                 entry_file=entry_file,
                 class_name=class_name,
+                optional_dependencies=list(raw_opt_deps),
             )
         except Exception as exc:
             _logger.warning("Skipping invalid module at %s: %s", module_dir, exc)
             self.module_error.emit(fallback_id, str(exc))
             return None
 
+    def _build_manifest_dicts(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": entry.metadata.id,
+                "version": entry.metadata.version,
+                "dependencies": list(entry.metadata.dependencies),
+                "optional_dependencies": list(entry.optional_dependencies),
+            }
+            for entry in self._discovered.values()
+        ]
+
+    def _collect_reachable_ids(self, seeds: list[str]) -> set[str]:
+        """Collect all module IDs transitively reachable from ``seeds``."""
+        reachable: set[str] = set()
+        stack = list(seeds)
+        while stack:
+            current = stack.pop()
+            if current in reachable:
+                continue
+            reachable.add(current)
+            entry = self._discovered.get(current)
+            if entry is None:
+                continue
+            for dep_spec in [*entry.metadata.dependencies, *entry.optional_dependencies]:
+                dep_id, _ = parse_dependency_spec(dep_spec)
+                if dep_id in self._discovered and dep_id not in reachable:
+                    stack.append(dep_id)
+        return reachable
+
     def resolve_load_order(self, module_ids: list[str] | None = None) -> list[str]:
         """Topologically sort ``module_ids`` (or all discovered modules) validating dependencies."""
-        targets = list(self._discovered.keys()) if module_ids is None else list(module_ids)
-        order: list[str] = []
-        state: dict[str, int] = {}  # 1 = visiting, 2 = visited
-
-        def visit(mod_id: str) -> None:
-            current = state.get(mod_id, 0)
-            if current == 2:
-                return
-            if current == 1:
-                msg = f"Circular dependency detected involving module {mod_id!r}."
-                raise ValueError(msg)
-
-            entry = self._discovered.get(mod_id)
-            if entry is None:
-                msg = f"Module {mod_id!r} has not been discovered."
-                raise ValueError(msg)
-
-            state[mod_id] = 1
-            for dep_spec in entry.metadata.dependencies:
-                dep_id, operator, expected_ver = _parse_dependency(dep_spec)
-                dep_entry = self._discovered.get(dep_id)
-                if dep_entry is None:
-                    msg = f"Missing required dependency {dep_id!r} for module {mod_id!r}."
+        if module_ids is not None:
+            for mod_id in module_ids:
+                if mod_id not in self._discovered:
+                    msg = f"Module {mod_id!r} has not been discovered."
                     raise ValueError(msg)
-                if (
-                    operator is not None
-                    and expected_ver is not None
-                    and not _version_satisfies(dep_entry.metadata.version, operator, expected_ver)
-                ):
-                    msg = (
-                        f"Dependency {dep_id!r} version {dep_entry.metadata.version} "
-                        f"does not satisfy {dep_spec!r} required by {mod_id!r}."
-                    )
-                    raise ValueError(msg)
-                visit(dep_id)
 
-            state[mod_id] = 2
-            order.append(mod_id)
+        load_order, failed = self._resolver.resolve_dependencies(self._build_manifest_dicts())
 
-        for target in targets:
-            visit(target)
+        if module_ids is None:
+            if failed:
+                raise ValueError("; ".join(failed))
+            return load_order
 
-        return order
+        resolved_set = set(load_order)
+        for mod_id in module_ids:
+            if mod_id not in resolved_set:
+                matching = [msg for msg in failed if repr(mod_id) in msg]
+                reason = matching[0] if matching else "; ".join(failed)
+                raise ValueError(reason)
+
+        reachable = self._collect_reachable_ids(module_ids)
+        return [mod_id for mod_id in load_order if mod_id in reachable]
+
+    def _provision_python_dependencies(self, entry: _DiscoveredEntry) -> bool:
+        """Install declared Python dependencies for third-party modules via ``VenvManager``."""
+        if _is_bundled_dir(entry.directory):
+            return True
+
+        mod_id = entry.metadata.id
+        if entry.metadata.python_dependencies and not self._venv_manager.install_requirements(
+            entry.metadata.python_dependencies
+        ):
+            reason = (
+                f"Failed to install python_dependencies for module {mod_id!r}: "
+                f"{entry.metadata.python_dependencies}"
+            )
+            _logger.error(reason)
+            self._disabled[mod_id] = reason
+            self.module_error.emit(mod_id, reason)
+            return False
+
+        req_file = entry.directory / "requirements.txt"
+        if req_file.is_file() and not self._venv_manager.install_requirements_file(req_file):
+            reason = f"Failed to install requirements.txt for module {mod_id!r}: {req_file}"
+            _logger.error(reason)
+            self._disabled[mod_id] = reason
+            self.module_error.emit(mod_id, reason)
+            return False
+
+        return True
 
     def _register_module_i18n(self, entry: _DiscoveredEntry) -> None:
         i18n_dir = entry.directory / "i18n"
@@ -271,6 +330,29 @@ class ModuleManager(QObject):
 
         return module_cls(entry.metadata)
 
+    def load_all(self) -> list[str]:
+        """Resolve all discovered modules and load them in topological order."""
+        self._venv_manager.mount_site_packages()
+        load_order, failed_messages = self._resolver.resolve_dependencies(
+            self._build_manifest_dicts()
+        )
+        resolved_set = set(load_order)
+
+        for mod_id in self._discovered:
+            if mod_id not in resolved_set:
+                matching = [msg for msg in failed_messages if repr(mod_id) in msg]
+                reason = matching[0] if matching else "; ".join(failed_messages)
+                _logger.error("Disabling module %r due to dependency error: %s", mod_id, reason)
+                self._disabled[mod_id] = reason
+                self.module_error.emit(mod_id, reason)
+
+        loaded_order: list[str] = []
+        for mod_id in load_order:
+            if mod_id in self._loaded or self._load_single(mod_id):
+                loaded_order.append(mod_id)
+
+        return loaded_order
+
     def load_module(self, module_id: str) -> bool:
         """Resolve dependencies, dynamically load ``module_id``, and start its worker thread."""
         if module_id in self._loaded:
@@ -280,6 +362,7 @@ class ModuleManager(QObject):
             load_chain = self.resolve_load_order([module_id])
         except ValueError as exc:
             _logger.error("Dependency resolution failed for %r: %s", module_id, exc)
+            self._disabled[module_id] = str(exc)
             self.module_error.emit(module_id, str(exc))
             return False
 
@@ -288,6 +371,7 @@ class ModuleManager(QObject):
                 continue
             if dep_id not in self._loaded and not self._load_single(dep_id):
                 msg = f"Failed to load dependency {dep_id!r} for module {module_id!r}."
+                self._disabled[module_id] = msg
                 self.module_error.emit(module_id, msg)
                 return False
 
@@ -295,6 +379,9 @@ class ModuleManager(QObject):
 
     def _load_single(self, module_id: str) -> bool:
         entry = self._discovered[module_id]
+        if not self._provision_python_dependencies(entry):
+            return False
+
         thread: QThread | None = None
         engine: BaseEngine | None = None
         try:
@@ -321,6 +408,7 @@ class ModuleManager(QObject):
                 view=view,
                 thread=thread,
             )
+            self._disabled.pop(module_id, None)
             self.module_loaded.emit(module_id)
             return True
         except Exception as exc:
@@ -330,6 +418,7 @@ class ModuleManager(QObject):
                 thread.wait(2000)
             if engine is not None:
                 engine.teardown()
+            self._disabled[module_id] = str(exc)
             self.module_error.emit(module_id, str(exc))
             return False
 
@@ -371,6 +460,14 @@ class ModuleManager(QObject):
     def get_discovered_modules(self) -> dict[str, ModuleMetadata]:
         """Return a mapping of all discovered module IDs to their ``ModuleMetadata``."""
         return {mod_id: entry.metadata for mod_id, entry in self._discovered.items()}
+
+    def get_disabled_modules(self) -> dict[str, str]:
+        """Return a mapping of disabled module IDs to their failure reasons."""
+        return dict(self._disabled)
+
+    def is_disabled(self, module_id: str) -> bool:
+        """Return True if ``module_id`` has been disabled due to a load or dependency error."""
+        return module_id in self._disabled
 
     def teardown_all(self) -> None:
         """Unload all active modules in reverse load order."""

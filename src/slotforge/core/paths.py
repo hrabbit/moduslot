@@ -27,6 +27,16 @@ def get_runtime_root() -> Path:
     return Path.home() / ".slotforge"
 
 
+def get_user_dir() -> Path:
+    """Alias for ``get_runtime_root()`` returning the user SlotForge directory."""
+    return get_runtime_root()
+
+
+def get_venv_dir() -> Path:
+    """Return the directory for the runtime plugin virtual environment."""
+    return get_runtime_root() / "venv"
+
+
 def get_config_path() -> Path:
     """Return the path to the global ``config.json`` file."""
     return get_runtime_root() / "config.json"
