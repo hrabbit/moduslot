@@ -384,6 +384,10 @@ class DashboardView(BaseView):
             self,
         )
         self.diagnostics_action.triggered.connect(self._on_diagnostics_triggered)
+
+        self.refresh_action.setProperty("sf_icon_name", "refresh")
+        self.docs_action.setProperty("sf_icon_name", "documentation")
+        self.diagnostics_action.setProperty("sf_icon_name", "diagnostics")
         self._apply_ribbon_icons()
         get_icon_manager().icons_updated.connect(self._apply_ribbon_icons)
 

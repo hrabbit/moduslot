@@ -88,7 +88,7 @@ def test_e2e_non_destructive_sidebar_navigation(
             assert window.module_dock.isVisible() is True
             assert window.module_dock.windowTitle() == "Track Properties"
             assert window.module_dock.widget() is track_view.properties_panel
-            assert window.ribbon.action_count == len(track_view.get_ribbon_actions())
+            assert window.button_bar.action_count == 7
 
             # Click Race Manager tile
             race_btn = window.nav_sidebar._buttons["race_manager"]
@@ -98,7 +98,7 @@ def test_e2e_non_destructive_sidebar_navigation(
             assert window.workspace_stack.currentWidget() is race_view
             assert window.module_dock.isVisible() is False
             assert window.module_dock.widget() is None
-            assert window.ribbon.action_count == len(race_view.get_ribbon_actions())
+            assert window.button_bar.action_count == 5
 
             # Click Dashboard tile again — same view instances, never re-instantiated
             dash_btn = window.nav_sidebar._buttons["dashboard"]

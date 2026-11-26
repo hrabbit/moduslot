@@ -192,8 +192,9 @@ class PreferencesDialog(QDialog):
         if new_units != old_general.get("units"):
             self._event_bus.units_changed.emit(new_units)
 
-        new_ribbon_style = str(new_config.get("ui", {}).get("ribbon_style", "icon_text"))
-        self._event_bus.ribbon_style_changed.emit(new_ribbon_style)
+        new_toolbar_style = str(new_config.get("ui", {}).get("ribbon_style", "icon_text"))
+        self._event_bus.toolbar_style_changed.emit(new_toolbar_style)
+        self._event_bus.ribbon_style_changed.emit(new_toolbar_style)
 
         old_modules = self._initial_config.get("modules", {})
         old_order = old_modules.get("enabled_order", [])
@@ -235,9 +236,10 @@ class PreferencesDialog(QDialog):
 
         initial_ui = self._initial_config.get("ui", {})
         if initial_ui:
-            orig_ribbon = str(initial_ui.get("ribbon_style", "icon_text"))
-            if self._config_manager.get("ui", "ribbon_style", "icon_text") != orig_ribbon:
-                self._config_manager.set("ui", "ribbon_style", orig_ribbon)
+            orig_toolbar = str(initial_ui.get("ribbon_style", "icon_text"))
+            if self._config_manager.get("ui", "ribbon_style", "icon_text") != orig_toolbar:
+                self._config_manager.set("ui", "ribbon_style", orig_toolbar)
                 self._config_manager.save_config(self._config_manager.get_all())
-                self._event_bus.ribbon_style_changed.emit(orig_ribbon)
+                self._event_bus.toolbar_style_changed.emit(orig_toolbar)
+                self._event_bus.ribbon_style_changed.emit(orig_toolbar)
         super().reject()

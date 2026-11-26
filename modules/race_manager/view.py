@@ -374,32 +374,44 @@ class RaceManagerView(BaseView):
         return dict(self._lane_cards)
 
     def _build_ribbon_actions(self) -> list[QAction]:
-        self.start_action = QAction("Start Heat", self)
+        self.start_action = QAction("Start Race", self)
         self.start_action.setToolTip("Start or resume the active heat (Green Flag)")
+        self.start_action.setProperty("sf_icon_name", "race_start")
         self.start_action.triggered.connect(self._on_start_triggered)
 
-        self.pause_action = QAction("Pause / Caution", self)
+        self.pause_action = QAction("Pause", self)
         self.pause_action.setToolTip("Pause the active heat (Yellow Flag)")
+        self.pause_action.setProperty("sf_icon_name", "race_pause")
         self.pause_action.triggered.connect(self._race_engine.pause_heat)
 
-        self.stop_action = QAction("Stop / Checkered", self)
+        self.stop_action = QAction("Stop", self)
         self.stop_action.setToolTip("Finish the active heat (Checkered Flag)")
+        self.stop_action.setProperty("sf_icon_name", "race_stop")
         self.stop_action.triggered.connect(self._race_engine.stop_heat)
 
-        self.reset_action = QAction("Reset Heat", self)
+        self.reset_action = QAction("Reset Laps", self)
         self.reset_action.setToolTip("Reset lap counters for a new run")
+        self.reset_action.setProperty("sf_icon_name", "lap_reset")
         self.reset_action.triggered.connect(self._race_engine.reset_heat)
+
+        self.calibrate_sensors_action = QAction("Calibrate Sensors", self)
+        self.calibrate_sensors_action.setToolTip("Calibrate optical lane timing sensors")
+        self.calibrate_sensors_action.setProperty("sf_icon_name", "calibrate_sensors")
+        self.calibrate_sensors_action.triggered.connect(self.calibrate_sensors)
 
         self.new_heat_action = QAction("New Heat", self)
         self.new_heat_action.setToolTip("Configure a new heat using current dock settings")
+        self.new_heat_action.setProperty("sf_icon_name", "file_new")
         self.new_heat_action.triggered.connect(self.apply_dock_settings)
 
         self.assign_drivers_action = QAction("Assign Drivers", self)
         self.assign_drivers_action.setToolTip("Focus the driver roster panel")
+        self.assign_drivers_action.setProperty("sf_icon_name", "calibrate_sensors")
         self.assign_drivers_action.triggered.connect(self._focus_driver_roster)
 
         self.export_csv_action = QAction("Export Results (CSV)", self)
         self.export_csv_action.setToolTip("Export active heat lap records to CSV")
+        self.export_csv_action.setProperty("sf_icon_name", "file_export")
         self.export_csv_action.triggered.connect(self.export_default_csv)
 
         self._apply_ribbon_icons()
@@ -423,6 +435,7 @@ class RaceManagerView(BaseView):
         self.pause_action.setIcon(icon_mgr.get_icon("race_pause"))
         self.stop_action.setIcon(icon_mgr.get_icon("race_stop"))
         self.reset_action.setIcon(icon_mgr.get_icon("lap_reset"))
+        self.calibrate_sensors_action.setIcon(icon_mgr.get_icon("calibrate_sensors"))
         self.new_heat_action.setIcon(icon_mgr.get_icon("file_new"))
         self.assign_drivers_action.setIcon(icon_mgr.get_icon("calibrate_sensors"))
         self.export_csv_action.setIcon(icon_mgr.get_icon("file_export"))
@@ -455,6 +468,15 @@ class RaceManagerView(BaseView):
         if first_edit is not None:
             first_edit.setFocus()
             first_edit.selectAll()
+
+    def calibrate_sensors(self) -> None:
+        """Emit a sensor calibration notification via the engine's EventBus, if connected."""
+        if self._race_engine.event_bus is not None:
+            self._race_engine.event_bus.toast_requested.emit(
+                "Sensor Calibration",
+                "Optical lane sensors ready for calibration.",
+                "info",
+            )
 
     def apply_dock_settings(self) -> None:
         """Apply current dock widget configuration to the engine as a new heat."""

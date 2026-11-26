@@ -215,6 +215,48 @@ class BaseModule(ABC):
         """Return an optional preferences widget contributed to the Module Settings tab."""
         return None
 
+    def get_toolbar_actions(self) -> list[QAction | QWidget]:
+        """Return ordered actions, widgets, or separators to populate the top button bar.
+
+        Maintains backward compatibility with legacy ``get_ribbon_groups()`` and
+        ``BaseView.get_ribbon_actions()`` by flattening group dictionaries with
+        separator actions between consecutive groups.
+        """
+        legacy_groups_getter = getattr(self, "get_ribbon_groups", None)
+        if callable(legacy_groups_getter):
+            groups = legacy_groups_getter()
+            if isinstance(groups, list) and groups:
+                return self._flatten_legacy_ribbon_groups(groups)
+
+        if self._view is not None:
+            view_groups_getter = getattr(self._view, "get_ribbon_groups", None)
+            if callable(view_groups_getter):
+                groups = view_groups_getter()
+                if isinstance(groups, list) and groups:
+                    return self._flatten_legacy_ribbon_groups(groups)
+            view_actions = self._view.get_ribbon_actions()
+            if view_actions:
+                return list(view_actions)
+        return []
+
+    @staticmethod
+    def _flatten_legacy_ribbon_groups(groups: list[dict[str, object]]) -> list[QAction | QWidget]:
+        flattened: list[QAction | QWidget] = []
+        for group in groups:
+            if not isinstance(group, dict):
+                continue
+            raw_actions = group.get("actions", [])
+            if not isinstance(raw_actions, list) or not raw_actions:
+                continue
+            if flattened:
+                sep = QAction()
+                sep.setSeparator(True)
+                flattened.append(sep)
+            for item in raw_actions:
+                if isinstance(item, (QAction, QWidget)):
+                    flattened.append(item)
+        return flattened
+
     def get_dock_panel(self) -> tuple[str, QWidget | None]:
         """Return ``(panel_title, panel_widget)`` to populate the single right-hand side dock.
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QWidget
 
 from modules.track_designer.engine import TrackDesignerEngine
@@ -10,6 +11,7 @@ from slotforge.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetad
 from slotforge.modules.loader import ModuleManager, get_module_manager
 from slotforge.services.db import DatabaseManager
 from slotforge.services.event_bus import EventBus
+from slotforge.ui.button_bar import make_toolbar_separator
 
 
 class TrackDesignerModule(BaseModule):
@@ -57,3 +59,19 @@ class TrackDesignerModule(BaseModule):
         if isinstance(self._view, TrackDesignerView):
             return ("Track Properties", self._view.properties_panel)
         return ("", None)
+
+    def get_toolbar_actions(self) -> list[QAction | QWidget]:
+        """Return drafting, zoom, and clear actions for the top button bar."""
+        if not isinstance(self._view, TrackDesignerView):
+            return []
+        return [
+            self._view.select_tool_action,
+            self._view.draw_track_action,
+            self._view.snap_pieces_action,
+            make_toolbar_separator(self._view),
+            self._view.zoom_in_action,
+            self._view.zoom_out_action,
+            self._view.fit_view_action,
+            make_toolbar_separator(self._view),
+            self._view.clear_action,
+        ]

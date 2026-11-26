@@ -277,14 +277,14 @@ def test_main_window_dynamic_sidebar_fallback_to_dashboard_and_theme_tokens(
     dark_qss = theme_mgr.compile_qss("Modern", "Dark")
     assert "QMenuBar {" in dark_qss
     assert "QMenuBar::item {" in dark_qss
-    assert "QToolBar {" in dark_qss
+    assert "QToolBar, QToolBar#SFButtonBar {" in dark_qss
     assert "QPushButton, QToolButton {" in dark_qss
     assert "QStatusBar, QStatusBar#AppStatusBar {" in dark_qss
     assert "QStatusBar QPushButton, QStatusBar QLabel {" in dark_qss
     # No hardcoded white background overrides on Dark shell components
     assert "background-color: #FFFFFF" not in dark_qss
     assert window.app_status_bar.styleSheet() == ""
-    assert window.ribbon.styleSheet() == ""
+    assert window.button_bar.styleSheet() == ""
     assert window.nav_sidebar.styleSheet() == ""
 
     window.close()
@@ -398,29 +398,33 @@ def test_main_window_single_dynamic_dock_below_ribbon_with_bundled_modules(
         assert not isinstance(window.module_dock.widget(), QDockWidget)
         assert len(window.findChildren(QDockWidget)) == 1
 
-        # Verify module_dock top edge begins strictly below the bottom boundary of ribbon
-        ribbon_top_left = window.ribbon.mapTo(window, QPoint(0, 0))
-        ribbon_bottom_y = ribbon_top_left.y() + window.ribbon.height()
+        # Verify module_dock top edge begins strictly below the bottom boundary of button_bar
+        toolbar_top_left = window.button_bar.mapTo(window, QPoint(0, 0))
+        toolbar_bottom_y = toolbar_top_left.y() + window.button_bar.height()
         dock_top_left = window.module_dock.mapTo(window, QPoint(0, 0))
-        assert dock_top_left.y() >= ribbon_bottom_y
-        # Ribbon spans full horizontal width across workspace and dock
-        assert window.ribbon.width() >= dock_top_left.x() + window.module_dock.width()
+        assert dock_top_left.y() >= toolbar_bottom_y
+        # Button bar spans full horizontal width across workspace and dock
+        assert window.button_bar.width() >= dock_top_left.x() + window.module_dock.width()
+        assert window.button_bar.action_count == 6
 
         # Switch to track_designer -> titled "Track Properties" and visible
         assert window.set_active_module("track_designer") is True
         assert window.module_dock.isVisible() is True
         assert window.module_dock.windowTitle() == "Track Properties"
+        assert window.button_bar.action_count == 7
         assert len(window.findChildren(QDockWidget)) == 1
 
         # Switch to race_manager -> hidden
         assert window.set_active_module("race_manager") is True
         assert window.module_dock.isVisible() is False
         assert window.module_dock.widget() is None
+        assert window.button_bar.action_count == 5
 
         # Switch to dashboard -> hidden
         assert window.set_active_module("dashboard") is True
         assert window.module_dock.isVisible() is False
         assert window.module_dock.widget() is None
+        assert window.button_bar.action_count == 3
 
         # Switching back to parts_manager cleanly re-mounts its panel
         assert window.set_active_module("parts_manager") is True

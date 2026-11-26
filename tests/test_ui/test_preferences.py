@@ -611,7 +611,7 @@ def test_preferences_ribbon_style_persistence_live_reactivity_and_cancel_rollbac
     qtbot: QtBot,
     isolated_runtime_root: Path,
 ) -> None:
-    """Ribbon Button Style updates MainWindow.ribbon live, persists, and reverts on Cancel."""
+    """Toolbar Button Style updates MainWindow.button_bar live, persists, and reverts on Cancel."""
     del isolated_runtime_root
     bus = EventBus()
     cfg_mgr = ConfigManager()
@@ -631,7 +631,7 @@ def test_preferences_ribbon_style_persistence_live_reactivity_and_cancel_rollbac
         i18n=i18n,
     )
     qtbot.addWidget(window)
-    assert window.ribbon.button_style == "icon_text"
+    assert window.button_bar.button_style == "icon_text"
 
     dialog = PreferencesDialog(
         config_manager=cfg_mgr,
@@ -643,7 +643,10 @@ def test_preferences_ribbon_style_persistence_live_reactivity_and_cancel_rollbac
     )
     qtbot.addWidget(dialog)
 
-    combo = dialog.general_tab.ribbon_style_combo
+    toolbar_events: list[str] = []
+    bus.toolbar_style_changed.connect(toolbar_events.append)
+
+    combo = dialog.general_tab.toolbar_style_combo
     options = [(combo.itemText(i), combo.itemData(i)) for i in range(combo.count())]
     assert options == [
         ("Icon and Text", "icon_text"),
@@ -651,15 +654,17 @@ def test_preferences_ribbon_style_persistence_live_reactivity_and_cancel_rollbac
         ("Text Only", "text_only"),
     ]
 
-    # Live preview change to Icon Only immediately updates MainWindow.ribbon
+    # Live preview change to Icon Only immediately updates MainWindow.button_bar
     combo.setCurrentIndex(combo.findData("icon_only"))
-    assert window.ribbon.button_style == "icon_only"
+    assert window.button_bar.button_style == "icon_only"
     assert cfg_mgr.load_config()["ui"]["ribbon_style"] == "icon_only"
+    assert toolbar_events[-1] == "icon_only"
 
-    # Cancel reverts ribbon style back to initial icon_text
+    # Cancel reverts toolbar style back to initial icon_text
     dialog.reject()
-    assert window.ribbon.button_style == "icon_text"
+    assert window.button_bar.button_style == "icon_text"
     assert cfg_mgr.load_config()["ui"]["ribbon_style"] == "icon_text"
+    assert toolbar_events[-1] == "icon_text"
 
     # Re-open, select Text Only, and Apply -> persisted across restarts
     dialog2 = PreferencesDialog(
@@ -671,10 +676,10 @@ def test_preferences_ribbon_style_persistence_live_reactivity_and_cancel_rollbac
         nav_sidebar=window.nav_sidebar,
     )
     qtbot.addWidget(dialog2)
-    combo2 = dialog2.general_tab.ribbon_style_combo
+    combo2 = dialog2.general_tab.toolbar_style_combo
     combo2.setCurrentIndex(combo2.findData("text_only"))
     assert dialog2.apply_changes() is True
-    assert window.ribbon.button_style == "text_only"
+    assert window.button_bar.button_style == "text_only"
     assert cfg_mgr.load_config()["ui"]["ribbon_style"] == "text_only"
 
 

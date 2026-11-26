@@ -1032,22 +1032,44 @@ class PartsManagerView(BaseView):
         root_layout.addWidget(self.main_splitter)
 
     def _build_ribbon_actions(self) -> None:
+        from PySide6.QtGui import QActionGroup
+
+        self.view_mode_action_group = QActionGroup(self)
+        self.view_mode_action_group.setExclusive(True)
+
         self.action_view_2d = QAction("2D Schematic", self)
+        self.action_view_2d.setCheckable(True)
+        self.action_view_2d.setProperty("sf_icon_name", "view_2d")
         self.action_view_2d.triggered.connect(lambda: self.set_view_mode(VIEW_MODE_2D))
+        self.view_mode_action_group.addAction(self.action_view_2d)
 
         self.action_view_3d = QAction("3D Isometric", self)
+        self.action_view_3d.setCheckable(True)
+        self.action_view_3d.setProperty("sf_icon_name", "view_3d")
         self.action_view_3d.triggered.connect(lambda: self.set_view_mode(VIEW_MODE_3D))
+        self.view_mode_action_group.addAction(self.action_view_3d)
 
         self.action_view_split = QAction("Split View", self)
+        self.action_view_split.setCheckable(True)
+        self.action_view_split.setChecked(True)
+        self.action_view_split.setProperty("sf_icon_name", "view_split")
         self.action_view_split.triggered.connect(lambda: self.set_view_mode(VIEW_MODE_SPLIT))
+        self.view_mode_action_group.addAction(self.action_view_split)
 
         self.action_reload_catalog = QAction("Reload Catalog", self)
+        self.action_reload_catalog.setProperty("sf_icon_name", "reload_catalog")
         self.action_reload_catalog.triggered.connect(self.reload_catalog)
 
-        self.action_validate_part = QAction("Validate Part JSON", self)
+        self.action_validate_part = QAction("Validate Schema", self)
+        self.action_validate_part.setProperty("sf_icon_name", "validate_schema")
         self.action_validate_part.triggered.connect(self.validate_selected_part)
 
+        self.action_export_sheet = QAction("Export Sheet", self)
+        self.action_export_sheet.setProperty("sf_icon_name", "file_export")
+        self.action_export_sheet.triggered.connect(self.export_selected_part_sheet)
+
         self.action_open_user_folder = QAction("Open User Parts Folder", self)
+        self.action_open_user_folder.setProperty("sf_icon_name", "file_open")
         self.action_open_user_folder.triggered.connect(self.open_user_parts_folder)
         self._apply_ribbon_icons()
         get_icon_manager().icons_updated.connect(self._apply_ribbon_icons)
@@ -1061,6 +1083,7 @@ class PartsManagerView(BaseView):
         self.action_view_split.setIcon(icon_mgr.get_icon("view_split"))
         self.action_reload_catalog.setIcon(icon_mgr.get_icon("reload_catalog"))
         self.action_validate_part.setIcon(icon_mgr.get_icon("validate_schema"))
+        self.action_export_sheet.setIcon(icon_mgr.get_icon("file_export"))
         self.action_open_user_folder.setIcon(icon_mgr.get_icon("file_open"))
 
     def get_ribbon_groups(self) -> list[dict[str, Any]]:
@@ -1106,6 +1129,9 @@ class PartsManagerView(BaseView):
         self.btn_mode_2d.setChecked(normalized == VIEW_MODE_2D)
         self.btn_mode_3d.setChecked(normalized == VIEW_MODE_3D)
         self.btn_mode_split.setChecked(normalized == VIEW_MODE_SPLIT)
+        self.action_view_2d.setChecked(normalized == VIEW_MODE_2D)
+        self.action_view_3d.setChecked(normalized == VIEW_MODE_3D)
+        self.action_view_split.setChecked(normalized == VIEW_MODE_SPLIT)
 
         self.canvas_2d.setVisible(normalized in {VIEW_MODE_2D, VIEW_MODE_SPLIT})
         self.canvas_3d.setVisible(normalized in {VIEW_MODE_3D, VIEW_MODE_SPLIT})
@@ -1256,3 +1282,31 @@ class PartsManagerView(BaseView):
         user_dir = self._parts_engine.ensure_user_parts_directories()
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(user_dir)))
         return str(user_dir)
+
+    def export_selected_part_sheet(self) -> str | None:
+        """Export the selected part's technical specification sheet as JSON."""
+        if self._selected_part is None:
+            if self._event_bus is not None:
+                self._event_bus.toast_requested.emit(
+                    "Export Sheet",
+                    "Select a part before exporting a specification sheet.",
+                    "warning",
+                )
+            return None
+
+        import json
+
+        from slotforge.core import paths
+
+        part_id = str(self._selected_part.get("id", "part")).replace(":", "_")
+        export_dir = paths.get_documents_dir() / "parts_sheets"
+        export_dir.mkdir(parents=True, exist_ok=True)
+        target = export_dir / f"{part_id}.sheet.json"
+        target.write_text(json.dumps(self._selected_part, indent=2), encoding="utf-8")
+        if self._event_bus is not None:
+            self._event_bus.toast_requested.emit(
+                "Export Sheet",
+                f"Exported specification sheet to {target.name}.",
+                "success",
+            )
+        return str(target)

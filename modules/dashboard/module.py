@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QWidget
 
 from modules.dashboard.engine import DashboardEngine
@@ -12,6 +13,7 @@ from slotforge.core.i18n import get_i18n
 from slotforge.modules.base import BaseEngine, BaseModule, BaseView
 from slotforge.services.db import DatabaseManager
 from slotforge.services.event_bus import EventBus
+from slotforge.ui.button_bar import make_toolbar_separator
 
 _I18N_DIR = Path(__file__).resolve().parent / "i18n"
 
@@ -33,6 +35,17 @@ class DashboardModule(BaseModule):
     def get_dock_panel(self) -> tuple[str, QWidget | None]:
         """Hide the shell side dock when Dashboard is active."""
         return ("", None)
+
+    def get_toolbar_actions(self) -> list[QAction | QWidget]:
+        """Return ordered toolbar actions with separator between refresh and docs."""
+        if not isinstance(self._view, DashboardView):
+            return []
+        return [
+            self._view.refresh_action,
+            make_toolbar_separator(self._view),
+            self._view.docs_action,
+            self._view.diagnostics_action,
+        ]
 
     def initialize(self, event_bus: EventBus, db_manager: DatabaseManager) -> None:
         """Register dashboard i18n dictionaries, wire engine and view, and seed summary."""

@@ -20,6 +20,7 @@ class EventBus(QObject):
     language_changed = Signal(str)
     module_order_changed = Signal(list)
     ribbon_style_changed = Signal(str)
+    toolbar_style_changed = Signal(str)
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)

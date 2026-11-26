@@ -198,8 +198,18 @@ class TrackGraphicsScene(QGraphicsScene):
         self._engine = engine
         self._grid_spacing_mm = max(5.0, float(grid_spacing_mm))
         self._snap_threshold_mm = max(1.0, float(snap_threshold_mm))
+        self._snap_enabled = True
         self._items_by_id: dict[str, TrackPieceItem] = {}
         self.setSceneRect(-5000.0, -5000.0, 10000.0, 10000.0)
+
+    @property
+    def snap_enabled(self) -> bool:
+        """Return True while magnetic port snapping is enabled."""
+        return self._snap_enabled
+
+    @snap_enabled.setter
+    def snap_enabled(self, enabled: bool) -> None:
+        self._snap_enabled = bool(enabled)
 
     @property
     def grid_spacing_mm(self) -> float:
@@ -266,7 +276,11 @@ class TrackGraphicsScene(QGraphicsScene):
 
         pos = item.pos()
         angle = item.rotation()
-        snap = self.compute_snap_for_piece(piece_id, pos.x(), pos.y(), angle)
+        snap = (
+            self.compute_snap_for_piece(piece_id, pos.x(), pos.y(), angle)
+            if self._snap_enabled
+            else None
+        )
 
         if snap is not None:
             new_x = float(snap["x"])
@@ -502,7 +516,30 @@ class TrackDesignerView(BaseView):
         self.select_tool_action = QAction("Select", self)
         self.select_tool_action.setCheckable(True)
         self.select_tool_action.setChecked(True)
+        self.select_tool_action.setProperty("sf_icon_name", "tool_select")
         self.select_tool_action.triggered.connect(self._activate_select_tool)
+
+        self.draw_track_action = QAction("Draw Track", self)
+        self.draw_track_action.setProperty("sf_icon_name", "tool_draw")
+        self.draw_track_action.triggered.connect(self.add_selected_catalog_piece)
+
+        self.snap_pieces_action = QAction("Snap Pieces", self)
+        self.snap_pieces_action.setCheckable(True)
+        self.snap_pieces_action.setChecked(True)
+        self.snap_pieces_action.setProperty("sf_icon_name", "tool_snap")
+        self.snap_pieces_action.toggled.connect(self._toggle_snap_pieces)
+
+        self.zoom_in_action = QAction("Zoom In", self)
+        self.zoom_in_action.setProperty("sf_icon_name", "zoom_in")
+        self.zoom_in_action.triggered.connect(lambda: self.canvas.apply_zoom(1.2))
+
+        self.zoom_out_action = QAction("Zoom Out", self)
+        self.zoom_out_action.setProperty("sf_icon_name", "zoom_out")
+        self.zoom_out_action.triggered.connect(lambda: self.canvas.apply_zoom(1.0 / 1.2))
+
+        self.fit_view_action = QAction("Fit View", self)
+        self.fit_view_action.setProperty("sf_icon_name", "zoom_fit")
+        self.fit_view_action.triggered.connect(self.fit_view)
 
         self.pan_tool_action = QAction("Pan", self)
         self.pan_tool_action.setCheckable(True)
@@ -520,7 +557,8 @@ class TrackDesignerView(BaseView):
         self.validate_action = QAction("Validate Loop", self)
         self.validate_action.triggered.connect(self.run_validation)
 
-        self.clear_action = QAction("Clear All", self)
+        self.clear_action = QAction("Clear", self)
+        self.clear_action.setProperty("sf_icon_name", "delete")
         self.clear_action.triggered.connect(self.clear_all)
 
         self._ribbon_items: list[QAction | QWidget] = [
@@ -543,12 +581,17 @@ class TrackDesignerView(BaseView):
         icon_mgr = get_icon_manager()
         self.add_piece_action.setIcon(icon_mgr.get_icon("tool_draw"))
         self.select_tool_action.setIcon(icon_mgr.get_icon("tool_select"))
+        self.draw_track_action.setIcon(icon_mgr.get_icon("tool_draw"))
+        self.snap_pieces_action.setIcon(icon_mgr.get_icon("tool_snap"))
+        self.zoom_in_action.setIcon(icon_mgr.get_icon("zoom_in"))
+        self.zoom_out_action.setIcon(icon_mgr.get_icon("zoom_out"))
+        self.fit_view_action.setIcon(icon_mgr.get_icon("zoom_fit"))
         self.pan_tool_action.setIcon(icon_mgr.get_icon("tool_snap"))
         self.rotate_ccw_action.setIcon(icon_mgr.get_icon("undo"))
         self.rotate_cw_action.setIcon(icon_mgr.get_icon("redo"))
         self.delete_action.setIcon(icon_mgr.get_icon("delete"))
         self.validate_action.setIcon(icon_mgr.get_icon("validate_schema"))
-        self.clear_action.setIcon(icon_mgr.get_icon("close"))
+        self.clear_action.setIcon(icon_mgr.get_icon("delete"))
 
     def get_ribbon_actions(self) -> list[QAction | QWidget]:
         """Return contextual actions and catalog selector for the 76px Ribbon."""
@@ -571,6 +614,20 @@ class TrackDesignerView(BaseView):
         self.pan_tool_action.setChecked(True)
         self.select_tool_action.setChecked(False)
         self.canvas.set_pan_mode(True)
+
+    def _toggle_snap_pieces(self, checked: bool) -> None:
+        self.scene.snap_enabled = checked
+
+    def fit_view(self) -> None:
+        """Fit all placed track pieces within the canvas viewport, or reset zoom if empty."""
+        items_rect = self.scene.itemsBoundingRect()
+        if items_rect.isNull() or items_rect.isEmpty():
+            self.canvas.reset_zoom()
+            return
+        self.canvas.fitInView(
+            items_rect.adjusted(-40.0, -40.0, 40.0, 40.0),
+            Qt.AspectRatioMode.KeepAspectRatio,
+        )
 
     def add_selected_catalog_piece(self) -> str:
         """Add an instance of the currently selected catalog piece onto the canvas."""

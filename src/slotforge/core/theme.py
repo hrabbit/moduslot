@@ -210,19 +210,25 @@ QWidget#NavSidebar {
     border-left: none;
 }
 
-QWidget#ContextualRibbon {
+QToolBar, QToolBar#SFButtonBar {
     background-color: {{bg_surface}};
     border-bottom: 1px solid {{border_subtle}};
     border-top: none;
     border-left: none;
     border-right: none;
+    min-height: 38px;
+    max-height: 38px;
+    spacing: 4px;
+    padding: 2px 8px;
 }
 
-QWidget#ContextualRibbon QWidget {
-    background-color: transparent;
+QToolBar#SFButtonBar::separator {
+    background-color: {{border_subtle}};
+    width: 1px;
+    margin: 6px 4px;
 }
 
-QWidget#ContextualRibbon QToolButton {
+QToolBar#SFButtonBar QToolButton {
     background-color: transparent;
     color: {{text_primary}};
     border: 1px solid transparent;
@@ -230,21 +236,15 @@ QWidget#ContextualRibbon QToolButton {
     padding: 4px 8px;
 }
 
-QWidget#ContextualRibbon QToolButton:hover {
+QToolBar#SFButtonBar QToolButton:hover {
     background-color: {{bg_card}};
     border-color: {{border_focused}};
 }
 
-QWidget#ContextualRibbon QToolButton:checked {
+QToolBar#SFButtonBar QToolButton:checked {
     background-color: {{accent_electric}};
     border-color: {{border_focused}};
     color: #FFFFFF;
-}
-
-QToolBar {
-    background-color: {{bg_surface}};
-    border-bottom: 1px solid {{border_subtle}};
-    spacing: 6px;
 }
 
 QGroupBox {

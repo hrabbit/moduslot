@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QWidget
 
 from modules.race_manager.engine import RaceManagerEngine
@@ -10,6 +11,7 @@ from modules.race_manager.view import RaceManagerView
 from slotforge.modules.base import BaseEngine, BaseModule, BaseView
 from slotforge.services.db import DatabaseManager
 from slotforge.services.event_bus import EventBus
+from slotforge.ui.button_bar import make_toolbar_separator
 
 
 class RaceManagerModule(BaseModule):
@@ -29,6 +31,19 @@ class RaceManagerModule(BaseModule):
     def get_dock_panel(self) -> tuple[str, QWidget | None]:
         """Hide the shell side dock when Race Manager is active."""
         return ("", None)
+
+    def get_toolbar_actions(self) -> list[QAction | QWidget]:
+        """Return race execution controls and sensor calibration actions for the button bar."""
+        if not isinstance(self._view, RaceManagerView):
+            return []
+        return [
+            self._view.start_action,
+            self._view.pause_action,
+            self._view.stop_action,
+            make_toolbar_separator(self._view),
+            self._view.reset_action,
+            self._view.calibrate_sensors_action,
+        ]
 
     def initialize(self, event_bus: EventBus, db_manager: DatabaseManager) -> None:
         """Run isolated SQLite schema migrations before wiring engine and view."""

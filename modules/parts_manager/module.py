@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QWidget
 
 from modules.parts_manager.dock import PartsSpecificationsDock
@@ -13,6 +14,7 @@ from slotforge.core.i18n import get_i18n
 from slotforge.modules.base import BaseEngine, BaseModule, BaseView
 from slotforge.services.db import DatabaseManager
 from slotforge.services.event_bus import EventBus
+from slotforge.ui.button_bar import make_toolbar_separator
 
 _I18N_DIR = Path(__file__).resolve().parent / "i18n"
 
@@ -34,6 +36,20 @@ class PartsManagerModule(BaseModule):
         if self._dock is None:
             return ("", None)
         return ("Technical Specifications", self._dock)
+
+    def get_toolbar_actions(self) -> list[QAction | QWidget]:
+        """Return exclusive view-mode toggles and catalog utility actions for the button bar."""
+        if not isinstance(self._view, PartsManagerView):
+            return []
+        return [
+            self._view.action_view_2d,
+            self._view.action_view_3d,
+            self._view.action_view_split,
+            make_toolbar_separator(self._view),
+            self._view.action_validate_part,
+            self._view.action_reload_catalog,
+            self._view.action_export_sheet,
+        ]
 
     def create_engine(self) -> BaseEngine:
         """Instantiate the background ``PartsManagerEngine``."""

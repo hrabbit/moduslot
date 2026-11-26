@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
@@ -54,6 +55,8 @@ def discover_available_languages() -> list[str]:
 class GeneralTab(QWidget):
     """Preferences tab for global unit system, language, style, and color scheme settings."""
 
+    toolbar_style_changed = Signal(str)
+
     def __init__(
         self,
         theme_manager: ThemeManager | None = None,
@@ -101,17 +104,18 @@ class GeneralTab(QWidget):
         self.color_mode_combo.setObjectName("general_color_mode_combo")
         appearance_form.addRow("Color Scheme:", self.color_mode_combo)
 
-        self.ribbon_style_combo = QComboBox(appearance_group)
-        self.ribbon_style_combo.setObjectName("general_ribbon_style_combo")
+        self.toolbar_style_combo = QComboBox(appearance_group)
+        self.toolbar_style_combo.setObjectName("general_toolbar_style_combo")
         for label, value in RIBBON_STYLE_OPTIONS:
-            self.ribbon_style_combo.addItem(label, userData=value)
-        appearance_form.addRow("Ribbon Button Style:", self.ribbon_style_combo)
+            self.toolbar_style_combo.addItem(label, userData=value)
+        appearance_form.addRow("Toolbar Button Style:", self.toolbar_style_combo)
+        self.ribbon_style_combo = self.toolbar_style_combo
 
         self.refresh_themes()
 
         self.style_combo.currentTextChanged.connect(self._on_appearance_changed)
         self.color_mode_combo.currentTextChanged.connect(self._on_appearance_changed)
-        self.ribbon_style_combo.currentIndexChanged.connect(self._on_ribbon_style_changed)
+        self.toolbar_style_combo.currentIndexChanged.connect(self._on_toolbar_style_changed)
 
         root_layout.addWidget(general_group)
         root_layout.addWidget(appearance_group)
@@ -128,14 +132,16 @@ class GeneralTab(QWidget):
         self._config_manager.set("appearance", "color_mode", color_mode)
         self._config_manager.save_config(self._config_manager.get_all())
 
-    def _on_ribbon_style_changed(self, _index: int) -> None:
-        """Apply and persist ribbon button style immediately when dropdown changes."""
+    def _on_toolbar_style_changed(self, _index: int) -> None:
+        """Apply and persist toolbar button style immediately when dropdown changes."""
         if self._loading:
             return
-        ribbon_style = str(self.ribbon_style_combo.currentData() or DEFAULT_RIBBON_STYLE)
-        self._config_manager.set("ui", "ribbon_style", ribbon_style)
+        toolbar_style = str(self.toolbar_style_combo.currentData() or DEFAULT_RIBBON_STYLE)
+        self._config_manager.set("ui", "ribbon_style", toolbar_style)
         self._config_manager.save_config(self._config_manager.get_all())
-        self._event_bus.ribbon_style_changed.emit(ribbon_style)
+        self.toolbar_style_changed.emit(toolbar_style)
+        self._event_bus.toolbar_style_changed.emit(toolbar_style)
+        self._event_bus.ribbon_style_changed.emit(toolbar_style)
 
     def refresh_languages(self) -> None:
         """Populate the language dropdown from bundled and user language directories."""

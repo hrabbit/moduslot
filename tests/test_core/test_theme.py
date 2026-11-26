@@ -57,7 +57,7 @@ def test_builtin_styles_palettes_and_decluttered_qss(isolated_runtime_root: Path
     # Verify de-cluttered QSS rules (no 4-sided container wireframes, directional hairlines)
     assert "QWidget#NavSidebar {" in dark_qss
     assert "border-right: 1px solid #1F2937;" in dark_qss
-    assert "QWidget#ContextualRibbon {" in dark_qss
+    assert "QToolBar, QToolBar#SFButtonBar {" in dark_qss
     assert "border-bottom: 1px solid #1F2937;" in dark_qss
     assert "border-top: 1px solid #1F2937;" in dark_qss
     assert "border-left: 1px solid #1F2937;" in dark_qss

@@ -26,11 +26,11 @@ from slotforge.modules.loader import ModuleManager, get_module_manager
 from slotforge.services.db import DatabaseManager, get_db_manager
 from slotforge.services.event_bus import EventBus, get_event_bus
 from slotforge.services.mqtt_service import MqttService, get_mqtt_service
+from slotforge.ui.button_bar import SFButtonBar
 from slotforge.ui.icons import IconManager, get_icon_manager
 from slotforge.ui.preferences.dialog import PreferencesDialog
 from slotforge.ui.widgets.inspector_drawer import MessageInspectorDrawer
 from slotforge.ui.widgets.nav_sidebar import NavSidebar
-from slotforge.ui.widgets.ribbon import ContextualRibbon
 from slotforge.ui.widgets.status_bar import AppStatusBar
 from slotforge.ui.widgets.toast import ToastManager
 
@@ -73,16 +73,18 @@ class MainWindow(QMainWindow):
         self._active_view: BaseView | None = None
 
         self._setup_menu_bar()
+        self._setup_button_bar()
         self._setup_central_shell()
         self._setup_module_dock()
         self._setup_status_bar_and_toasts()
-        self._apply_configured_ribbon_style()
+        self._apply_configured_toolbar_style()
         self._refresh_menu_icons()
 
         self._icon_manager.icons_updated.connect(self._refresh_menu_icons)
         self._event_bus.active_module_changed.connect(self._on_external_module_switch)
         self._event_bus.preferences_updated.connect(self._on_preferences_updated)
-        self._event_bus.ribbon_style_changed.connect(self.ribbon.set_button_style)
+        self._event_bus.toolbar_style_changed.connect(self.button_bar.set_button_style)
+        self._event_bus.ribbon_style_changed.connect(self.button_bar.set_button_style)
 
     @property
     def active_module_id(self) -> str | None:
@@ -93,6 +95,11 @@ class MainWindow(QMainWindow):
     def active_view(self) -> BaseView | None:
         """Return the currently active ``BaseView``, if any."""
         return self._active_view
+
+    @property
+    def ribbon(self) -> SFButtonBar:
+        """Backward-compatible alias for the native single-row ``button_bar``."""
+        return self.button_bar
 
     @property
     def properties_dock(self) -> QDockWidget:
@@ -150,10 +157,15 @@ class MainWindow(QMainWindow):
                 )
             )
 
-    def _apply_configured_ribbon_style(self) -> None:
-        """Read ``ui.ribbon_style`` from ConfigManager and apply it to the ribbon."""
-        ribbon_style = str(self._config_manager.get("ui", "ribbon_style", DEFAULT_RIBBON_STYLE))
-        self.ribbon.set_button_style(ribbon_style)
+    def _setup_button_bar(self) -> None:
+        """Mount the native single-row ``SFButtonBar`` directly below ``QMenuBar``."""
+        self.button_bar = SFButtonBar(parent=self, icon_manager=self._icon_manager)
+        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.button_bar)
+
+    def _apply_configured_toolbar_style(self) -> None:
+        """Read ``ui.ribbon_style`` from ConfigManager and apply it to ``button_bar``."""
+        toolbar_style = str(self._config_manager.get("ui", "ribbon_style", DEFAULT_RIBBON_STYLE))
+        self.button_bar.set_button_style(toolbar_style)
 
     def _setup_central_shell(self) -> None:
         central_root = QWidget(self)
@@ -161,10 +173,6 @@ class MainWindow(QMainWindow):
         root_layout = QVBoxLayout(central_root)
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(0)
-
-        # Zone 2: Contextual Ribbon (76px)
-        self.ribbon = ContextualRibbon(central_root)
-        root_layout.addWidget(self.ribbon)
 
         body_container = QWidget(central_root)
         body_container.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -290,12 +298,12 @@ class MainWindow(QMainWindow):
                 self.set_active_module(self.nav_sidebar.visible_module_ids[0])
 
     def _on_preferences_updated(self, config: dict[str, object]) -> None:
-        """Refresh sidebar visibility, ordering, and ribbon display style immediately."""
+        """Refresh sidebar visibility, ordering, and toolbar display style immediately."""
         self.refresh_sidebar_modules()
         ui_cfg = config.get("ui")
         if isinstance(ui_cfg, dict):
-            ribbon_style = str(ui_cfg.get("ribbon_style", DEFAULT_RIBBON_STYLE))
-            self.ribbon.set_button_style(ribbon_style)
+            toolbar_style = str(ui_cfg.get("ribbon_style", DEFAULT_RIBBON_STYLE))
+            self.button_bar.set_button_style(toolbar_style)
 
     def _on_external_module_switch(self, module_id: str) -> None:
         """Respond to module switch requests emitted on ``EventBus.active_module_changed``."""
@@ -351,7 +359,11 @@ class MainWindow(QMainWindow):
         self._active_module_id = module_id
         view.on_activated()
 
-        self.ribbon.set_actions(view.get_ribbon_actions())
+        module = self._module_manager.get_module(module_id)
+        actions = module.get_toolbar_actions() if module is not None else view.get_ribbon_actions()
+        self.button_bar.set_actions(actions)
+        self._apply_configured_toolbar_style()
+        self.button_bar.refresh_icons()
         self._update_module_dock(module_id, view)
 
         if module_id in self.nav_sidebar.module_ids:
