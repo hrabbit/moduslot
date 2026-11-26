@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import socket
+import time
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -10,7 +12,11 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
-from modules.dashboard.widgets.system_status import SystemStatusWidget
+from modules.dashboard.widgets.system_status import (
+    DASHBOARD_TEST_TOAST_PAYLOAD,
+    DASHBOARD_TEST_TOAST_TOPIC,
+    SystemStatusWidget,
+)
 from slotforge.core import paths
 from slotforge.core.config import ConfigManager
 from slotforge.core.i18n import I18nManager
@@ -54,6 +60,7 @@ def test_system_status_widget_mqtt_reflection_and_toggle(
 
     assert widget.mqtt_status_label.text() == "Stopped (Offline)"
     assert widget.mqtt_toggle_button.text() == "Start Service"
+    assert widget.send_test_toast_button.isEnabled() is False
 
     # Mock successful start -> transitions to connected
     def _fake_start(_config=None, **_kwargs) -> bool:
@@ -75,6 +82,7 @@ def test_system_status_widget_mqtt_reflection_and_toggle(
     assert widget.mqtt_state == "connected"
     assert widget.mqtt_status_label.text() == "Running (Port 1883)"
     assert widget.mqtt_toggle_button.text() == "Stop Service"
+    assert widget.send_test_toast_button.isEnabled() is True
     assert toggled_events == [True]
     assert ("MQTT Service", "MQTT broker online (127.0.0.1:1883)", "success") in lifecycle_toasts
 
@@ -83,6 +91,8 @@ def test_system_status_widget_mqtt_reflection_and_toggle(
     assert widget.mqtt_state == "disconnected"
     assert widget.mqtt_status_label.text() == "Stopped (Offline)"
     assert widget.mqtt_toggle_button.text() == "Start Service"
+    assert widget.send_test_toast_button.isEnabled() is False
+    assert widget.send_test_toast_button.isEnabled() is False
     assert toggled_events == [True, False]
     assert ("MQTT Service", "MQTT broker stopped", "info") in lifecycle_toasts
 
@@ -174,3 +184,76 @@ def test_system_status_widget_module_counts_storage_and_themes(
     mod_a.teardown()
     mod_b.teardown()
     db_mgr.close_all()
+
+
+def test_system_status_send_test_toast_roundtrip_and_offline_guard(
+    qapp: QApplication,
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Clicking Send Test Toast verifies Publisher -> Embedded Broker -> Subscriber -> EventBus."""
+    del isolated_runtime_root
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = int(sock.getsockname()[1])
+
+    bus = EventBus()
+    mqtt_svc = MqttService(event_bus=bus)
+    cfg_mgr = ConfigManager()
+    mod_mgr = ModuleManager(event_bus=bus, search_dirs=[])
+
+    widget = SystemStatusWidget(
+        mqtt_service=mqtt_svc,
+        module_manager=mod_mgr,
+        config_manager=cfg_mgr,
+        event_bus=bus,
+    )
+    qtbot.addWidget(widget)
+
+    toasts: list[tuple[str, str, str]] = []
+    bus.toast_requested.connect(lambda t, m, lvl: toasts.append((t, m, lvl)))
+
+    # Button disabled while offline
+    assert widget.send_test_toast_button.isEnabled() is False
+
+    from slotforge.services.mqtt_service import MqttConfig
+
+    try:
+        assert mqtt_svc.start(
+            MqttConfig(enabled=True, host="127.0.0.1", port=port, client_id="sf-dash-toast")
+        )
+        time.sleep(0.05)
+        qapp.processEvents()
+        assert widget.send_test_toast_button.isEnabled() is True
+
+        qtbot.mouseClick(widget.send_test_toast_button, Qt.MouseButton.LeftButton)
+
+        deadline = time.monotonic() + 2.0
+        while (
+            "Dashboard Test",
+            "MQTT broker & EventBus bridge are active!",
+            "info",
+        ) not in toasts and time.monotonic() < deadline:
+            qapp.processEvents()
+            time.sleep(0.02)
+
+        assert ("Dashboard Test", "MQTT broker & EventBus bridge are active!", "info") in toasts
+
+        # Verify exact topic and payload published
+        outgoing = [m for m in mqtt_svc.get_history() if m.direction == "outgoing"]
+        assert any(
+            m.topic == DASHBOARD_TEST_TOAST_TOPIC and m.payload == DASHBOARD_TEST_TOAST_PAYLOAD
+            for m in outgoing
+        )
+
+        # If publish returns False unexpectedly, emit warning toast
+        toasts.clear()
+        monkeypatch.setattr(mqtt_svc, "publish", MagicMock(return_value=False))
+        qtbot.mouseClick(widget.send_test_toast_button, Qt.MouseButton.LeftButton)
+        assert toasts == [
+            ("MQTT Service", "Broker is currently offline. Start the service first.", "warning")
+        ]
+    finally:
+        widget.cleanup()
+        mqtt_svc.stop()

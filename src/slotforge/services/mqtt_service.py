@@ -65,20 +65,29 @@ def _decode_payload(payload: str | bytes) -> str:
 
 
 def _parse_toast_payload(payload: str) -> tuple[str, str, str]:
-    """Parse a toast MQTT payload into ``(title, message, level)``."""
+    """Parse a toast MQTT payload into ``(title, message, level)``.
+
+    Structured JSON objects containing both ``title`` and ``message`` emit those
+    fields with a validated ``level`` (defaulting to ``"info"``). Plain strings
+    and non-conforming JSON fall back to ``("MQTT Notification", payload, "info")``.
+    """
     try:
         parsed = json.loads(payload)
     except json.JSONDecodeError:
         return ("MQTT Notification", payload, "info")
 
-    if not isinstance(parsed, dict):
-        return ("MQTT Notification", payload, "info")
+    if (
+        isinstance(parsed, dict)
+        and parsed.get("title") is not None
+        and parsed.get("message") is not None
+    ):
+        title = str(parsed["title"])
+        message = str(parsed["message"])
+        raw_level = str(parsed.get("level", "info")).strip().lower()
+        level = raw_level if raw_level in VALID_TOAST_LEVELS else "info"
+        return (title, message, level)
 
-    title = str(parsed.get("title", "Notification"))
-    message = str(parsed.get("message", payload))
-    raw_level = str(parsed.get("level", "info")).lower()
-    level = raw_level if raw_level in VALID_TOAST_LEVELS else "info"
-    return (title, message, level)
+    return ("MQTT Notification", payload, "info")
 
 
 def _is_reason_failure(reason_code: Any) -> bool:
@@ -465,21 +474,22 @@ class MqttService(QObject):
         else:
             self._set_status("disconnected")
 
-    def _on_message(
+    def _handle_message(
         self,
-        client: mqtt.Client,
-        userdata: Any,
-        message: Any,
-    ) -> None:
-        del client, userdata
-        payload_text = _decode_payload(message.payload)
+        topic: str,
+        payload: str | bytes,
+        qos: int = 0,
+        retain: bool = False,
+    ) -> MqttMessage:
+        """Record an incoming MQTT message, emit signals, and bridge toast topics."""
+        payload_text = _decode_payload(payload)
         mqtt_msg = MqttMessage(
             timestamp=datetime.now(UTC),
             direction="incoming",
-            topic=str(message.topic),
+            topic=str(topic),
             payload=payload_text,
-            qos=int(getattr(message, "qos", 0)),
-            retain=bool(getattr(message, "retain", False)),
+            qos=int(qos),
+            retain=bool(retain),
         )
         self._record_message(mqtt_msg)
         self.message_received.emit(mqtt_msg)
@@ -488,6 +498,22 @@ class MqttService(QObject):
         if _is_toast_topic(mqtt_msg.topic):
             title, body, level = _parse_toast_payload(payload_text)
             self._event_bus.toast_requested.emit(title, body, level)
+
+        return mqtt_msg
+
+    def _on_message(
+        self,
+        client: mqtt.Client,
+        userdata: Any,
+        message: Any,
+    ) -> None:
+        del client, userdata
+        self._handle_message(
+            topic=str(message.topic),
+            payload=message.payload,
+            qos=int(getattr(message, "qos", 0)),
+            retain=bool(getattr(message, "retain", False)),
+        )
 
 
 _mqtt_lock = threading.Lock()

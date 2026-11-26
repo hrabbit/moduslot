@@ -13,6 +13,12 @@ from slotforge.services.event_bus import EventBus
 from slotforge.services.mqtt_service import MqttService
 from slotforge.ui.widgets.inspector_drawer import (
     DRAWER_OPEN_HEIGHT_PX,
+    OFFLINE_WARNING_MESSAGE,
+    PRESET_LAP1_PAYLOAD,
+    PRESET_LAP1_TOPIC,
+    PRESET_TOAST_PAYLOAD,
+    PRESET_TOAST_TOPIC,
+    STANDARD_PUBLISH_TOPICS,
     MessageInspectorDrawer,
 )
 
@@ -96,3 +102,93 @@ def test_inspector_drawer_toggle_filtering_selection_and_clear(qtbot: QtBot) -> 
     assert not drawer.isVisible()
 
     mqtt_svc.stop()
+
+
+def test_inspector_drawer_publisher_bar_presets_publish_and_offline_warning(
+    qtbot: QtBot,
+) -> None:
+    """Publisher Bar populates topics, applies presets, publishes, and warns when offline."""
+    bus = EventBus()
+    mqtt_svc, mock_client = _make_connected_mqtt(bus)
+    drawer = MessageInspectorDrawer(event_bus=bus, mqtt_service=mqtt_svc)
+    qtbot.addWidget(drawer)
+
+    toasts: list[tuple[str, str, str]] = []
+    badges: list[tuple[str, str]] = []
+    bus.toast_requested.connect(lambda t, m, lvl: toasts.append((t, m, lvl)))
+    bus.status_badge_updated.connect(lambda k, v: badges.append((k, v)))
+
+    # Standard topics are pre-populated and editable
+    assert drawer.publish_topic_combo.isEditable()
+    topics = [
+        drawer.publish_topic_combo.itemText(i) for i in range(drawer.publish_topic_combo.count())
+    ]
+    assert tuple(topics) == STANDARD_PUBLISH_TOPICS
+
+    # Preset: Toast populates topic and payload
+    qtbot.mouseClick(drawer.preset_toast_btn, Qt.MouseButton.LeftButton)
+    assert drawer.publish_topic_combo.currentText() == PRESET_TOAST_TOPIC
+    assert drawer.publish_payload_input.text() == PRESET_TOAST_PAYLOAD
+
+    # Publish toast topic invokes MqttService.publish()
+    qtbot.mouseClick(drawer.publish_btn, Qt.MouseButton.LeftButton)
+    mock_client.publish.assert_called_with(
+        PRESET_TOAST_TOPIC,
+        payload=PRESET_TOAST_PAYLOAD,
+        qos=0,
+        retain=False,
+    )
+    assert ("mqtt_publisher", f"Published: {PRESET_TOAST_TOPIC}") in badges
+
+    # Preset: Lap 1 Trigger populates topic and payload, and publishes with info toast
+    qtbot.mouseClick(drawer.preset_lap1_btn, Qt.MouseButton.LeftButton)
+    assert drawer.publish_topic_combo.currentText() == PRESET_LAP1_TOPIC
+    assert drawer.publish_payload_input.text() == PRESET_LAP1_PAYLOAD
+
+    qtbot.mouseClick(drawer.publish_btn, Qt.MouseButton.LeftButton)
+    mock_client.publish.assert_called_with(
+        PRESET_LAP1_TOPIC,
+        payload=PRESET_LAP1_PAYLOAD,
+        qos=0,
+        retain=False,
+    )
+    assert ("MQTT Published", f"Published message to {PRESET_LAP1_TOPIC}", "info") in toasts
+
+    # Custom topic typing works
+    drawer.publish_topic_combo.setCurrentText("slotforge/custom/test")
+    drawer.publish_payload_input.setText("hello")
+    qtbot.mouseClick(drawer.publish_btn, Qt.MouseButton.LeftButton)
+    mock_client.publish.assert_called_with(
+        "slotforge/custom/test",
+        payload="hello",
+        qos=0,
+        retain=False,
+    )
+
+    # Empty topic emits warning toast without publishing
+    toasts.clear()
+    drawer.publish_topic_combo.setCurrentText("   ")
+    qtbot.mouseClick(drawer.publish_btn, Qt.MouseButton.LeftButton)
+    assert toasts == [("MQTT Publisher", "Topic cannot be empty.", "warning")]
+
+    # Publish failure from client emits offline warning toast
+    toasts.clear()
+    drawer.publish_topic_combo.setCurrentText("slotforge/diagnostics/ping")
+    mock_client.publish.return_value = SimpleNamespace(rc=mqtt.MQTT_ERR_NO_CONN)
+    qtbot.mouseClick(drawer.publish_btn, Qt.MouseButton.LeftButton)
+    assert toasts == [("MQTT Publisher", OFFLINE_WARNING_MESSAGE, "warning")]
+
+    # Toggle publisher bar visibility
+    bus.message_inspector_toggled.emit(True)
+    assert drawer.publisher_bar.isVisible() is True
+    drawer.toggle_publisher_btn.setChecked(False)
+    assert drawer.publisher_bar.isVisible() is False
+    drawer.toggle_publisher_btn.setChecked(True)
+    assert drawer.publisher_bar.isVisible() is True
+
+    # Offline broker emits warning toast
+    mqtt_svc.stop()
+    toasts.clear()
+    drawer.publish_topic_combo.setCurrentText("slotforge/toast")
+    qtbot.mouseClick(drawer.publish_btn, Qt.MouseButton.LeftButton)
+    assert toasts == [("MQTT Publisher", OFFLINE_WARNING_MESSAGE, "warning")]

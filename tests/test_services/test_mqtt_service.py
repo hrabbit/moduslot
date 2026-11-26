@@ -467,3 +467,81 @@ def test_start_is_idempotent_when_already_running(
         service.stop()
 
     assert service.is_running is False
+
+
+def test_handle_message_toast_json_and_plain_text_fallback(qapp: QApplication) -> None:
+    """_handle_message parses JSON toast fields and falls back for raw/partial payloads."""
+    assert qapp is not None
+    bus = EventBus()
+    service = MqttService(event_bus=bus)
+    toasts: list[tuple[str, str, str]] = []
+    bus.toast_requested.connect(lambda t, m, lvl: toasts.append((t, m, lvl)))
+
+    # Structured JSON across all supported levels
+    for level in ("info", "success", "warning", "error"):
+        payload = json.dumps(
+            {
+                "title": f"Level {level}",
+                "message": f"Payload for {level}",
+                "level": level,
+            }
+        )
+        service._handle_message("slotforge/toast", payload)
+
+    # Default level when omitted on wildcard slotforge/+/toast
+    service._handle_message(
+        "slotforge/hardware/toast",
+        json.dumps({"title": "Sensor Triggered", "message": "Car crossed Finish Line on Lane 1"}),
+    )
+
+    # JSON object missing required title/message falls back to MQTT Notification
+    service._handle_message("slotforge/toast", json.dumps({"title": "Only Title"}))
+
+    # Plain-text string fallback
+    service._handle_message("slotforge/toast", "Raw hardware status ping")
+
+    assert toasts == [
+        ("Level info", "Payload for info", "info"),
+        ("Level success", "Payload for success", "success"),
+        ("Level warning", "Payload for warning", "warning"),
+        ("Level error", "Payload for error", "error"),
+        ("Sensor Triggered", "Car crossed Finish Line on Lane 1", "info"),
+        ("MQTT Notification", '{"title": "Only Title"}', "info"),
+        ("MQTT Notification", "Raw hardware status ping", "info"),
+    ]
+
+
+def test_publish_toast_roundtrip_via_embedded_broker(qapp: QApplication) -> None:
+    """Publishing JSON and plain-text to slotforge/toast triggers EventBus.toast_requested."""
+    assert qapp is not None
+    port = _find_free_port()
+    bus = EventBus()
+    service = MqttService(event_bus=bus)
+    toasts: list[tuple[str, str, str]] = []
+    bus.toast_requested.connect(lambda t, m, lvl: toasts.append((t, m, lvl)))
+
+    try:
+        assert service.start(
+            MqttConfig(enabled=True, host="127.0.0.1", port=port, client_id="sf-toast-rt")
+        )
+        time.sleep(0.05)
+
+        json_payload = json.dumps(
+            {
+                "title": "Sensor Triggered",
+                "message": "Car crossed Finish Line on Lane 1",
+                "level": "success",
+            }
+        )
+        assert service.publish("slotforge/toast", json_payload) is True
+        assert service.publish("slotforge/toast", "Plain toast alert") is True
+
+        deadline = time.monotonic() + 2.0
+        while len(toasts) < 2 and time.monotonic() < deadline:
+            qapp.processEvents()
+            time.sleep(0.02)
+
+        assert ("Sensor Triggered", "Car crossed Finish Line on Lane 1", "success") in toasts
+        assert ("MQTT Notification", "Plain toast alert", "info") in toasts
+    finally:
+        service.stop()

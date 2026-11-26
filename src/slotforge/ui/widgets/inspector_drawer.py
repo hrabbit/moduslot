@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -22,10 +22,34 @@ from PySide6.QtWidgets import (
 )
 
 from slotforge.services.event_bus import EventBus, get_event_bus
-from slotforge.services.mqtt_service import MqttMessage, MqttService, get_mqtt_service
+from slotforge.services.mqtt_service import (
+    MqttMessage,
+    MqttService,
+    _is_toast_topic,
+    get_mqtt_service,
+)
+from slotforge.ui.icons import IconManager
 
 DRAWER_OPEN_HEIGHT_PX = 240
 _COLUMNS = ("Timestamp", "Dir", "Topic", "Payload", "QoS", "Retain")
+STANDARD_PUBLISH_TOPICS: tuple[str, ...] = (
+    "slotforge/toast",
+    "slotforge/hardware/lane/1/trigger",
+    "slotforge/hardware/lane/2/trigger",
+    "slotforge/hardware/track/power",
+    "slotforge/diagnostics/ping",
+)
+PRESET_TOAST_TOPIC = "slotforge/toast"
+PRESET_TOAST_PAYLOAD = json.dumps(
+    {
+        "title": "Test Toast",
+        "message": "Hardware telemetry connected!",
+        "level": "success",
+    }
+)
+PRESET_LAP1_TOPIC = "slotforge/hardware/lane/1/trigger"
+PRESET_LAP1_PAYLOAD = json.dumps({"lane": 1, "timestamp": 12345.67})
+OFFLINE_WARNING_MESSAGE = "Broker is currently offline. Start the service first."
 
 
 def _format_payload_detail(payload: str) -> str:
@@ -88,6 +112,12 @@ class MessageInspectorDrawer(QWidget):
         self.auto_scroll_checkbox.setObjectName("inspector_autoscroll_cb")
         self.auto_scroll_checkbox.setChecked(True)
 
+        self.toggle_publisher_btn = QPushButton("Publish...", self)
+        self.toggle_publisher_btn.setObjectName("inspector_toggle_publisher_btn")
+        self.toggle_publisher_btn.setCheckable(True)
+        self.toggle_publisher_btn.setChecked(True)
+        self.toggle_publisher_btn.toggled.connect(self._on_publisher_toggled)
+
         self.close_btn = QPushButton("Close", self)
         self.close_btn.setObjectName("inspector_close_btn")
         self.close_btn.clicked.connect(self._on_close_clicked)
@@ -96,8 +126,49 @@ class MessageInspectorDrawer(QWidget):
         controls_layout.addWidget(self.prefix_combo, 1)
         controls_layout.addWidget(self.clear_btn)
         controls_layout.addWidget(self.auto_scroll_checkbox)
+        controls_layout.addWidget(self.toggle_publisher_btn)
         controls_layout.addWidget(self.close_btn)
         root_layout.addLayout(controls_layout)
+
+        # Collapsible compact Publish Test Message bar
+        self.publisher_bar = QWidget(self)
+        self.publisher_bar.setObjectName("inspector_publisher_bar")
+        pub_layout = QHBoxLayout(self.publisher_bar)
+        pub_layout.setContentsMargins(0, 0, 0, 0)
+        pub_layout.setSpacing(6)
+
+        self.publish_topic_combo = QComboBox(self.publisher_bar)
+        self.publish_topic_combo.setObjectName("inspector_publish_topic_combo")
+        self.publish_topic_combo.setEditable(True)
+        self.publish_topic_combo.addItems(list(STANDARD_PUBLISH_TOPICS))
+
+        self.publish_payload_input = QLineEdit(self.publisher_bar)
+        self.publish_payload_input.setObjectName("inspector_publish_payload_input")
+        self.publish_payload_input.setPlaceholderText(
+            '{"title": "Test", "message": "Hello from MQTT!", "level": "info"}'
+        )
+        self.publish_payload_input.returnPressed.connect(self._on_publish_clicked)
+
+        self.preset_toast_btn = QPushButton("Preset: Toast", self.publisher_bar)
+        self.preset_toast_btn.setObjectName("inspector_preset_toast_btn")
+        self.preset_toast_btn.clicked.connect(self._apply_toast_preset)
+
+        self.preset_lap1_btn = QPushButton("Preset: Lap 1 Trigger", self.publisher_bar)
+        self.preset_lap1_btn.setObjectName("inspector_preset_lap1_btn")
+        self.preset_lap1_btn.clicked.connect(self._apply_lap1_preset)
+
+        self.publish_btn = QPushButton("Publish", self.publisher_bar)
+        self.publish_btn.setObjectName("inspector_publish_btn")
+        self.publish_btn.setIconSize(QSize(16, 16))
+        self.publish_btn.clicked.connect(self._on_publish_clicked)
+        self._refresh_publish_icon()
+
+        pub_layout.addWidget(self.publish_topic_combo, 2)
+        pub_layout.addWidget(self.publish_payload_input, 3)
+        pub_layout.addWidget(self.preset_toast_btn)
+        pub_layout.addWidget(self.preset_lap1_btn)
+        pub_layout.addWidget(self.publish_btn)
+        root_layout.addWidget(self.publisher_bar)
 
         # Split telemetry table and payload detail pane
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
@@ -184,6 +255,55 @@ class MessageInspectorDrawer(QWidget):
             )
         else:
             self.detail_pane.clear()
+
+    def _refresh_publish_icon(self) -> None:
+        self.publish_btn.setIcon(IconManager.get_icon("send", size=QSize(16, 16)))
+
+    def _on_publisher_toggled(self, visible: bool) -> None:
+        self.publisher_bar.setVisible(visible)
+
+    def _apply_toast_preset(self) -> None:
+        self.publish_topic_combo.setCurrentText(PRESET_TOAST_TOPIC)
+        self.publish_payload_input.setText(PRESET_TOAST_PAYLOAD)
+
+    def _apply_lap1_preset(self) -> None:
+        self.publish_topic_combo.setCurrentText(PRESET_LAP1_TOPIC)
+        self.publish_payload_input.setText(PRESET_LAP1_PAYLOAD)
+
+    def _on_publish_clicked(self) -> None:
+        topic = self.publish_topic_combo.currentText().strip()
+        payload = self.publish_payload_input.text()
+        if not topic:
+            self._event_bus.toast_requested.emit(
+                "MQTT Publisher",
+                "Topic cannot be empty.",
+                "warning",
+            )
+            return
+
+        if self._mqtt_service.status != "connected":
+            self._event_bus.toast_requested.emit(
+                "MQTT Publisher",
+                OFFLINE_WARNING_MESSAGE,
+                "warning",
+            )
+            return
+
+        published = self._mqtt_service.publish(topic, payload)
+        if published:
+            self._event_bus.status_badge_updated.emit("mqtt_publisher", f"Published: {topic}")
+            if not _is_toast_topic(topic):
+                self._event_bus.toast_requested.emit(
+                    "MQTT Published",
+                    f"Published message to {topic}",
+                    "info",
+                )
+        else:
+            self._event_bus.toast_requested.emit(
+                "MQTT Publisher",
+                OFFLINE_WARNING_MESSAGE,
+                "warning",
+            )
 
     def _on_clear_clicked(self) -> None:
         self._mqtt_service.clear_history()

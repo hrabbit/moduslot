@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,15 @@ from slotforge.services.event_bus import EventBus, get_event_bus
 from slotforge.services.mqtt_service import MqttConfig, MqttService, get_mqtt_service
 
 _logger = get_logger("modules.dashboard.system_status")
+
+DASHBOARD_TEST_TOAST_TOPIC = "slotforge/toast"
+DASHBOARD_TEST_TOAST_PAYLOAD = json.dumps(
+    {
+        "title": "Dashboard Test",
+        "message": "MQTT broker & EventBus bridge are active!",
+        "level": "info",
+    }
+)
 
 
 def _build_system_status_stylesheet(tokens: dict[str, str]) -> str:
@@ -65,7 +75,8 @@ QFrame#SystemStatusWidget QLabel[role="status_badge"] {{
     font-size: 13px;
     font-weight: 600;
 }}
-QFrame#SystemStatusWidget QPushButton#btn_mqtt_toggle {{
+QFrame#SystemStatusWidget QPushButton#btn_mqtt_toggle,
+QFrame#SystemStatusWidget QPushButton#btn_mqtt_test_toast {{
     background-color: {bg_surface};
     color: {text_primary};
     border: 1px solid {border_subtle};
@@ -74,9 +85,14 @@ QFrame#SystemStatusWidget QPushButton#btn_mqtt_toggle {{
     font-size: 12px;
     font-weight: 600;
 }}
-QFrame#SystemStatusWidget QPushButton#btn_mqtt_toggle:hover {{
+QFrame#SystemStatusWidget QPushButton#btn_mqtt_toggle:hover,
+QFrame#SystemStatusWidget QPushButton#btn_mqtt_test_toast:hover {{
     border-color: {accent_electric};
     color: {border_focused};
+}}
+QFrame#SystemStatusWidget QPushButton#btn_mqtt_test_toast:disabled {{
+    color: {text_secondary};
+    border-color: {border_subtle};
 }}
 """
 
@@ -163,9 +179,19 @@ class SystemStatusWidget(QFrame):
             Qt.ConnectionType.UniqueConnection,
         )
 
+        self.send_test_toast_button = QPushButton("Send Test Toast", self)
+        self.send_test_toast_button.setObjectName("btn_mqtt_test_toast")
+        self.send_test_toast_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.send_test_toast_button.setEnabled(False)
+        self.send_test_toast_button.clicked.connect(
+            self._on_send_test_toast_clicked,
+            Qt.ConnectionType.UniqueConnection,
+        )
+
         mqtt_row.addWidget(self.mqtt_led_label)
         mqtt_row.addWidget(self.mqtt_status_label, 1)
         mqtt_row.addWidget(self.mqtt_toggle_button)
+        mqtt_row.addWidget(self.send_test_toast_button)
         layout.addLayout(mqtt_row)
 
         # Telemetry details form
@@ -238,17 +264,34 @@ class SystemStatusWidget(QFrame):
         if normalized == "connected":
             self.mqtt_status_label.setText(f"Running (Port {port})")
             self.mqtt_toggle_button.setText("Stop Service")
+            self.send_test_toast_button.setEnabled(True)
         elif normalized == "connecting":
             self.mqtt_status_label.setText(f"Connecting (Port {port})")
             self.mqtt_toggle_button.setText("Stop Service")
+            self.send_test_toast_button.setEnabled(False)
         elif normalized == "error":
             self.mqtt_status_label.setText("Error (Offline)")
             self.mqtt_toggle_button.setText("Start Service")
+            self.send_test_toast_button.setEnabled(False)
         else:
             self.mqtt_status_label.setText("Stopped (Offline)")
             self.mqtt_toggle_button.setText("Start Service")
+            self.send_test_toast_button.setEnabled(False)
 
         self._apply_led_color(normalized)
+
+    def _on_send_test_toast_clicked(self) -> None:
+        """Publish a test toast payload over MQTT to verify broker and EventBus round-trip."""
+        published = self._mqtt_service.publish(
+            DASHBOARD_TEST_TOAST_TOPIC,
+            DASHBOARD_TEST_TOAST_PAYLOAD,
+        )
+        if not published:
+            self._event_bus.toast_requested.emit(
+                "MQTT Service",
+                "Broker is currently offline. Start the service first.",
+                "warning",
+            )
 
     def _on_mqtt_toggle_clicked(self) -> None:
         """Start or stop ``MqttService`` directly from the Dashboard card."""
