@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QPushButton, QToolButton
 from pytestqt.qtbot import QtBot
 
 from modules.parts_manager.engine import PartsManagerEngine
@@ -96,32 +97,45 @@ def test_view_mode_switching_and_ribbon_actions(
     qtbot.addWidget(view)
     view.show()
 
+    # No duplicate in-canvas view mode buttons exist above the schematics
+    assert not hasattr(view, "btn_mode_2d")
+    assert not hasattr(view, "btn_mode_3d")
+    assert not hasattr(view, "btn_mode_split")
+    assert view.schematics_section.findChildren(QPushButton) == []
+    assert view.schematics_section.findChildren(QToolButton) == []
+
     groups = view.get_ribbon_groups()
     assert [g["title"] for g in groups] == ["View Mode", "Catalog Actions"]
     assert len(view.get_ribbon_actions()) == 6
+
+    mode_events: list[str] = []
+    view.view_mode_changed.connect(mode_events.append)
 
     # Default is split view
     assert view.view_mode == VIEW_MODE_SPLIT
     assert not view.canvas_2d.isHidden()
     assert not view.canvas_3d.isHidden()
 
-    # Switch to 2D via button click
-    qtbot.mouseClick(view.btn_mode_2d, Qt.MouseButton.LeftButton)
+    # Switch to 2D via ribbon action
+    view.action_view_2d.trigger()
     assert view.view_mode == VIEW_MODE_2D
     assert not view.canvas_2d.isHidden()
     assert view.canvas_3d.isHidden()
+    assert mode_events[-1] == VIEW_MODE_2D
 
-    # Switch to 3D via button click
-    qtbot.mouseClick(view.btn_mode_3d, Qt.MouseButton.LeftButton)
+    # Switch to 3D via ribbon action
+    view.action_view_3d.trigger()
     assert view.view_mode == VIEW_MODE_3D
     assert view.canvas_2d.isHidden()
     assert not view.canvas_3d.isHidden()
+    assert mode_events[-1] == VIEW_MODE_3D
 
     # Switch back to Split via ribbon action
     view.action_view_split.trigger()
     assert view.view_mode == VIEW_MODE_SPLIT
     assert not view.canvas_2d.isHidden()
     assert not view.canvas_3d.isHidden()
+    assert mode_events[-1] == VIEW_MODE_SPLIT
 
     with pytest.raises(ValueError, match="Unsupported view mode"):
         view.set_view_mode("wireframe")

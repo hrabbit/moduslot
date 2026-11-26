@@ -4,18 +4,24 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import shiboken6
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
 from modules.parts_manager.dock import PartsSpecificationsDock
 from modules.parts_manager.engine import PartsManagerEngine
-from modules.parts_manager.view import PartsManagerView
+from modules.parts_manager.view import (
+    VIEW_MODE_2D,
+    VIEW_MODE_3D,
+    VIEW_MODE_SPLIT,
+    PartsManagerView,
+)
 from slotforge.core.i18n import get_i18n
 from slotforge.modules.base import BaseEngine, BaseModule, BaseView
 from slotforge.services.db import DatabaseManager
 from slotforge.services.event_bus import EventBus, get_event_bus
-from slotforge.ui.button_bar import make_toolbar_separator
+from slotforge.ui.button_bar import SFSegmentedButtonGroup, make_toolbar_separator
 
 _I18N_DIR = Path(__file__).resolve().parent / "i18n"
 
@@ -73,11 +79,17 @@ class PartsManagerModule(BaseModule):
         super().__init__(metadata)
         self._dock: PartsSpecificationsDock | None = None
         self._dock_toggle_action: QAction | None = None
+        self._view_mode_group: SFSegmentedButtonGroup | None = None
 
     @property
     def dock(self) -> PartsSpecificationsDock | None:
         """Return the Four-Layer Specifications panel instance once initialized."""
         return self._dock
+
+    @property
+    def view_mode_group(self) -> SFSegmentedButtonGroup | None:
+        """Return the unified segmented toolbar button group for 2D/3D/Split view switching."""
+        return self._view_mode_group
 
     def get_dock_panel(self) -> tuple[str, QWidget | None]:
         """Return the Technical Specifications panel for the shell side dock."""
@@ -109,14 +121,46 @@ class PartsManagerModule(BaseModule):
             self._dock_toggle_action.setProperty("slotforge_dock_toggle", True)
         return {"View": [self._dock_toggle_action]}
 
+    def _ensure_view_mode_group(self, view: PartsManagerView) -> SFSegmentedButtonGroup:
+        """Create and wire the mutually exclusive segmented button group for view modes."""
+        if self._view_mode_group is not None and shiboken6.isValid(self._view_mode_group):
+            self._view_mode_group.set_current_key(view.view_mode)
+            return self._view_mode_group
+
+        group = SFSegmentedButtonGroup()
+        group.add_segment(
+            VIEW_MODE_2D,
+            "2D Schematic",
+            icon_name="view_2d",
+            tooltip="Switch to 2D Blueprint Schematic View",
+            checked=view.view_mode == VIEW_MODE_2D,
+        )
+        group.add_segment(
+            VIEW_MODE_3D,
+            "3D Isometric",
+            icon_name="view_3d",
+            tooltip="Switch to 3D Isometric View",
+            checked=view.view_mode == VIEW_MODE_3D,
+        )
+        group.add_segment(
+            VIEW_MODE_SPLIT,
+            "Split View",
+            icon_name="view_split",
+            tooltip="Switch to Side-by-Side 2D & 3D Split View",
+            checked=view.view_mode == VIEW_MODE_SPLIT,
+        )
+        group.selection_changed.connect(view.set_view_mode)
+        view.view_mode_changed.connect(group.set_current_key)
+        self._view_mode_group = group
+        return group
+
     def get_toolbar_actions(self) -> list[QAction | QWidget]:
-        """Return exclusive view-mode toggles and catalog utility actions for the button bar."""
+        """Return segmented view-mode group and catalog utility actions for the button bar."""
         if not isinstance(self._view, PartsManagerView):
             return []
+        view_mode_group = self._ensure_view_mode_group(self._view)
         return [
-            self._view.action_view_2d,
-            self._view.action_view_3d,
-            self._view.action_view_split,
+            view_mode_group,
             make_toolbar_separator(self._view),
             self._view.action_validate_part,
             self._view.action_reload_catalog,
@@ -170,6 +214,15 @@ class PartsManagerModule(BaseModule):
                 self._engine.part_selected.disconnect(self._view.display_part)
             except (RuntimeError, TypeError):
                 pass
+        if isinstance(self._view, PartsManagerView) and self._view_mode_group is not None:
+            try:
+                self._view_mode_group.selection_changed.disconnect(self._view.set_view_mode)
+                self._view.view_mode_changed.disconnect(self._view_mode_group.set_current_key)
+            except (RuntimeError, TypeError):
+                pass
+            if shiboken6.isValid(self._view_mode_group) and self._view_mode_group.parent() is None:
+                self._view_mode_group.deleteLater()
+        self._view_mode_group = None
         self._dock_toggle_action = None
         self._dock = None
         super().teardown()

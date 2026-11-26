@@ -287,6 +287,62 @@ QToolBar#SFButtonBar QToolButton:checked {
     color: #FFFFFF;
 }
 
+QWidget#SFSegmentedButtonGroup {
+    background-color: transparent;
+    border: none;
+}
+
+QToolBar#SFButtonBar QWidget#SFSegmentedButtonGroup QToolButton,
+QWidget#SFSegmentedButtonGroup QToolButton {
+    background-color: transparent;
+    color: {{text_primary}};
+    border: 1px solid {{border_input}};
+    border-radius: 0px;
+    padding: 4px 10px;
+}
+
+QToolBar#SFButtonBar QWidget#SFSegmentedButtonGroup QToolButton[segmentPosition="left"],
+QWidget#SFSegmentedButtonGroup QToolButton[segmentPosition="left"] {
+    border-top-left-radius: 4px;
+    border-bottom-left-radius: 4px;
+    border-top-right-radius: 0px;
+    border-bottom-right-radius: 0px;
+}
+
+QToolBar#SFButtonBar QWidget#SFSegmentedButtonGroup QToolButton[segmentPosition="middle"],
+QWidget#SFSegmentedButtonGroup QToolButton[segmentPosition="middle"] {
+    border-radius: 0px;
+    border-left: none;
+}
+
+QToolBar#SFButtonBar QWidget#SFSegmentedButtonGroup QToolButton[segmentPosition="right"],
+QWidget#SFSegmentedButtonGroup QToolButton[segmentPosition="right"] {
+    border-top-right-radius: 4px;
+    border-bottom-right-radius: 4px;
+    border-top-left-radius: 0px;
+    border-bottom-left-radius: 0px;
+    border-left: none;
+}
+
+QToolBar#SFButtonBar QWidget#SFSegmentedButtonGroup QToolButton[segmentPosition="only"],
+QWidget#SFSegmentedButtonGroup QToolButton[segmentPosition="only"] {
+    border-radius: 4px;
+}
+
+QToolBar#SFButtonBar QWidget#SFSegmentedButtonGroup QToolButton:hover,
+QWidget#SFSegmentedButtonGroup QToolButton:hover {
+    background-color: {{bg_card}};
+    border-color: {{border_focused}};
+}
+
+QToolBar#SFButtonBar QWidget#SFSegmentedButtonGroup QToolButton:checked,
+QWidget#SFSegmentedButtonGroup QToolButton:checked {
+    background-color: {{bg_card}};
+    border-color: {{border_focused}};
+    color: {{accent_electric}};
+    font-weight: 600;
+}
+
 QGroupBox {
     border: none;
     margin-top: 18px;

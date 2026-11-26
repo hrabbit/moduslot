@@ -6,9 +6,9 @@ from collections.abc import Sequence
 from typing import Any, override
 
 import shiboken6
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QToolBar, QToolButton, QWidget
+from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QToolBar, QToolButton, QWidget
 
 from slotforge.core.config import DEFAULT_RIBBON_STYLE
 from slotforge.ui.icons import IconManager, get_icon_manager
@@ -35,6 +35,157 @@ def make_toolbar_separator(parent: QWidget | None = None) -> QAction:
     separator = QAction(parent)
     separator.setSeparator(True)
     return separator
+
+
+class SFSegmentedButtonGroup(QWidget):
+    """Unified mutually exclusive segmented ``QToolButton`` control for ``SFButtonBar``."""
+
+    selection_changed = Signal(str)
+
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        icon_manager: IconManager | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setObjectName("SFSegmentedButtonGroup")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+
+        self._icon_manager: IconManager = (
+            icon_manager if icon_manager is not None else get_icon_manager()
+        )
+        self._layout = QHBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(0)
+
+        self._button_group = QButtonGroup(self)
+        self._button_group.setExclusive(True)
+
+        self._buttons: dict[str, QToolButton] = {}
+        self._ordered_buttons: list[QToolButton] = []
+
+        self._icon_manager.icons_updated.connect(self.refresh_icons)
+
+    @property
+    def button_group(self) -> QButtonGroup:
+        """Return the underlying exclusive ``QButtonGroup``."""
+        return self._button_group
+
+    @property
+    def buttons(self) -> list[QToolButton]:
+        """Return all segmented ``QToolButton`` instances in left-to-right order."""
+        return list(self._ordered_buttons)
+
+    def button(self, key: str) -> QToolButton | None:
+        """Return the ``QToolButton`` registered under ``key``, or ``None``."""
+        return self._buttons.get(key)
+
+    def current_key(self) -> str | None:
+        """Return the key of the currently checked segment button, or ``None``."""
+        for key, btn in self._buttons.items():
+            if btn.isChecked():
+                return key
+        return None
+
+    def add_segment(
+        self,
+        key: str,
+        text: str,
+        *,
+        icon_name: str = "",
+        tooltip: str = "",
+        checked: bool = False,
+    ) -> QToolButton:
+        """Append a checkable ``QToolButton`` segment and update connected corner styling."""
+        btn = QToolButton(self)
+        btn.setObjectName(f"segment_btn_{key}")
+        btn.setText(text)
+        btn.setCheckable(True)
+        btn.setAutoRaise(False)
+        btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn.setIconSize(BUTTON_BAR_ICON_SIZE)
+        if tooltip:
+            btn.setToolTip(tooltip)
+        if icon_name:
+            btn.setProperty("sf_icon_name", icon_name)
+
+        self._button_group.addButton(btn)
+        self._layout.addWidget(btn)
+        self._buttons[key] = btn
+        self._ordered_buttons.append(btn)
+        self._update_segment_positions()
+
+        btn.toggled.connect(
+            lambda is_checked, seg_key=key: self._on_segment_toggled(seg_key, is_checked)
+        )
+        if checked:
+            btn.setChecked(True)
+        self._tint_button(btn)
+        return btn
+
+    def set_current_key(self, key: str) -> None:
+        """Select the segment for ``key`` programmatically without emitting duplicate signals."""
+        target = self._buttons.get(key)
+        if target is None or not shiboken6.isValid(target):
+            return
+        if target.isChecked():
+            self._tint_button(target)
+            return
+        prev_block = self.blockSignals(True)
+        try:
+            target.setChecked(True)
+        finally:
+            self.blockSignals(prev_block)
+        self.refresh_icons()
+
+    def _on_segment_toggled(self, key: str, is_checked: bool) -> None:
+        btn = self._buttons.get(key)
+        if btn is not None and shiboken6.isValid(btn):
+            self._tint_button(btn)
+        if is_checked:
+            self.selection_changed.emit(key)
+
+    def _update_segment_positions(self) -> None:
+        count = len(self._ordered_buttons)
+        for idx, btn in enumerate(self._ordered_buttons):
+            if count == 1:
+                pos = "only"
+            elif idx == 0:
+                pos = "left"
+            elif idx == count - 1:
+                pos = "right"
+            else:
+                pos = "middle"
+            btn.setProperty("segmentPosition", pos)
+            style = btn.style()
+            if style is not None:
+                style.unpolish(btn)
+                style.polish(btn)
+
+    def _tint_button(self, btn: QToolButton) -> None:
+        if not shiboken6.isValid(btn):
+            return
+        icon_name = btn.property("sf_icon_name")
+        if isinstance(icon_name, str) and icon_name.strip():
+            token = "accent-electric" if btn.isChecked() else "text-primary"
+            btn.setIcon(
+                self._icon_manager.get_icon(
+                    icon_name.strip(),
+                    color_token=token,
+                    size=btn.iconSize(),
+                )
+            )
+
+    def refresh_icons(self) -> None:
+        """Re-tint all segment icons to match the active theme and checked states."""
+        if not shiboken6.isValid(self):
+            return
+        for btn in self._ordered_buttons:
+            self._tint_button(btn)
+        self.update()
+
+
+SegmentedButtonGroup = SFSegmentedButtonGroup
 
 
 class SFButtonBar(QToolBar):
@@ -138,6 +289,9 @@ class SFButtonBar(QToolBar):
             return
         for action in self._registered_actions:
             self._tint_action_icon(action)
+        for widget in self._injected_widgets:
+            if shiboken6.isValid(widget) and isinstance(widget, SFSegmentedButtonGroup):
+                widget.refresh_icons()
         self.update()
 
     def set_button_style(self, style_mode: str | Qt.ToolButtonStyle) -> None:

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import shiboken6
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QUrl, Slot
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QUrl, Signal, Slot
 from PySide6.QtGui import (
     QAction,
     QBrush,
@@ -29,7 +29,6 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
-    QPushButton,
     QScrollArea,
     QSplitter,
     QTableWidget,
@@ -934,6 +933,8 @@ class Blueprint3DCanvas(QWidget):
 class PartsManagerView(BaseView):
     """Universal Parts Catalog navigation tree and dual 2D/3D technical blueprint inspector."""
 
+    view_mode_changed = Signal(str)
+
     def __init__(
         self,
         engine: PartsManagerEngine,
@@ -1089,33 +1090,12 @@ class PartsManagerView(BaseView):
         canvas_layout.setContentsMargins(16, 12, 16, 24)
         canvas_layout.setSpacing(16)
 
-        # Top Section: View mode toggles + dual 2D / 3D schematics
+        # Top Section: Dual 2D / 3D schematics (view mode controlled via top toolbar)
         self.schematics_section = QWidget(self.central_scroll_content)
         self.schematics_section.setObjectName("SchematicsSection")
         schematics_layout = QVBoxLayout(self.schematics_section)
         schematics_layout.setContentsMargins(0, 0, 0, 0)
-        schematics_layout.setSpacing(8)
-
-        toggle_bar = QHBoxLayout()
-        toggle_bar.setSpacing(6)
-        self.btn_mode_2d = QPushButton("2D CAD Schematic", self.schematics_section)
-        self.btn_mode_2d.setCheckable(True)
-        self.btn_mode_2d.clicked.connect(lambda: self.set_view_mode(VIEW_MODE_2D))
-
-        self.btn_mode_3d = QPushButton("3D Isometric View", self.schematics_section)
-        self.btn_mode_3d.setCheckable(True)
-        self.btn_mode_3d.clicked.connect(lambda: self.set_view_mode(VIEW_MODE_3D))
-
-        self.btn_mode_split = QPushButton("Split View", self.schematics_section)
-        self.btn_mode_split.setCheckable(True)
-        self.btn_mode_split.setChecked(True)
-        self.btn_mode_split.clicked.connect(lambda: self.set_view_mode(VIEW_MODE_SPLIT))
-
-        toggle_bar.addWidget(self.btn_mode_2d)
-        toggle_bar.addWidget(self.btn_mode_3d)
-        toggle_bar.addWidget(self.btn_mode_split)
-        toggle_bar.addStretch(1)
-        schematics_layout.addLayout(toggle_bar)
+        schematics_layout.setSpacing(0)
 
         initial_tokens = self._theme_manager.get_tokens()
         self.blueprint_splitter = QSplitter(Qt.Orientation.Horizontal, self.schematics_section)
@@ -1270,12 +1250,14 @@ class PartsManagerView(BaseView):
 
         self.action_view_2d = QAction("2D Schematic", self)
         self.action_view_2d.setCheckable(True)
+        self.action_view_2d.setToolTip("Switch to 2D Blueprint Schematic View")
         self.action_view_2d.setProperty("sf_icon_name", "view_2d")
         self.action_view_2d.triggered.connect(lambda: self.set_view_mode(VIEW_MODE_2D))
         self.view_mode_action_group.addAction(self.action_view_2d)
 
         self.action_view_3d = QAction("3D Isometric", self)
         self.action_view_3d.setCheckable(True)
+        self.action_view_3d.setToolTip("Switch to 3D Isometric View")
         self.action_view_3d.setProperty("sf_icon_name", "view_3d")
         self.action_view_3d.triggered.connect(lambda: self.set_view_mode(VIEW_MODE_3D))
         self.view_mode_action_group.addAction(self.action_view_3d)
@@ -1283,6 +1265,7 @@ class PartsManagerView(BaseView):
         self.action_view_split = QAction("Split View", self)
         self.action_view_split.setCheckable(True)
         self.action_view_split.setChecked(True)
+        self.action_view_split.setToolTip("Switch to Side-by-Side 2D & 3D Split View")
         self.action_view_split.setProperty("sf_icon_name", "view_split")
         self.action_view_split.triggered.connect(lambda: self.set_view_mode(VIEW_MODE_SPLIT))
         self.view_mode_action_group.addAction(self.action_view_split)
@@ -1357,15 +1340,13 @@ class PartsManagerView(BaseView):
             raise ValueError(msg)
 
         self._view_mode = normalized
-        self.btn_mode_2d.setChecked(normalized == VIEW_MODE_2D)
-        self.btn_mode_3d.setChecked(normalized == VIEW_MODE_3D)
-        self.btn_mode_split.setChecked(normalized == VIEW_MODE_SPLIT)
         self.action_view_2d.setChecked(normalized == VIEW_MODE_2D)
         self.action_view_3d.setChecked(normalized == VIEW_MODE_3D)
         self.action_view_split.setChecked(normalized == VIEW_MODE_SPLIT)
 
         self.canvas_2d.setVisible(normalized in {VIEW_MODE_2D, VIEW_MODE_SPLIT})
         self.canvas_3d.setVisible(normalized in {VIEW_MODE_3D, VIEW_MODE_SPLIT})
+        self.view_mode_changed.emit(normalized)
 
     @Slot(int)
     def on_catalog_reindexed(self, _count: int) -> None:
