@@ -51,39 +51,60 @@ def test_general_tab_languages_themes_and_roundtrip(
     qtbot: QtBot,
     isolated_runtime_root: Path,
 ) -> None:
-    """GeneralTab discovers user languages/themes and round-trips selections."""
+    """GeneralTab discovers languages, custom styles/palettes, applies live, and persists."""
     langs_dir = isolated_runtime_root / "languages"
     (langs_dir / "de").mkdir(parents=True, exist_ok=True)
     (langs_dir / "fr.json").write_text("{}", encoding="utf-8")
 
     themes_dir = isolated_runtime_root / "themes"
     themes_dir.mkdir(parents=True, exist_ok=True)
-    (themes_dir / "MidnightBlue.qss").write_text("QWidget {}", encoding="utf-8")
+    (themes_dir / "MidnightBlue.qss").write_text(
+        "QWidget { background: {{bg_canvas}}; }",
+        encoding="utf-8",
+    )
+    (themes_dir / "nord.palette.json").write_text(
+        '{"name": "Nord", "tokens": {"bg-canvas": "#2E3440"}}',
+        encoding="utf-8",
+    )
 
+    cfg_mgr = ConfigManager()
     theme_mgr = ThemeManager()
-    tab = GeneralTab(theme_manager=theme_mgr)
+    applied_events: list[tuple[str, str]] = []
+    theme_mgr.theme_changed.connect(lambda style, mode: applied_events.append((style, mode)))
+
+    tab = GeneralTab(theme_manager=theme_mgr, config_manager=cfg_mgr)
     qtbot.addWidget(tab)
 
     lang_items = [tab.language_combo.itemData(i) for i in range(tab.language_combo.count())]
     assert lang_items == ["en", "de", "fr"]
 
-    theme_items = [tab.theme_combo.itemText(i) for i in range(tab.theme_combo.count())]
-    assert "Modern Dark" in theme_items
-    assert "MidnightBlue" in theme_items
+    style_items = [tab.style_combo.itemText(i) for i in range(tab.style_combo.count())]
+    assert "Modern" in style_items
+    assert "MidnightBlue" in style_items
+
+    mode_items = [tab.color_mode_combo.itemText(i) for i in range(tab.color_mode_combo.count())]
+    assert mode_items == ["System", "Dark", "Light", "High Contrast", "Nord"]
 
     tab.load_from_config(
-        {
-            "units": "imperial",
-            "language": "es",
-            "theme": "Modern Light",
-        }
+        {"units": "imperial", "language": "es"},
+        {"style": "Modern", "color_mode": "Light"},
     )
-    exported = tab.export_config()
-    assert exported == {
-        "units": "imperial",
-        "language": "es",
-        "theme": "Modern Light",
-    }
+    # Programmatic load does not trigger spurious apply_theme calls
+    assert applied_events == []
+    assert tab.export_config() == {"units": "imperial", "language": "es"}
+    assert tab.export_appearance_config() == {"style": "Modern", "color_mode": "Light"}
+
+    # Changing Color Scheme combo triggers live theme apply and persists to ConfigManager
+    tab.color_mode_combo.setCurrentText("Nord")
+    assert applied_events[-1] == ("Modern", "Nord")
+    assert cfg_mgr.get("appearance", "style") == "Modern"
+    assert cfg_mgr.get("appearance", "color_mode") == "Nord"
+
+    # Changing Theme / Style combo triggers live theme apply and persists to ConfigManager
+    tab.style_combo.setCurrentText("MidnightBlue")
+    assert applied_events[-1] == ("MidnightBlue", "Nord")
+    assert cfg_mgr.get("appearance", "style") == "MidnightBlue"
+    assert cfg_mgr.get("appearance", "color_mode") == "Nord"
 
     # Refreshing preserves current selections when still available
     tab.language_combo.setCurrentIndex(tab.language_combo.findData("de"))
@@ -91,7 +112,8 @@ def test_general_tab_languages_themes_and_roundtrip(
     assert tab.language_combo.currentData() == "de"
 
     tab.refresh_themes()
-    assert tab.theme_combo.currentText() == "Modern Light"
+    assert tab.style_combo.currentText() == "MidnightBlue"
+    assert tab.color_mode_combo.currentText() == "Nord"
 
 
 def test_mqtt_tab_host_presets_custom_ip_validation_and_port_limits(qtbot: QtBot) -> None:
@@ -392,14 +414,14 @@ def test_preferences_dialog_apply_ok_cancel_and_live_propagation(
         order_events: list[list[str]] = []
         badge_events: list[tuple[str, str]] = []
         toast_events: list[tuple[str, str, str]] = []
-        theme_events: list[str] = []
+        theme_events: list[tuple[str, str]] = []
 
         bus.units_changed.connect(units_events.append)
         bus.language_changed.connect(lang_events.append)
         bus.module_order_changed.connect(order_events.append)
         bus.status_badge_updated.connect(lambda k, v: badge_events.append((k, v)))
         bus.toast_requested.connect(lambda t, m, lvl: toast_events.append((t, m, lvl)))
-        theme_mgr.theme_changed.connect(theme_events.append)
+        theme_mgr.theme_changed.connect(lambda style, mode: theme_events.append((style, mode)))
 
         # Invalid custom IP blocks Apply and switches to MQTT tab
         dialog.mqtt_tab.host_combo.setCurrentIndex(dialog.mqtt_tab.host_combo.findData("custom"))
@@ -408,7 +430,7 @@ def test_preferences_dialog_apply_ok_cancel_and_live_propagation(
         assert dialog.tabs.currentWidget() is dialog.mqtt_tab
         assert toast_events[-1][2] == "warning"
 
-        # Fix custom IP and change general + module order settings
+        # Fix custom IP and change general + appearance + module order settings
         dialog.mqtt_tab.auto_start_checkbox.setChecked(False)
         dialog.mqtt_tab.custom_ip_edit.setText("10.0.0.5")
         dialog.mqtt_tab.port_spinbox.setValue(1885)
@@ -418,8 +440,8 @@ def test_preferences_dialog_apply_ok_cancel_and_live_propagation(
         dialog.general_tab.language_combo.setCurrentIndex(
             dialog.general_tab.language_combo.findData("fr")
         )
-        dialog.general_tab.theme_combo.setCurrentIndex(
-            dialog.general_tab.theme_combo.findText("Modern Light")
+        dialog.general_tab.color_mode_combo.setCurrentIndex(
+            dialog.general_tab.color_mode_combo.findText("Light")
         )
         assert dialog.modules_tab.move_module(1, 0) is True
         assert dialog.module_preferences_tab.active_module_ids == ["beta", "alpha"]
@@ -427,8 +449,9 @@ def test_preferences_dialog_apply_ok_cancel_and_live_propagation(
         # Click Apply -> persists and propagates without closing
         qtbot.mouseClick(dialog.apply_button, Qt.MouseButton.LeftButton)
 
-        assert theme_mgr.current_theme == "Modern Light"
-        assert theme_events == ["Modern Light"]
+        assert theme_mgr.current_style == "Modern"
+        assert theme_mgr.current_color_mode == "Light"
+        assert ("Modern", "Light") in theme_events
         assert i18n.current_language == "fr"
         assert lang_events == ["fr"]
         assert units_events == ["imperial"]
@@ -441,7 +464,10 @@ def test_preferences_dialog_apply_ok_cancel_and_live_propagation(
         assert saved_on_disk["general"] == {
             "units": "imperial",
             "language": "fr",
-            "theme": "Modern Light",
+        }
+        assert saved_on_disk["appearance"] == {
+            "style": "Modern",
+            "color_mode": "Light",
         }
         assert saved_on_disk["mqtt"] == {
             "enabled": True,
@@ -465,13 +491,17 @@ def test_preferences_dialog_apply_ok_cancel_and_live_propagation(
         qtbot.mouseClick(dialog.ok_button, Qt.MouseButton.LeftButton)
         assert dialog.result() == QDialog.DialogCode.Accepted
 
-        # Cancel button rejects without saving changes
+        # Cancel button rejects without saving changes and reverts live theme preview
         dialog.general_tab.units_combo.setCurrentIndex(
             dialog.general_tab.units_combo.findData("metric")
         )
+        dialog.general_tab.color_mode_combo.setCurrentText("High Contrast")
+        assert theme_mgr.current_color_mode == "High Contrast"
         qtbot.mouseClick(dialog.cancel_button, Qt.MouseButton.LeftButton)
         assert dialog.result() == QDialog.DialogCode.Rejected
         assert cfg_mgr.load_config()["general"]["units"] == "imperial"
+        assert theme_mgr.current_color_mode == "Light"
+        assert cfg_mgr.load_config()["appearance"]["color_mode"] == "Light"
 
 
 def test_main_window_preferences_bindings(

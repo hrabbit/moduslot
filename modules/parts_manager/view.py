@@ -894,7 +894,7 @@ class PartsManagerView(BaseView):
         self._build_ui()
         self._build_ribbon_actions()
         self._theme_manager.theme_changed.connect(self._on_theme_changed)
-        self.apply_theme(self._theme_manager.current_theme)
+        self.apply_theme(self._theme_manager.current_color_mode)
 
     @property
     def view_mode(self) -> str:
@@ -911,11 +911,11 @@ class PartsManagerView(BaseView):
         """Return the ``ThemeManager`` driving this view's palette."""
         return self._theme_manager
 
-    @Slot(str)
-    def _on_theme_changed(self, theme_name: str) -> None:
+    @Slot(str, str)
+    def _on_theme_changed(self, _style: str, color_mode: str) -> None:
         if not shiboken6.isValid(self):
             return
-        self.apply_theme(theme_name)
+        self.apply_theme(color_mode)
 
     def apply_theme(self, theme_name: str | None = None) -> None:
         """Apply design tokens from ``ThemeManager`` to both canvases and the dock."""

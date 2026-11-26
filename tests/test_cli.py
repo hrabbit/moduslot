@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QApplication
 
 from slotforge.__main__ import bootstrap_application, build_parser, main
 from slotforge.core.logger import ROOT_LOGGER_NAME
-from slotforge.core.theme import DEFAULT_THEME, get_theme_manager
+from slotforge.core.theme import DEFAULT_COLOR_MODE, DEFAULT_STYLE, get_theme_manager
 from slotforge.services.mqtt_service import get_mqtt_service
 
 
@@ -47,8 +47,9 @@ def test_bootstrap_application_initializes_services_theme_and_window(
     assert app is qapp
     assert app.applicationName() == "SlotForge"
     assert app.applicationVersion() == "1.2.0"
-    assert get_theme_manager().current_theme == DEFAULT_THEME
-    assert "#0B0F19" in app.styleSheet()
+    assert get_theme_manager().current_style == DEFAULT_STYLE
+    assert get_theme_manager().current_color_mode == DEFAULT_COLOR_MODE
+    assert app.styleSheet() != ""
     assert get_mqtt_service().status == "disconnected"
     window.close()
 
@@ -72,14 +73,15 @@ def test_bootstrap_application_respects_debug_and_theme_overrides(
     assert get_theme_manager().current_theme == "Modern Light"
     window.close()
 
-    # Unknown theme falls back cleanly to DEFAULT_THEME
+    # Unknown theme falls back cleanly to DEFAULT_STYLE / DEFAULT_COLOR_MODE
     _app2, window2 = bootstrap_application(
         [],
         theme="NonExistent Theme",
         no_mqtt=True,
         search_dirs=[],
     )
-    assert get_theme_manager().current_theme == DEFAULT_THEME
+    assert get_theme_manager().current_style == DEFAULT_STYLE
+    assert get_theme_manager().current_color_mode == DEFAULT_COLOR_MODE
     window2.close()
 
 

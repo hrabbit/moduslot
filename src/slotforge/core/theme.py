@@ -1,10 +1,15 @@
-"""Theme manager and dynamic QSS styling subsystem for SlotForge."""
+"""Decoupled two-tier theme engine, palette manager, and OS mode detection for SlotForge."""
 
 from __future__ import annotations
 
+import json
+import re
 import threading
+from pathlib import Path
+from typing import Any
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication
 
 from slotforge.core import paths
@@ -12,14 +17,18 @@ from slotforge.core.logger import get_logger
 
 _logger = get_logger("core.theme")
 
+DEFAULT_STYLE = "Modern"
+DEFAULT_COLOR_MODE = "System"
 DEFAULT_THEME = "Modern Dark"
 
-_THEME_TOKENS: dict[str, dict[str, str]] = {
-    "Modern Dark": {
+SYSTEM_COLOR_MODE = "System"
+
+_BUILTIN_COLOR_PALETTES: dict[str, dict[str, str]] = {
+    "Dark": {
         "bg_canvas": "#0B0F19",
         "bg_surface": "#111827",
         "bg_card": "#1F2937",
-        "border_subtle": "#374151",
+        "border_subtle": "#1F2937",
         "border_focused": "#38BDF8",
         "text_primary": "#F9FAFB",
         "text_secondary": "#9CA3AF",
@@ -28,14 +37,14 @@ _THEME_TOKENS: dict[str, dict[str, str]] = {
         "accent_warning": "#F59E0B",
         "accent_danger": "#EF4444",
     },
-    "Modern Light": {
-        "bg_canvas": "#F8FAFC",
+    "Light": {
+        "bg_canvas": "#F3F4F6",
         "bg_surface": "#FFFFFF",
-        "bg_card": "#F1F5F9",
-        "border_subtle": "#CBD5E1",
+        "bg_card": "#F9FAFB",
+        "border_subtle": "#E5E7EB",
         "border_focused": "#0284C7",
-        "text_primary": "#0F172A",
-        "text_secondary": "#475569",
+        "text_primary": "#111827",
+        "text_secondary": "#6B7280",
         "accent_electric": "#0284C7",
         "accent_success": "#059669",
         "accent_warning": "#D97706",
@@ -44,11 +53,11 @@ _THEME_TOKENS: dict[str, dict[str, str]] = {
     "High Contrast": {
         "bg_canvas": "#000000",
         "bg_surface": "#000000",
-        "bg_card": "#0A0A0A",
+        "bg_card": "#121212",
         "border_subtle": "#FFFFFF",
         "border_focused": "#00FFFF",
         "text_primary": "#FFFFFF",
-        "text_secondary": "#00FFFF",
+        "text_secondary": "#E0E0E0",
         "accent_electric": "#00FFFF",
         "accent_success": "#00FF00",
         "accent_warning": "#FFFF00",
@@ -56,223 +65,518 @@ _THEME_TOKENS: dict[str, dict[str, str]] = {
     },
 }
 
-_QSS_TEMPLATE = """/* SlotForge Theme: {name} */
-QMainWindow, QDialog {{
-    background-color: {bg_canvas};
-    color: {text_primary};
-}}
+_LEGACY_THEME_MAP: dict[str, tuple[str, str]] = {
+    "Modern Dark": ("Modern", "Dark"),
+    "Modern Light": ("Modern", "Light"),
+    "High Contrast": ("Modern", "High Contrast"),
+}
 
-QWidget {{
-    background-color: {bg_surface};
-    color: {text_primary};
-}}
+_TOKEN_PATTERN = re.compile(r"\{\{\s*([a-zA-Z0-9_-]+)\s*\}\}")
 
-QFrame {{
-    background-color: {bg_card};
-    border: 1px solid {border_subtle};
+_MODERN_QSS_TEMPLATE = """/* SlotForge Theme: {{style}} ({{color_mode}}) */
+QMainWindow, QDialog {
+    background-color: {{bg_canvas}};
+    color: {{text_primary}};
+}
+
+QWidget {
+    background-color: {{bg_surface}};
+    color: {{text_primary}};
+}
+
+QFrame {
+    background-color: {{bg_card}};
+    border: none;
     border-radius: 6px;
-}}
+}
 
-QGroupBox {{
-    border: 1px solid {border_subtle};
-    border-radius: 6px;
+QWidget#NavSidebar {
+    background-color: {{bg_surface}};
+    border-right: 1px solid {{border_subtle}};
+    border-top: none;
+    border-bottom: none;
+    border-left: none;
+}
+
+QWidget#ContextualRibbon {
+    background-color: {{bg_surface}};
+    border-bottom: 1px solid {{border_subtle}};
+    border-top: none;
+    border-left: none;
+    border-right: none;
+}
+
+QGroupBox {
+    border: none;
     margin-top: 18px;
     padding-top: 12px;
-    background-color: {bg_surface};
-}}
+    background-color: transparent;
+}
 
-QGroupBox::title {{
+QGroupBox::title {
     subcontrol-origin: margin;
     subcontrol-position: top left;
-    left: 12px;
-    padding: 0 6px;
-    color: {text_primary};
+    left: 0px;
+    padding: 0px 0px 4px 0px;
+    color: {{text_secondary}};
     font-weight: 600;
-    background-color: {bg_surface};
-}}
-
-QLabel {{
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    border-bottom: 1px solid {{border_subtle}};
     background-color: transparent;
-    color: {text_primary};
-}}
+}
 
-QLabel[role="secondary"] {{
-    color: {text_secondary};
-}}
+QLabel {
+    background-color: transparent;
+    color: {{text_primary}};
+}
 
-QPushButton {{
-    background-color: {bg_card};
-    color: {text_primary};
-    border: 1px solid {border_subtle};
+QLabel[role="secondary"] {
+    color: {{text_secondary}};
+}
+
+QPushButton {
+    background-color: {{bg_card}};
+    color: {{text_primary}};
+    border: 1px solid {{border_subtle}};
     border-radius: 4px;
     padding: 6px 12px;
-}}
+}
 
-QPushButton:hover {{
-    border-color: {border_focused};
-}}
+QPushButton:hover {
+    border-color: {{border_focused}};
+}
 
-QPushButton[accent="primary"] {{
-    background-color: {accent_electric};
-    border-color: {border_focused};
+QPushButton[accent="primary"] {
+    background-color: {{accent_electric}};
+    border-color: {{border_focused}};
     color: #FFFFFF;
-}}
+}
 
-QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QSpinBox {{
-    background-color: {bg_card};
-    color: {text_primary};
-    border: 1px solid {border_subtle};
+QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QSpinBox {
+    background-color: {{bg_card}};
+    color: {{text_primary}};
+    border: 1px solid {{border_subtle}};
     border-radius: 4px;
     padding: 4px 8px;
-}}
+}
 
-QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QSpinBox:focus {{
-    border: 1px solid {border_focused};
-}}
+QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QSpinBox:focus {
+    border: 1px solid {{border_focused}};
+}
 
-QLineEdit:disabled {{
-    background-color: {bg_surface};
-    color: {text_secondary};
-}}
+QLineEdit:disabled {
+    background-color: {{bg_surface}};
+    color: {{text_secondary}};
+}
 
-QStatusBar {{
-    background-color: {bg_surface};
-    color: {text_secondary};
-    border-top: 1px solid {border_subtle};
-}}
+QStatusBar, QStatusBar#AppStatusBar {
+    background-color: {{bg_surface}};
+    color: {{text_secondary}};
+    border-top: 1px solid {{border_subtle}};
+    border-bottom: none;
+    border-left: none;
+    border-right: none;
+}
 
-QDockWidget {{
-    background-color: {bg_surface};
-    color: {text_primary};
-    border-left: 1px solid {border_subtle};
-}}
+QDockWidget {
+    background-color: {{bg_surface}};
+    color: {{text_primary}};
+    border-left: 1px solid {{border_subtle}};
+    border-right: none;
+    border-top: none;
+    border-bottom: none;
+}
 
-QDockWidget::title {{
-    background-color: {bg_card};
-    color: {text_primary};
+QDockWidget::title {
+    background-color: {{bg_card}};
+    color: {{text_primary}};
     text-align: left;
     padding: 5px 10px;
     min-height: 20px;
     max-height: 30px;
     font-weight: 600;
-    border-bottom: 1px solid {border_subtle};
-}}
+    border-bottom: 1px solid {{border_subtle}};
+}
 
-QDockWidget::close-button, QDockWidget::float-button {{
+QDockWidget::close-button, QDockWidget::float-button {
     background-color: transparent;
     border: 1px solid transparent;
     border-radius: 3px;
     padding: 2px;
     subcontrol-origin: padding;
-}}
+}
 
-QDockWidget::close-button:hover, QDockWidget::float-button:hover {{
-    background-color: {bg_surface};
-    border-color: {border_focused};
-}}
+QDockWidget::close-button:hover, QDockWidget::float-button:hover {
+    background-color: {{bg_surface}};
+    border-color: {{border_focused}};
+}
 
-QScrollArea {{
-    background-color: {bg_surface};
+QScrollArea,
+QScrollArea > QWidget,
+QScrollArea > QWidget > QWidget,
+QListWidget,
+QTreeWidget,
+QTableView,
+QTableWidget {
     border: none;
-}}
+    background: transparent;
+    color: {{text_primary}};
+}
 
-QTableWidget, QTreeWidget {{
-    background-color: {bg_surface};
-    alternate-background-color: {bg_card};
-    color: {text_primary};
-    gridline-color: {border_subtle};
-    border: 1px solid {border_subtle};
-    selection-background-color: {accent_electric};
+QTableView, QTableWidget {
+    alternate-background-color: {{bg_card}};
+    gridline-color: {{border_subtle}};
+    selection-background-color: {{accent_electric}};
     selection-color: #FFFFFF;
-}}
+}
 
-QHeaderView::section {{
-    background-color: {bg_card};
-    color: {text_secondary};
-    border: 1px solid {border_subtle};
-    padding: 4px 6px;
+QTreeWidget, QListWidget {
+    alternate-background-color: {{bg_card}};
+    selection-background-color: {{accent_electric}};
+    selection-color: #FFFFFF;
+}
+
+QHeaderView::section {
+    background-color: {{bg_card}};
+    color: {{text_secondary}};
+    border: none;
+    border-bottom: 1px solid {{border_subtle}};
+    padding: 6px 10px;
     font-weight: 600;
-}}
+}
 
-QWidget[status="success"] {{
-    color: {accent_success};
-}}
+QWidget[status="success"] {
+    color: {{accent_success}};
+}
 
-QWidget[status="warning"] {{
-    color: {accent_warning};
-}}
+QWidget[status="warning"] {
+    color: {{accent_warning}};
+}
 
-QWidget[status="danger"] {{
-    color: {accent_danger};
-}}
+QWidget[status="danger"] {
+    color: {{accent_danger}};
+}
 """
 
 
-def _render_builtin_qss(theme_name: str) -> str:
-    """Render a built-in theme's QSS stylesheet from its design tokens."""
-    tokens = _THEME_TOKENS[theme_name]
-    return _QSS_TEMPLATE.format(name=theme_name, **tokens)
+def resolve_system_color_mode() -> str:
+    """Resolve the active OS color scheme via Qt ``styleHints()``, defaulting to ``'Dark'``."""
+    hints = QGuiApplication.styleHints()
+    if hints is not None:
+        scheme = hints.colorScheme()
+        if scheme == Qt.ColorScheme.Dark:
+            return "Dark"
+        if scheme == Qt.ColorScheme.Light:
+            return "Light"
+    return "Dark"
+
+
+def _normalize_token_key(key: str) -> str:
+    """Normalize kebab-case palette keys (e.g. ``bg-canvas``) to snake_case."""
+    return key.strip().replace("-", "_")
+
+
+def _strip_style_suffix(path: Path) -> str:
+    """Return the display name for a ``*.qss`` or ``*.theme.qss`` stylesheet file."""
+    name = path.name
+    if name.endswith(".theme.qss"):
+        return name[: -len(".theme.qss")]
+    return path.stem
+
+
+def _strip_palette_suffix(path: Path) -> str:
+    """Return the fallback display name for a ``*.palette.json`` or ``*.colors.json`` file."""
+    name = path.name
+    for suffix in (".palette.json", ".colors.json"):
+        if name.endswith(suffix):
+            return name[: -len(suffix)]
+    return path.stem
+
+
+def _parse_palette_file(path: Path) -> tuple[str, dict[str, str]] | None:
+    """Parse a user JSON palette file into ``(palette_name, normalized_tokens)``."""
+    try:
+        raw: Any = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        _logger.warning("Skipping invalid palette file %s: %s", path, exc)
+        return None
+
+    if not isinstance(raw, dict):
+        _logger.warning("Skipping palette file %s: root must be a JSON object.", path)
+        return None
+
+    name_val = raw.get("name")
+    palette_name = (
+        name_val.strip()
+        if isinstance(name_val, str) and name_val.strip()
+        else _strip_palette_suffix(path)
+    )
+
+    tokens_raw = raw.get("tokens")
+    if not isinstance(tokens_raw, dict):
+        tokens_raw = {k: v for k, v in raw.items() if k != "name" and isinstance(v, str)}
+
+    tokens: dict[str, str] = {}
+    for key, val in tokens_raw.items():
+        if isinstance(key, str) and isinstance(val, str) and val.strip():
+            tokens[_normalize_token_key(key)] = val.strip()
+
+    if not tokens:
+        _logger.warning("Skipping palette file %s: no valid color tokens found.", path)
+        return None
+
+    return palette_name, tokens
+
+
+def _discover_user_styles() -> dict[str, Path]:
+    """Scan ``paths.get_themes_dir()`` for custom ``*.qss`` and ``*.theme.qss`` files."""
+    styles: dict[str, Path] = {}
+    themes_dir = paths.get_themes_dir()
+    if not themes_dir.is_dir():
+        return styles
+
+    for qss_file in sorted(themes_dir.glob("*.qss")):
+        if not qss_file.is_file():
+            continue
+        style_name = _strip_style_suffix(qss_file)
+        if style_name and style_name not in styles:
+            styles[style_name] = qss_file
+    return styles
+
+
+def _discover_user_palettes() -> dict[str, dict[str, str]]:
+    """Scan ``paths.get_themes_dir()`` for ``*.palette.json`` and ``*.colors.json`` files."""
+    palettes: dict[str, dict[str, str]] = {}
+    themes_dir = paths.get_themes_dir()
+    if not themes_dir.is_dir():
+        return palettes
+
+    candidates = sorted(
+        list(themes_dir.glob("*.palette.json")) + list(themes_dir.glob("*.colors.json"))
+    )
+    for palette_file in candidates:
+        if not palette_file.is_file():
+            continue
+        parsed = _parse_palette_file(palette_file)
+        if parsed is None:
+            continue
+        name, tokens = parsed
+        if name in palettes:
+            palettes[name].update(tokens)
+        else:
+            palettes[name] = tokens
+    return palettes
+
+
+def _interpolate_tokens(
+    template: str,
+    tokens: dict[str, str],
+    *,
+    style_name: str,
+    color_mode: str,
+) -> str:
+    """Replace ``{{token}}`` placeholders in ``template`` using ``tokens`` and metadata."""
+    lookup = dict(tokens)
+    lookup["style"] = style_name
+    lookup["color_mode"] = color_mode
+
+    def _replace(match: re.Match[str]) -> str:
+        key = _normalize_token_key(match.group(1))
+        return lookup.get(key, match.group(0))
+
+    return _TOKEN_PATTERN.sub(_replace, template)
 
 
 class ThemeManager(QObject):
-    """Manages built-in and user-defined QSS themes with live application switching."""
+    """Two-tier theme manager separating structural QSS styles from color palettes."""
 
-    theme_changed = Signal(str)
+    theme_changed = Signal(str, str)
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
-        self._current_theme: str = DEFAULT_THEME
+        self._current_style: str = DEFAULT_STYLE
+        self._current_color_mode: str = DEFAULT_COLOR_MODE
+        self._system_listener_connected: bool = False
+        self._connect_system_color_listener()
+
+    def _connect_system_color_listener(self) -> None:
+        """Listen to OS color scheme changes when a QGuiApplication is active."""
+        if self._system_listener_connected:
+            return
+        hints = QGuiApplication.styleHints()
+        if hints is not None:
+            hints.colorSchemeChanged.connect(self._on_system_color_scheme_changed)
+            self._system_listener_connected = True
+
+    def _on_system_color_scheme_changed(self, _scheme: Qt.ColorScheme) -> None:
+        """Re-apply the active stylesheet automatically when OS theme changes in System mode."""
+        if self._current_color_mode == SYSTEM_COLOR_MODE:
+            self.apply_theme(self._current_style, SYSTEM_COLOR_MODE)
+
+    @property
+    def current_style(self) -> str:
+        """Return the currently active structural QSS style name."""
+        return self._current_style
+
+    @property
+    def current_color_mode(self) -> str:
+        """Return the currently selected color mode (including ``'System'``)."""
+        return self._current_color_mode
+
+    @property
+    def effective_color_mode(self) -> str:
+        """Return the concrete palette name active right now (resolving ``'System'``)."""
+        if self._current_color_mode == SYSTEM_COLOR_MODE:
+            return resolve_system_color_mode()
+        return self._current_color_mode
 
     @property
     def current_theme(self) -> str:
-        """Return the name of the currently active theme."""
-        return self._current_theme
+        """Return a legacy-compatible combined theme label for the active selection."""
+        if self._current_style == DEFAULT_STYLE:
+            if self._current_color_mode == "Dark":
+                return "Modern Dark"
+            if self._current_color_mode == "Light":
+                return "Modern Light"
+            if self._current_color_mode == "High Contrast":
+                return "High Contrast"
+            return f"{self._current_style} ({self._current_color_mode})"
+        return self._current_style
 
-    def get_tokens(self, theme_name: str | None = None) -> dict[str, str]:
-        """Return a copy of the design token dictionary for ``theme_name`` or active theme."""
-        name = theme_name if theme_name is not None else self._current_theme
-        if name in _THEME_TOKENS:
-            return dict(_THEME_TOKENS[name])
-        return dict(_THEME_TOKENS[DEFAULT_THEME])
+    def get_available_styles(self) -> list[str]:
+        """Return built-in style names combined with user ``*.qss`` / ``*.theme.qss`` files."""
+        styles = [DEFAULT_STYLE]
+        for name in _discover_user_styles():
+            if name not in styles:
+                styles.append(name)
+        return styles
+
+    def get_available_color_modes(self) -> list[str]:
+        """Return ``System``, built-in color palettes, and discovered user JSON palettes."""
+        modes = [SYSTEM_COLOR_MODE, *_BUILTIN_COLOR_PALETTES.keys()]
+        for name in _discover_user_palettes():
+            if name not in modes:
+                modes.append(name)
+        return modes
 
     def get_available_themes(self) -> list[str]:
-        """Return built-in theme names combined with discovered user ``.qss`` themes."""
-        themes = list(_THEME_TOKENS.keys())
-        themes_dir = paths.get_themes_dir()
-        if themes_dir.is_dir():
-            for qss_file in sorted(themes_dir.glob("*.qss")):
-                if qss_file.is_file() and qss_file.stem not in themes:
-                    themes.append(qss_file.stem)
+        """Return legacy-compatible list of built-in themes plus custom user ``.qss`` files."""
+        themes = list(_LEGACY_THEME_MAP.keys())
+        for name in _discover_user_styles():
+            if name not in themes and name != DEFAULT_STYLE:
+                themes.append(name)
         return themes
 
-    def load_theme_qss(self, theme_name: str) -> str:
-        """Return the QSS stylesheet text for ``theme_name`` or raise ``ValueError``."""
-        if theme_name in _THEME_TOKENS:
-            return _render_builtin_qss(theme_name)
+    def _resolve_palette_tokens(self, color_mode: str) -> dict[str, str]:
+        """Resolve concrete design tokens for ``color_mode`` or raise ``ValueError``."""
+        resolved_mode = (
+            resolve_system_color_mode() if color_mode == SYSTEM_COLOR_MODE else color_mode
+        )
+        if resolved_mode in _LEGACY_THEME_MAP:
+            _, resolved_mode = _LEGACY_THEME_MAP[resolved_mode]
 
-        custom_path = paths.get_themes_dir() / f"{theme_name}.qss"
-        if custom_path.is_file():
-            return custom_path.read_text(encoding="utf-8")
+        user_palettes = _discover_user_palettes()
+        if resolved_mode in _BUILTIN_COLOR_PALETTES:
+            tokens = dict(_BUILTIN_COLOR_PALETTES[resolved_mode])
+            if resolved_mode in user_palettes:
+                tokens.update(user_palettes[resolved_mode])
+            return tokens
 
+        if resolved_mode in user_palettes:
+            tokens = dict(_BUILTIN_COLOR_PALETTES["Dark"])
+            tokens.update(user_palettes[resolved_mode])
+            return tokens
+
+        msg = f"Unknown color mode: {color_mode!r}"
+        _logger.warning(msg)
+        raise ValueError(msg)
+
+    def get_tokens(self, color_mode: str | None = None) -> dict[str, str]:
+        """Return a copy of the design token dictionary for ``color_mode`` or active mode."""
+        target = color_mode if color_mode is not None else self._current_color_mode
+        try:
+            return self._resolve_palette_tokens(target)
+        except ValueError:
+            return dict(_BUILTIN_COLOR_PALETTES["Dark"])
+
+    def compile_qss(self, style_name: str, color_mode: str) -> str:
+        """Compile a complete QSS stylesheet for ``(style_name, color_mode)``."""
+        tokens = self._resolve_palette_tokens(color_mode)
+        resolved_mode = (
+            resolve_system_color_mode() if color_mode == SYSTEM_COLOR_MODE else color_mode
+        )
+
+        if style_name == DEFAULT_STYLE:
+            template = _MODERN_QSS_TEMPLATE
+        else:
+            user_styles = _discover_user_styles()
+            if style_name not in user_styles:
+                msg = f"Unknown style: {style_name!r}"
+                _logger.warning(msg)
+                raise ValueError(msg)
+            template = user_styles[style_name].read_text(encoding="utf-8")
+
+        return _interpolate_tokens(
+            template,
+            tokens,
+            style_name=style_name,
+            color_mode=resolved_mode,
+        )
+
+    def resolve_legacy_theme(self, theme_name: str) -> tuple[str, str]:
+        """Map a legacy single-string theme identifier onto ``(style, color_mode)``."""
+        if theme_name in _LEGACY_THEME_MAP:
+            return _LEGACY_THEME_MAP[theme_name]
+        if theme_name in self.get_available_color_modes():
+            return self._current_style, theme_name
+        if theme_name in self.get_available_styles():
+            return theme_name, self._current_color_mode
         msg = f"Unknown theme: {theme_name!r}"
         _logger.warning(msg)
         raise ValueError(msg)
 
-    def apply_theme(self, theme_name: str, app: QApplication | None = None) -> bool:
-        """Apply ``theme_name`` to ``app`` (or active QApplication) and emit ``theme_changed``."""
+    def load_theme_qss(self, theme_name: str) -> str:
+        """Legacy helper: compile QSS for a single-string theme name or raise ``ValueError``."""
+        style_name, color_mode = self.resolve_legacy_theme(theme_name)
+        return self.compile_qss(style_name, color_mode)
+
+    def apply_theme(
+        self,
+        style: str,
+        color_mode: str | None = None,
+        app: QApplication | None = None,
+    ) -> bool:
+        """Apply ``(style, color_mode)`` to ``app`` and emit ``theme_changed(style, color_mode)``.
+
+        When ``color_mode`` is omitted, ``style`` is resolved as a legacy single-string
+        theme identifier (e.g. ``'Modern Dark'``, ``'Modern Light'``, ``'High Contrast'``).
+        """
+        self._connect_system_color_listener()
+
         try:
-            qss = self.load_theme_qss(theme_name)
+            if color_mode is None:
+                resolved_style, resolved_color_mode = self.resolve_legacy_theme(style)
+            else:
+                resolved_style, resolved_color_mode = style, color_mode
+            qss = self.compile_qss(resolved_style, resolved_color_mode)
         except ValueError:
             return False
 
         target_app = app if app is not None else QApplication.instance()
         if not isinstance(target_app, QApplication):
-            _logger.warning("Cannot apply theme %r: no active QApplication instance.", theme_name)
+            _logger.warning(
+                "Cannot apply theme (%r, %r): no active QApplication instance.",
+                resolved_style,
+                resolved_color_mode,
+            )
             return False
 
         target_app.setStyleSheet(qss)
-        self._current_theme = theme_name
-        self.theme_changed.emit(theme_name)
+        self._current_style = resolved_style
+        self._current_color_mode = resolved_color_mode
+        self.theme_changed.emit(resolved_style, resolved_color_mode)
         return True
 
 

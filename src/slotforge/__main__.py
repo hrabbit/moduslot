@@ -11,12 +11,16 @@ from pathlib import Path
 from PySide6.QtWidgets import QApplication
 
 from slotforge import __version__
-from slotforge.core.app import SlotForgeApplication, configure_application_metadata
+from slotforge.core.app import (
+    SlotForgeApplication,
+    apply_configured_theme,
+    configure_application_metadata,
+)
 from slotforge.core.config import get_config_manager
 from slotforge.core.i18n import get_i18n
 from slotforge.core.logger import get_logger, setup_logging
 from slotforge.core.paths import ensure_runtime_directories, set_runtime_root
-from slotforge.core.theme import DEFAULT_THEME, get_theme_manager
+from slotforge.core.theme import get_theme_manager
 from slotforge.core.venv_manager import get_venv_manager
 from slotforge.modules.loader import ModuleManager, get_module_manager
 from slotforge.services.db import get_db_manager
@@ -106,10 +110,12 @@ def bootstrap_application(
     venv_manager = get_venv_manager()
     venv_manager.mount_site_packages()
 
-    requested_theme = theme or str(config.get("general", {}).get("theme", DEFAULT_THEME))
-    if requested_theme not in theme_manager.get_available_themes():
-        requested_theme = DEFAULT_THEME
-    theme_manager.apply_theme(requested_theme, app=app)
+    apply_configured_theme(
+        app,
+        config_manager=config_manager,
+        theme_manager=theme_manager,
+        theme_override=theme,
+    )
 
     if search_dirs is not None:
         module_manager = ModuleManager(

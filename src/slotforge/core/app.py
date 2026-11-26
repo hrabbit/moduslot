@@ -11,7 +11,14 @@ from typing import Any
 from PySide6.QtWidgets import QApplication
 
 from slotforge import __version__
+from slotforge.core.config import ConfigManager, get_config_manager
 from slotforge.core.logger import ROOT_LOGGER_NAME, get_logger
+from slotforge.core.theme import (
+    DEFAULT_COLOR_MODE,
+    DEFAULT_STYLE,
+    ThemeManager,
+    get_theme_manager,
+)
 from slotforge.modules.loader import ModuleManager, get_module_manager
 from slotforge.services.db import DatabaseManager, get_db_manager
 from slotforge.services.event_bus import EventBus, get_event_bus
@@ -29,6 +36,29 @@ def configure_application_metadata(app: QApplication) -> None:
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(APP_VERSION)
     app.setOrganizationName(ORG_NAME)
+
+
+def apply_configured_theme(
+    app: QApplication,
+    *,
+    config_manager: ConfigManager | None = None,
+    theme_manager: ThemeManager | None = None,
+    theme_override: str | None = None,
+) -> bool:
+    """Apply persisted ``appearance.style`` / ``appearance.color_mode`` (or CLI override)."""
+    cfg = config_manager if config_manager is not None else get_config_manager()
+    tm = theme_manager if theme_manager is not None else get_theme_manager()
+
+    if theme_override:
+        if tm.apply_theme(theme_override, app=app):
+            return True
+        return tm.apply_theme(DEFAULT_STYLE, DEFAULT_COLOR_MODE, app=app)
+
+    style = str(cfg.get("appearance", "style", DEFAULT_STYLE))
+    color_mode = str(cfg.get("appearance", "color_mode", DEFAULT_COLOR_MODE))
+    if tm.apply_theme(style, color_mode, app=app):
+        return True
+    return tm.apply_theme(DEFAULT_STYLE, DEFAULT_COLOR_MODE, app=app)
 
 
 def flush_log_handlers() -> None:

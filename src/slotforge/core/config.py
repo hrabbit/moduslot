@@ -20,7 +20,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "general": {
         "units": "metric",
         "language": "en",
-        "theme": "Modern Dark",
+    },
+    "appearance": {
+        "style": "Modern",
+        "color_mode": "System",
     },
     "mqtt": {
         "enabled": True,

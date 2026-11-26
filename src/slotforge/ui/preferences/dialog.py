@@ -63,7 +63,11 @@ class PreferencesDialog(QDialog):
         self.tabs = QTabWidget(self)
         self.tabs.setObjectName("preferences_tab_widget")
 
-        self.general_tab = GeneralTab(theme_manager=self._theme_manager, parent=self.tabs)
+        self.general_tab = GeneralTab(
+            theme_manager=self._theme_manager,
+            config_manager=self._config_manager,
+            parent=self.tabs,
+        )
         self.mqtt_tab = MqttTab(parent=self.tabs)
         self.modules_tab = ModulesTab(
             module_manager=self._module_manager,
@@ -113,7 +117,10 @@ class PreferencesDialog(QDialog):
         config = self._config_manager.load_config()
         self._initial_config = copy.deepcopy(config)
 
-        self.general_tab.load_from_config(config.get("general", {}))
+        self.general_tab.load_from_config(
+            config.get("general", {}),
+            config.get("appearance", {}),
+        )
         self.mqtt_tab.load_from_config(config.get("mqtt", {}))
 
         modules_cfg = config.get("modules", {})
@@ -133,6 +140,7 @@ class PreferencesDialog(QDialog):
     def _build_config_payload(self) -> dict[str, Any]:
         return {
             "general": self.general_tab.export_config(),
+            "appearance": self.general_tab.export_appearance_config(),
             "mqtt": self.mqtt_tab.export_config(),
             "modules": self.modules_tab.export_config(),
             "module_settings": copy.deepcopy(self._initial_config.get("module_settings", {})),
@@ -161,9 +169,14 @@ class PreferencesDialog(QDialog):
         old_general = self._initial_config.get("general", {})
         new_general = new_config["general"]
 
-        new_theme = new_general["theme"]
-        if new_theme != old_general.get("theme"):
-            self._theme_manager.apply_theme(new_theme)
+        new_appearance = new_config["appearance"]
+        new_style = new_appearance["style"]
+        new_color_mode = new_appearance["color_mode"]
+        if (
+            self._theme_manager.current_style != new_style
+            or self._theme_manager.current_color_mode != new_color_mode
+        ):
+            self._theme_manager.apply_theme(new_style, new_color_mode)
 
         new_lang = new_general["language"]
         if new_lang != old_general.get("language"):
@@ -190,3 +203,21 @@ class PreferencesDialog(QDialog):
     def _on_ok_clicked(self) -> None:
         if self.apply_changes():
             self.accept()
+
+    def reject(self) -> None:
+        """Revert any live appearance preview changes before closing on Cancel."""
+        initial_appearance = self._initial_config.get("appearance", {})
+        if initial_appearance:
+            orig_style = str(initial_appearance.get("style", self._theme_manager.current_style))
+            orig_mode = str(
+                initial_appearance.get("color_mode", self._theme_manager.current_color_mode)
+            )
+            if (
+                self._theme_manager.current_style != orig_style
+                or self._theme_manager.current_color_mode != orig_mode
+            ):
+                self._theme_manager.apply_theme(orig_style, orig_mode)
+                self._config_manager.set("appearance", "style", orig_style)
+                self._config_manager.set("appearance", "color_mode", orig_mode)
+                self._config_manager.save_config(self._config_manager.get_all())
+        super().reject()

@@ -209,11 +209,11 @@ class PartsSpecificationsDock(QWidget):
         """Return the currently displayed part dictionary, if any."""
         return self._current_part
 
-    @Slot(str)
-    def _on_theme_changed(self, theme_name: str) -> None:
+    @Slot(str, str)
+    def _on_theme_changed(self, _style: str, color_mode: str) -> None:
         if not shiboken6.isValid(self):
             return
-        self.apply_theme_tokens(self._theme_manager.get_tokens(theme_name))
+        self.apply_theme_tokens(self._theme_manager.get_tokens(color_mode))
 
     def apply_theme_tokens(self, tokens: dict[str, str]) -> None:
         """Apply active ``ThemeManager`` design tokens to accent labels and badges."""
