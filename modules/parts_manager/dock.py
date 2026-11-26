@@ -109,14 +109,14 @@ class PartsSpecificationsDock(QWidget):
         nav_layout.addWidget(self.nav_header)
 
         self.btn_nav_schematics = self._make_nav_button(
-            "Schematics & Viewports",
+            "Schematics && Viewports",
             "AnchorNavSchematics",
             self.nav_section,
         )
         self.btn_nav_schematics.clicked.connect(self.jump_to_schematics_requested.emit)
 
         self.btn_nav_layer1 = self._make_nav_button(
-            "Layer 1: Surface & Boundary",
+            "Layer 1: Surface && Boundary",
             "AnchorNavLayer1",
             self.nav_section,
         )
@@ -137,7 +137,7 @@ class PartsSpecificationsDock(QWidget):
         self.btn_nav_layer3.clicked.connect(lambda: self.jump_to_layer_requested.emit(3))
 
         self.btn_nav_layer4 = self._make_nav_button(
-            "Layer 4: Interaction & Logic",
+            "Layer 4: Interaction && Logic",
             "AnchorNavLayer4",
             self.nav_section,
         )

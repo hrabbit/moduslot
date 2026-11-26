@@ -11,6 +11,7 @@ from pytestqt.qtbot import QtBot
 
 from modules.parts_manager.engine import PartsManagerEngine
 from modules.parts_manager.view import (
+    LAYER1_TABLE_HEADERS,
     PASSIVE_LAYER4_TEXT,
     VIEW_MODE_2D,
     VIEW_MODE_3D,
@@ -174,20 +175,73 @@ def test_view_central_scroll_area_layers_and_anchor_scrolling(
     ):
         assert view.central_scroll_content.isAncestorOf(section)
 
-    # Populate Carrera 20577 (passive Layer 4)
-    view.display_part(part_20577)
+    # Verify Layer 1 horizontal 7-column headers
+    assert view.layer1_table.columnCount() == 7
+    actual_headers = [
+        view.layer1_table.horizontalHeaderItem(c).text()
+        for c in range(view.layer1_table.columnCount())
+    ]
+    assert actual_headers == LAYER1_TABLE_HEADERS
+    assert view.layer1_table.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
 
-    l1_map = {
-        view.layer1_table.item(r, 0).text(): view.layer1_table.item(r, 1).text()
-        for r in range(view.layer1_table.rowCount())
+    # Populate Carrera 20509 (Standard Straight 345mm) -> length=345.0 mm, sweep=—
+    part_20509 = engine.get_part("20509")
+    assert part_20509 is not None
+    view.display_part(part_20509)
+    assert view.layer1_table.rowCount() == 1
+    straight_row = [view.layer1_table.item(0, c).text() for c in range(7)]
+    assert straight_row == [
+        "198.0 mm",
+        "345.0 mm",
+        "8.0 mm",
+        "—",
+        "4 vertices",
+        "ABS-Polymer / textured_asphalt",
+        "0.86",
+    ]
+    single_row_height = view.layer1_table.height()
+
+    # Populate Carrera 20577 (Curve 1/30°, passive Layer 4) -> length=—, sweep=30.0°
+    view.display_part(part_20577)
+    assert view.layer1_table.rowCount() == 1
+    curve_row = [view.layer1_table.item(0, c).text() for c in range(7)]
+    assert curve_row[0] == "198.0 mm"
+    assert curve_row[1] == "—"
+    assert curve_row[2] == "8.0 mm"
+    assert curve_row[3] == "30.0°"
+    assert curve_row[4] == "66 vertices"
+    assert "ABS-Polymer" in curve_row[5]
+    assert curve_row[6] == "0.86"
+
+    # Compound / variant geometry stacks additional rows under the same 7 headers
+    compound_part = {
+        "id": "compound_test",
+        "surfaces": [
+            part_20509["surface"],
+            part_20577["surface"],
+        ],
     }
-    assert l1_map["Nominal Width"] == "198.0 mm"
-    assert l1_map["Nominal Length"] == "156.6 mm"
-    assert l1_map["Thickness"] == "8.0 mm"
-    assert l1_map["Sweep Angle"] == "30.0°"
-    assert l1_map["Boundary Vertices"] == "66"
-    assert "ABS-Polymer" in l1_map["Material / Texture"]
-    assert l1_map["Friction (μ)"] == "0.86"
+    view.display_part(compound_part)
+    assert view.layer1_table.rowCount() == 2
+    assert view.layer1_table.item(0, 1).text() == "345.0 mm"
+    assert view.layer1_table.item(0, 3).text() == "—"
+    assert view.layer1_table.item(1, 1).text() == "—"
+    assert view.layer1_table.item(1, 3).text() == "30.0°"
+    assert view.layer1_table.height() > single_row_height
+
+    # Sub-section geometry inside primary surface also stacks cleanly
+    sub_section_part = {
+        "id": "subsection_test",
+        "surface": {
+            **part_20509["surface"],
+            "sub_sections": [part_20577["surface"]],
+        },
+    }
+    view.display_part(sub_section_part)
+    assert view.layer1_table.rowCount() == 2
+
+    # Restore Carrera 20577 to assert Layers 2–4
+    view.display_part(part_20577)
 
     assert view.layer2_table.rowCount() == 2
     assert view.layer2_table.item(0, 0).text() == "PORT_A"

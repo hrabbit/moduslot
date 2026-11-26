@@ -57,8 +57,21 @@ def test_dock_anchor_navigation_buttons_emit_scroll_signals(
     dock.show()
 
     assert len(dock.nav_buttons) == 5
-    for btn in dock.nav_buttons:
+    expected_display_labels = [
+        "Schematics & Viewports",
+        "Layer 1: Surface & Boundary",
+        "Layer 2: Connection Ports",
+        "Layer 3: Procedural Guide Slots",
+        "Layer 4: Interaction & Logic",
+    ]
+    for btn, expected_label in zip(dock.nav_buttons, expected_display_labels, strict=True):
         assert not btn.icon().isNull()
+        raw_text = btn.text()
+        # No unescaped single ampersand (which Qt turns into a mnemonic / underscore)
+        assert "&" not in raw_text.replace("&&", "")
+        assert "_" not in raw_text
+        assert btn.shortcut().isEmpty()
+        assert raw_text.replace("&&", "&") == expected_label
 
     schematics_hits: list[bool] = []
     layer_hits: list[int] = []

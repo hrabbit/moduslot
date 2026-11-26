@@ -57,6 +57,16 @@ VIEW_MODE_SPLIT = "split"
 
 PASSIVE_LAYER4_TEXT = "Passive component — no active Layer 4 sensors or solenoid switches."
 
+LAYER1_TABLE_HEADERS: list[str] = [
+    "Width",
+    "Length",
+    "Thickness",
+    "Sweep Angle",
+    "Boundary Vertices",
+    "Material / Texture",
+    "Friction (μ)",
+]
+
 
 def _make_section_header(title: str, parent: QWidget) -> QLabel:
     label = QLabel(title, parent)
@@ -1136,8 +1146,9 @@ class PartsManagerView(BaseView):
             self.layer1_section,
         )
         l1_layout.addWidget(self.layer1_header)
-        self.layer1_table = _make_spec_table(["Property", "Value"], self.layer1_section)
-        self.layer1_table.setMinimumHeight(230)
+        self.layer1_table = _make_spec_table(LAYER1_TABLE_HEADERS, self.layer1_section)
+        self.layer1_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._fit_layer1_table_height()
         l1_layout.addWidget(self.layer1_table)
         canvas_layout.addWidget(self.layer1_section)
 
@@ -1479,6 +1490,7 @@ class PartsManagerView(BaseView):
     def _clear_spec_layers(self) -> None:
         """Reset Layers 1–4 specification tables to their empty state."""
         self.layer1_table.setRowCount(0)
+        self._fit_layer1_table_height()
         self.layer2_header.setText("LAYER 2: CONNECTION PORTS & TERMINALS")
         self.layer2_table.setRowCount(0)
         self.layer3_header.setText("LAYER 3: PROCEDURAL GUIDE SLOTS")
@@ -1487,39 +1499,79 @@ class PartsManagerView(BaseView):
         self.layer4_table.hide()
         self.layer4_passive_badge.show()
 
-    def _populate_layer1(self, part: dict[str, Any]) -> None:
-        surface = part.get("surface", {})
-        if not isinstance(surface, dict):
-            surface = {}
+    def _fit_layer1_table_height(self) -> None:
+        """Size the Layer 1 table compactly to fit its rows without vertical scrolling."""
+        header_h = max(
+            self.layer1_table.horizontalHeader().sizeHint().height(),
+            self.layer1_table.horizontalHeader().height(),
+            28,
+        )
+        row_count = self.layer1_table.rowCount()
+        if row_count == 0:
+            rows_h = 34
+        else:
+            self.layer1_table.resizeRowsToContents()
+            rows_h = sum(max(self.layer1_table.rowHeight(r), 30) for r in range(row_count))
+        frame = self.layer1_table.frameWidth() * 2
+        total_h = header_h + rows_h + frame + 4
+        self.layer1_table.setFixedHeight(total_h)
+
+    @staticmethod
+    def _format_layer1_surface_row(surface: dict[str, Any]) -> list[str]:
+        """Format a single Layer 1 surface definition into 7 horizontal table cell values."""
         finish = surface.get("finish", {})
         if not isinstance(finish, dict):
             finish = {}
 
         width_mm = float(surface.get("width_mm", surface.get("track_width_mm", 0.0)))
-        length_mm = float(surface.get("length_mm", 0.0))
-        thickness_mm = float(surface.get("thickness_mm", 8.0))
         sweep_angle = surface.get("sweep_angle_deg")
-        sweep_str = f"{float(sweep_angle):.1f}°" if sweep_angle is not None else "—"
+        has_sweep = sweep_angle is not None and float(sweep_angle) != 0.0
+        if has_sweep:
+            length_str = "—"
+            sweep_str = f"{float(sweep_angle):.1f}°"
+        else:
+            raw_length = surface.get("length_mm")
+            length_val = float(raw_length) if raw_length is not None else 0.0
+            length_str = f"{length_val:.1f} mm" if length_val > 0.0 else "—"
+            sweep_str = "—"
+
+        thickness_mm = float(surface.get("thickness_mm", 8.0))
         poly = surface.get("boundary_polygon", [])
         vertex_count = len(poly) if isinstance(poly, list) else 0
         material = str(finish.get("material", "ABS-Polymer"))
         texture = str(finish.get("texture", "textured_asphalt"))
         grip = float(finish.get("grip_coefficient", 0.85))
 
-        rows = [
-            ("Nominal Width", f"{width_mm:.1f} mm"),
-            ("Nominal Length", f"{length_mm:.1f} mm"),
-            ("Thickness", f"{thickness_mm:.1f} mm"),
-            ("Sweep Angle", sweep_str),
-            ("Boundary Vertices", str(vertex_count)),
-            ("Material / Texture", f"{material} / {texture}"),
-            ("Friction (μ)", f"{grip:.2f}"),
+        return [
+            f"{width_mm:.1f} mm",
+            length_str,
+            f"{thickness_mm:.1f} mm",
+            sweep_str,
+            f"{vertex_count} vertices",
+            f"{material} / {texture}",
+            f"{grip:.2f}",
         ]
 
-        self.layer1_table.setRowCount(len(rows))
-        for row_idx, (prop_name, prop_val) in enumerate(rows):
-            self.layer1_table.setItem(row_idx, 0, QTableWidgetItem(prop_name))
-            self.layer1_table.setItem(row_idx, 1, QTableWidgetItem(prop_val))
+    def _populate_layer1(self, part: dict[str, Any]) -> None:
+        surfaces: list[dict[str, Any]] = []
+        raw_surfaces = part.get("surfaces")
+        if isinstance(raw_surfaces, list) and raw_surfaces:
+            surfaces.extend(item for item in raw_surfaces if isinstance(item, dict))
+        else:
+            primary = part.get("surface", {})
+            if not isinstance(primary, dict):
+                primary = {}
+            surfaces.append(primary)
+            sub_sections = primary.get("sub_sections")
+            if isinstance(sub_sections, list):
+                surfaces.extend(item for item in sub_sections if isinstance(item, dict))
+
+        self.layer1_table.setRowCount(len(surfaces))
+        for row_idx, surf in enumerate(surfaces):
+            row_values = self._format_layer1_surface_row(surf)
+            for col_idx, text in enumerate(row_values):
+                self.layer1_table.setItem(row_idx, col_idx, QTableWidgetItem(text))
+        self._fit_layer1_table_height()
 
     def _populate_layer2(self, part: dict[str, Any]) -> None:
         ports = part.get("ports", [])
