@@ -22,6 +22,8 @@ from slotforge.core.config import ConfigManager
 from slotforge.modules.base import ModuleMetadata
 from slotforge.modules.loader import ModuleManager
 
+PINNED_CORE_MODULE_IDS: frozenset[str] = frozenset({"dashboard"})
+
 
 class ModulesTab(QWidget):
     """Preferences tab for enabling, disabling, reordering, and inspecting modules."""
@@ -117,8 +119,13 @@ class ModulesTab(QWidget):
         enabled_order: list[str] | None = None,
         disabled: list[str] | None = None,
     ) -> None:
-        """Populate the module list respecting saved ``enabled_order`` and ``disabled`` sets."""
-        resolved_modules = self._collect_from_manager() if modules is None else modules
+        """Populate the module list respecting saved ``enabled_order`` and ``disabled`` sets.
+
+        Core pinned modules (such as ``dashboard``) are excluded so they cannot be
+        disabled or reordered out of their anchored position.
+        """
+        raw_modules = self._collect_from_manager() if modules is None else modules
+        resolved_modules = [m for m in raw_modules if m.id not in PINNED_CORE_MODULE_IDS]
 
         if (enabled_order is None or disabled is None) and self._config_manager is not None:
             modules_cfg = self._config_manager.load_config().get("modules", {})

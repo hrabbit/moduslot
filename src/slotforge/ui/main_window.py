@@ -74,6 +74,7 @@ class MainWindow(QMainWindow):
         self._setup_module_dock()
         self._setup_status_bar_and_toasts()
         self._event_bus.active_module_changed.connect(self._on_external_module_switch)
+        self._event_bus.preferences_updated.connect(self._on_preferences_updated)
 
     @property
     def active_module_id(self) -> str | None:
@@ -106,8 +107,6 @@ class MainWindow(QMainWindow):
         self.preferences_action.triggered.connect(self.open_preferences_dialog)
 
         view_menu = menu_bar.addMenu("View")
-        self.toggle_theme_action = view_menu.addAction("Toggle Theme")
-        self.toggle_theme_action.triggered.connect(self._cycle_theme)
         self.toggle_inspector_action = view_menu.addAction("Message Inspector")
         self.toggle_inspector_action.triggered.connect(self._toggle_inspector)
 
@@ -217,9 +216,43 @@ class MainWindow(QMainWindow):
             if view is not None and self.workspace_stack.indexOf(view) == -1:
                 self.workspace_stack.addWidget(view)
 
+        self.refresh_sidebar_modules()
+
         if self._active_module_id is None and first_module_id is not None:
-            initial_id = "dashboard" if "dashboard" in loaded_modules else first_module_id
+            visible_ids = self.nav_sidebar.visible_module_ids
+            if "dashboard" in loaded_modules:
+                initial_id = "dashboard"
+            elif visible_ids:
+                initial_id = visible_ids[0]
+            else:
+                initial_id = first_module_id
             self.switch_to_module(initial_id)
+
+    def refresh_sidebar_modules(self) -> None:
+        """Synchronize ``NavSidebar`` ordering and visibility with persisted module config."""
+        modules_cfg = self._config_manager.load_config().get("modules", {})
+        enabled_order = [str(m) for m in modules_cfg.get("enabled_order", []) if isinstance(m, str)]
+        disabled_ids = {
+            str(m)
+            for m in modules_cfg.get("disabled", [])
+            if isinstance(m, str) and m != "dashboard"
+        }
+
+        if enabled_order:
+            self.nav_sidebar.reorder_modules(enabled_order)
+
+        enabled_ids = (set(self.nav_sidebar.module_ids) - disabled_ids) | {"dashboard"}
+        self.nav_sidebar.update_visibility(enabled_ids)
+
+        if self._active_module_id is not None and self._active_module_id in disabled_ids:
+            if self._module_manager.get_view("dashboard") is not None:
+                self.set_active_module("dashboard")
+            elif self.nav_sidebar.visible_module_ids:
+                self.set_active_module(self.nav_sidebar.visible_module_ids[0])
+
+    def _on_preferences_updated(self, _config: dict[str, object]) -> None:
+        """Refresh sidebar visibility and ordering immediately when preferences are applied."""
+        self.refresh_sidebar_modules()
 
     def _on_external_module_switch(self, module_id: str) -> None:
         """Respond to module switch requests emitted on ``EventBus.active_module_changed``."""
@@ -284,14 +317,6 @@ class MainWindow(QMainWindow):
         self._event_bus.active_module_changed.emit(module_id)
         return True
 
-    def _cycle_theme(self) -> None:
-        themes = self._theme_manager.get_available_themes()
-        if not themes:
-            return
-        current = self._theme_manager.current_theme
-        next_index = (themes.index(current) + 1) % len(themes) if current in themes else 0
-        self._theme_manager.apply_theme(themes[next_index])
-
     def _toggle_inspector(self) -> None:
         self._event_bus.message_inspector_toggled.emit(not self.inspector_drawer.is_open)
 
@@ -313,6 +338,7 @@ class MainWindow(QMainWindow):
             nav_sidebar=self.nav_sidebar,
             parent=self,
         )
+        dialog.accepted.connect(self.refresh_sidebar_modules)
         return dialog.exec()
 
     def _get_dirty_views(self) -> list[tuple[str, BaseView]]:

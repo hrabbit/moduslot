@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
 from PySide6.QtCore import QPoint
 from PySide6.QtWidgets import QDockWidget, QMessageBox
 from pytestqt.qtbot import QtBot
@@ -145,10 +144,17 @@ def test_main_window_six_zones_module_switching_and_actions(
     # Unknown module returns False
     assert window.switch_to_module("nonexistent") is False
 
-    # Menu actions: toggle theme, toggle inspector, about dialog
-    initial_theme = theme_mgr.current_theme
-    window.toggle_theme_action.trigger()
-    assert theme_mgr.current_theme != initial_theme
+    # Menu actions: View menu excludes Toggle Theme, includes Message Inspector; About works
+    assert not hasattr(window, "toggle_theme_action")
+    view_menus = [
+        action.menu()
+        for action in window.menuBar().actions()
+        if action.text() == "View" and action.menu() is not None
+    ]
+    assert len(view_menus) == 1
+    view_action_texts = [a.text() for a in view_menus[0].actions()]
+    assert "Toggle Theme" not in view_action_texts
+    assert "Message Inspector" in view_action_texts
 
     window.toggle_inspector_action.trigger()
     assert window.inspector_drawer.is_open is True
@@ -212,16 +218,75 @@ def test_main_window_close_event_dirty_prompts(
     assert mod_mgr.get_all_modules() == {}
 
 
-def test_main_window_cycle_theme_handles_empty_theme_list(
+def test_main_window_dynamic_sidebar_fallback_to_dashboard_and_theme_tokens(
     qtbot: QtBot,
-    monkeypatch: pytest.MonkeyPatch,
+    isolated_runtime_root: Path,
 ) -> None:
-    """_cycle_theme exits safely if no themes are reported."""
+    """Disabling active module hides it and falls back to dashboard; shell QSS styles bars."""
+    modules_dir = isolated_runtime_root / "modules"
+    _create_test_module(modules_dir, "dashboard", "Dashboard", has_dock=False)
+    _create_test_module(modules_dir, "alpha", "Alpha", has_dock=False)
+    _create_test_module(modules_dir, "beta", "Beta", has_dock=False)
+
+    bus = EventBus()
+    db_mgr = DatabaseManager()
+    mqtt_svc = MqttService(event_bus=bus)
     theme_mgr = ThemeManager()
-    monkeypatch.setattr(theme_mgr, "get_available_themes", lambda: [])
-    window = MainWindow(theme_manager=theme_mgr)
+    mod_mgr = ModuleManager(
+        event_bus=bus,
+        db_manager=db_mgr,
+        search_dirs=[modules_dir],
+    )
+    mod_mgr.discover_modules()
+    assert mod_mgr.load_module("dashboard") is True
+    assert mod_mgr.load_module("alpha") is True
+    assert mod_mgr.load_module("beta") is True
+
+    window = MainWindow(
+        event_bus=bus,
+        db_manager=db_mgr,
+        mqtt_service=mqtt_svc,
+        module_manager=mod_mgr,
+        theme_manager=theme_mgr,
+    )
     qtbot.addWidget(window)
-    window._cycle_theme()
+    window.register_loaded_modules()
+
+    # Switch to alpha, then disable alpha in config and emit preferences_updated
+    assert window.set_active_module("alpha") is True
+    assert window.active_module_id == "alpha"
+
+    cfg = window._config_manager.load_config()
+    cfg["modules"] = {"enabled_order": ["beta"], "disabled": ["alpha"]}
+    assert window._config_manager.save_config(cfg) is True
+    bus.preferences_updated.emit(cfg)
+
+    assert window.nav_sidebar.is_module_visible("alpha") is False
+    assert window.nav_sidebar.visible_module_ids == ["dashboard", "beta"]
+    assert window.active_module_id == "dashboard"
+
+    # Re-enable alpha in desired order -> restored in NavSidebar
+    cfg["modules"] = {"enabled_order": ["beta", "alpha"], "disabled": []}
+    assert window._config_manager.save_config(cfg) is True
+    bus.preferences_updated.emit(cfg)
+
+    assert window.nav_sidebar.is_module_visible("alpha") is True
+    assert window.nav_sidebar.visible_module_ids == ["dashboard", "beta", "alpha"]
+
+    # Verify Dark theme QSS explicitly styles QMenuBar, QStatusBar, QToolBar, and buttons
+    dark_qss = theme_mgr.compile_qss("Modern", "Dark")
+    assert "QMenuBar {" in dark_qss
+    assert "QMenuBar::item {" in dark_qss
+    assert "QToolBar {" in dark_qss
+    assert "QPushButton, QToolButton {" in dark_qss
+    assert "QStatusBar, QStatusBar#AppStatusBar {" in dark_qss
+    assert "QStatusBar QPushButton, QStatusBar QLabel {" in dark_qss
+    # No hardcoded white background overrides on Dark shell components
+    assert "background-color: #FFFFFF" not in dark_qss
+    assert window.app_status_bar.styleSheet() == ""
+    assert window.ribbon.styleSheet() == ""
+    assert window.nav_sidebar.styleSheet() == ""
+
     window.close()
 
 

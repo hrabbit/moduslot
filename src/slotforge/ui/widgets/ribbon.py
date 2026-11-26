@@ -11,10 +11,10 @@ RIBBON_HEIGHT_PX = 76
 
 def _make_separator(parent: QWidget) -> QFrame:
     separator = QFrame(parent)
+    separator.setObjectName("ribbon_separator")
     separator.setFrameShape(QFrame.Shape.VLine)
     separator.setFrameShadow(QFrame.Shadow.Plain)
     separator.setFixedWidth(1)
-    separator.setStyleSheet("background-color: #374151;")
     return separator
 
 
@@ -24,13 +24,8 @@ class ContextualRibbon(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("ContextualRibbon")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setFixedHeight(RIBBON_HEIGHT_PX)
-        self.setStyleSheet(
-            "QWidget#ContextualRibbon {"
-            "  background-color: #111827;"
-            "  border-bottom: 1px solid #374151;"
-            "}"
-        )
 
         root_layout = QHBoxLayout(self)
         root_layout.setContentsMargins(12, 8, 12, 8)
@@ -42,7 +37,7 @@ class ContextualRibbon(QWidget):
         self._actions_layout.setSpacing(8)
 
         self._empty_label = QLabel("No contextual actions", self)
-        self._empty_label.setStyleSheet("color: #9CA3AF; background-color: transparent;")
+        self._empty_label.setProperty("role", "secondary")
 
         root_layout.addWidget(self._actions_container)
         root_layout.addWidget(self._empty_label)

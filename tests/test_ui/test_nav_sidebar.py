@@ -88,3 +88,31 @@ def test_nav_sidebar_pinned_module_stays_at_top_across_add_and_reorder(qtbot: Qt
     # Reordering dynamic modules cannot dislodge the pinned top anchor
     sidebar.reorder_modules(["race_manager", "track_designer", "dashboard"])
     assert sidebar.module_ids == ["dashboard", "race_manager", "track_designer"]
+
+
+def test_nav_sidebar_auto_pins_dashboard_and_updates_visibility(qtbot: QtBot) -> None:
+    """Dashboard auto-pins at index 0 and update_visibility dynamically hides/shows modules."""
+    sidebar = NavSidebar()
+    qtbot.addWidget(sidebar)
+
+    sidebar.add_module_button("track_designer", "", "Track Designer")
+    sidebar.add_module_button("race_manager", "", "Race Manager")
+    # Even without pinned=True, dashboard is automatically pinned at index 0
+    sidebar.add_module_button("dashboard", "", "Dashboard")
+
+    assert sidebar.module_ids == ["dashboard", "track_designer", "race_manager"]
+    assert sidebar.pinned_module_ids == ["dashboard"]
+    assert sidebar.visible_module_ids == ["dashboard", "track_designer", "race_manager"]
+
+    # Disable track_designer -> hidden, while dashboard remains visible even if omitted
+    sidebar.update_visibility({"race_manager"})
+    assert sidebar.is_module_visible("dashboard") is True
+    assert sidebar.is_module_visible("track_designer") is False
+    assert sidebar.is_module_visible("race_manager") is True
+    assert sidebar.visible_module_ids == ["dashboard", "race_manager"]
+
+    # Re-enable track_designer -> restored in its configured order
+    sidebar.update_visibility({"track_designer", "race_manager"})
+    assert sidebar.is_module_visible("track_designer") is True
+    assert sidebar.visible_module_ids == ["dashboard", "track_designer", "race_manager"]
+    assert sidebar.is_module_visible("nonexistent") is False

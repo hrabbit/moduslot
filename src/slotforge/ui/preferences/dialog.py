@@ -187,11 +187,15 @@ class PreferencesDialog(QDialog):
         if new_units != old_general.get("units"):
             self._event_bus.units_changed.emit(new_units)
 
-        old_order = self._initial_config.get("modules", {}).get("enabled_order", [])
+        old_modules = self._initial_config.get("modules", {})
+        old_order = old_modules.get("enabled_order", [])
+        old_disabled = old_modules.get("disabled", [])
         new_order = new_config["modules"]["enabled_order"]
-        if new_order != old_order:
+        new_disabled = new_config["modules"]["disabled"]
+        if new_order != old_order or new_disabled != old_disabled:
             if self._nav_sidebar is not None:
                 self._nav_sidebar.reorder_modules(new_order)
+                self._nav_sidebar.update_visibility(set(new_order))
             self._event_bus.module_order_changed.emit(list(new_order))
 
         self._initial_config = copy.deepcopy(new_config)

@@ -79,6 +79,47 @@ QMainWindow, QDialog {
     color: {{text_primary}};
 }
 
+QMenuBar {
+    background-color: {{bg_canvas}};
+    color: {{text_primary}};
+    border-bottom: 1px solid {{border_subtle}};
+}
+
+QMenuBar::item {
+    background-color: transparent;
+    color: {{text_primary}};
+    padding: 4px 10px;
+}
+
+QMenuBar::item:selected, QMenuBar::item:pressed {
+    background-color: {{bg_card}};
+    color: {{text_primary}};
+}
+
+QMenu {
+    background-color: {{bg_surface}};
+    color: {{text_primary}};
+    border: 1px solid {{border_subtle}};
+    padding: 4px 0px;
+}
+
+QMenu::item {
+    background-color: transparent;
+    color: {{text_primary}};
+    padding: 5px 20px;
+}
+
+QMenu::item:selected {
+    background-color: {{accent_electric}};
+    color: #FFFFFF;
+}
+
+QMenu::separator {
+    height: 1px;
+    background-color: {{border_subtle}};
+    margin: 4px 8px;
+}
+
 QWidget {
     background-color: {{bg_surface}};
     color: {{text_primary}};
@@ -88,6 +129,11 @@ QFrame {
     background-color: {{bg_card}};
     border: none;
     border-radius: 6px;
+}
+
+QFrame#ribbon_separator {
+    background-color: {{border_subtle}};
+    border-radius: 0px;
 }
 
 QWidget#NavSidebar {
@@ -104,6 +150,16 @@ QWidget#ContextualRibbon {
     border-top: none;
     border-left: none;
     border-right: none;
+}
+
+QWidget#ContextualRibbon QWidget {
+    background-color: transparent;
+}
+
+QToolBar {
+    background-color: {{bg_surface}};
+    border-bottom: 1px solid {{border_subtle}};
+    spacing: 6px;
 }
 
 QGroupBox {
@@ -136,16 +192,23 @@ QLabel[role="secondary"] {
     color: {{text_secondary}};
 }
 
-QPushButton {
+QPushButton, QToolButton {
     background-color: {{bg_card}};
     color: {{text_primary}};
     border: 1px solid {{border_subtle}};
     border-radius: 4px;
-    padding: 6px 12px;
+    padding: 4px 10px;
 }
 
-QPushButton:hover {
+QPushButton:hover, QToolButton:hover {
+    background-color: {{bg_surface}};
     border-color: {{border_focused}};
+}
+
+QPushButton:checked, QToolButton:checked {
+    background-color: {{accent_electric}};
+    border-color: {{border_focused}};
+    color: #FFFFFF;
 }
 
 QPushButton[accent="primary"] {
@@ -172,12 +235,52 @@ QLineEdit:disabled {
 }
 
 QStatusBar, QStatusBar#AppStatusBar {
-    background-color: {{bg_surface}};
+    background-color: {{bg_canvas}};
     color: {{text_secondary}};
     border-top: 1px solid {{border_subtle}};
     border-bottom: none;
     border-left: none;
     border-right: none;
+}
+
+QStatusBar::item {
+    border: none;
+}
+
+QStatusBar QWidget {
+    background-color: transparent;
+}
+
+QStatusBar QPushButton, QStatusBar QLabel {
+    background-color: {{bg_card}};
+    color: {{text_secondary}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 3px;
+    padding: 2px 6px;
+}
+
+QStatusBar QPushButton:hover {
+    background-color: {{bg_surface}};
+    border-color: {{border_focused}};
+    color: {{text_primary}};
+}
+
+QStatusBar QPushButton:checked {
+    background-color: {{accent_electric}};
+    border-color: {{border_focused}};
+    color: #FFFFFF;
+}
+
+QStatusBar QLabel#status_message_label {
+    background-color: transparent;
+    border: none;
+    color: {{text_primary}};
+    padding-left: 8px;
+}
+
+QStatusBar QLabel#mqtt_led_dot {
+    border: none;
+    padding: 0px;
 }
 
 QDockWidget {

@@ -36,13 +36,6 @@ class AppStatusBar(QStatusBar):
         self.setObjectName("AppStatusBar")
         self.setFixedHeight(STATUS_BAR_HEIGHT_PX)
         self.setSizeGripEnabled(False)
-        self.setStyleSheet(
-            "QStatusBar#AppStatusBar {"
-            "  background-color: #111827;"
-            "  color: #9CA3AF;"
-            "  border-top: 1px solid #374151;"
-            "}"
-        )
 
         self._event_bus = event_bus if event_bus is not None else get_event_bus()
         self._mqtt_service = mqtt_service if mqtt_service is not None else get_mqtt_service()
@@ -52,7 +45,6 @@ class AppStatusBar(QStatusBar):
         # Left status message label
         self._status_label = QLabel("Ready", self)
         self._status_label.setObjectName("status_message_label")
-        self._status_label.setStyleSheet("color: #F9FAFB; padding-left: 8px;")
         self.addWidget(self._status_label, 1)
 
         # Right MQTT indicator widget
@@ -67,7 +59,6 @@ class AppStatusBar(QStatusBar):
 
         self._mqtt_label = QLabel("MQTT: Disconnected", mqtt_container)
         self._mqtt_label.setObjectName("mqtt_status_label")
-        self._mqtt_label.setStyleSheet("color: #9CA3AF;")
 
         mqtt_layout.addWidget(self._mqtt_dot)
         mqtt_layout.addWidget(self._mqtt_label)
@@ -85,7 +76,6 @@ class AppStatusBar(QStatusBar):
         # Memory / system telemetry badge
         self._memory_label = QLabel(self)
         self._memory_label.setObjectName("memory_telemetry_label")
-        self._memory_label.setStyleSheet("color: #9CA3AF; padding: 0 8px;")
         self.addPermanentWidget(self._memory_label)
 
         self._flicker_timer = QTimer(self)
@@ -140,7 +130,9 @@ class AppStatusBar(QStatusBar):
         self._apply_dot_color(_MQTT_STATE_COLORS.get(self._mqtt_state, "#EF4444"))
 
     def _apply_dot_color(self, hex_color: str) -> None:
-        self._mqtt_dot.setStyleSheet(f"background-color: {hex_color}; border-radius: 5px;")
+        self._mqtt_dot.setStyleSheet(
+            f"background-color: {hex_color}; border: none; border-radius: 5px; padding: 0px;"
+        )
 
     def _on_inspector_toggled(self, checked: bool) -> None:
         self._event_bus.message_inspector_toggled.emit(checked)

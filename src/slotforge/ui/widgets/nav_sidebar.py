@@ -45,8 +45,8 @@ class NavSidebar(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("NavSidebar")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setFixedWidth(SIDEBAR_WIDTH_PX)
-        self.setStyleSheet("QWidget#NavSidebar { background-color: #111827; }")
 
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 8, 0, 8)
@@ -82,6 +82,16 @@ class NavSidebar(QWidget):
         """Return module IDs permanently pinned to the top of the rail."""
         return list(self._pinned_module_ids)
 
+    @property
+    def visible_module_ids(self) -> list[str]:
+        """Return registered module IDs that are currently visible in visual order."""
+        return [mid for mid, btn in self._buttons.items() if not btn.isHidden()]
+
+    def is_module_visible(self, module_id: str) -> bool:
+        """Return ``True`` if ``module_id`` is registered and currently visible."""
+        button = self._buttons.get(module_id)
+        return button is not None and not button.isHidden()
+
     def add_module_button(
         self,
         module_id: str,
@@ -92,9 +102,9 @@ class NavSidebar(QWidget):
     ) -> QToolButton:
         """Register a module navigation button on the rail.
 
-        Buttons registered with ``pinned=True`` remain anchored at the top of
-        the navigation rail above all dynamic modules, including across reorder
-        operations.
+        Buttons registered with ``pinned=True`` (and the core ``dashboard`` module)
+        remain anchored at the top of the navigation rail above all dynamic modules,
+        including across reorder and visibility updates.
         """
         cleaned_id = module_id.strip()
         if not cleaned_id:
@@ -103,6 +113,8 @@ class NavSidebar(QWidget):
         if cleaned_id in self._buttons:
             msg = f"Module button already registered for {cleaned_id!r}."
             raise ValueError(msg)
+
+        is_pinned = pinned or cleaned_id == "dashboard"
 
         button = QToolButton(self)
         button.setObjectName(f"nav_btn_{cleaned_id}")
@@ -122,11 +134,11 @@ class NavSidebar(QWidget):
             button.setText(fallback_text)
 
         button.setProperty("active", False)
-        button.setProperty("pinned", pinned)
+        button.setProperty("pinned", is_pinned)
         button.setStyleSheet(_INACTIVE_BTN_STYLE)
         button.clicked.connect(lambda _checked=False, mid=cleaned_id: self._on_button_clicked(mid))
 
-        if pinned:
+        if is_pinned:
             insert_index = len(self._pinned_module_ids)
             self._layout.insertWidget(insert_index, button)
             self._pinned_module_ids.append(cleaned_id)
@@ -142,6 +154,13 @@ class NavSidebar(QWidget):
             self._layout.insertWidget(insert_index, button)
             self._buttons[cleaned_id] = button
         return button
+
+    def update_visibility(self, enabled_module_ids: set[str] | list[str]) -> None:
+        """Show enabled module buttons and hide disabled ones; pinned modules stay visible."""
+        enabled_set = set(enabled_module_ids)
+        pinned_set = set(self._pinned_module_ids)
+        for mod_id, button in self._buttons.items():
+            button.setVisible(mod_id in pinned_set or mod_id in enabled_set)
 
     def reorder_modules(self, ordered_ids: list[str]) -> None:
         """Reorder registered module buttons on the rail to match ``ordered_ids``.

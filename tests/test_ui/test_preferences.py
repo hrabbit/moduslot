@@ -250,9 +250,8 @@ def test_modules_tab_auto_populates_bundled_modules_and_persists_toggle(
 
     tab = dialog.modules_tab
     ordered_ids = tab.get_ordered_module_ids()
-    assert {"dashboard", "parts_manager", "race_manager", "track_designer"}.issubset(
-        set(ordered_ids)
-    )
+    assert "dashboard" not in ordered_ids
+    assert {"parts_manager", "race_manager", "track_designer"}.issubset(set(ordered_ids))
     assert tab.module_list.currentRow() == 0
 
     # Selecting each module updates all 6 metadata summary labels
@@ -536,3 +535,65 @@ def test_main_window_preferences_bindings(
         assert m_exec.call_count == 2
 
     window.close()
+
+
+def test_preferences_dialog_disabling_module_updates_config_and_sidebar(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """Disabling a module in PreferencesDialog hides it in NavSidebar and re-enabling restores."""
+    del isolated_runtime_root
+    bus = EventBus()
+    cfg_mgr = ConfigManager()
+    theme_mgr = ThemeManager()
+    i18n = I18nManager()
+    db_mgr = DatabaseManager()
+    mod_mgr = ModuleManager(event_bus=bus, db_manager=db_mgr, i18n=i18n)
+
+    mod_dash = _StubModule(ModuleMetadata(id="dashboard", name="Dashboard", version="1.0.0"))
+    mod_a = _StubModule(ModuleMetadata(id="alpha", name="Alpha", version="1.0.0"))
+    mod_b = _StubModule(ModuleMetadata(id="beta", name="Beta", version="1.0.0"))
+
+    sidebar = NavSidebar()
+    qtbot.addWidget(sidebar)
+    sidebar.add_module_button("dashboard", "", "Dashboard", pinned=True)
+    sidebar.add_module_button("alpha", "", "Alpha")
+    sidebar.add_module_button("beta", "", "Beta")
+
+    pref_events: list[dict[str, object]] = []
+    bus.preferences_updated.connect(pref_events.append)
+
+    with (
+        patch.object(mod_mgr, "get_discovered_modules", return_value={}),
+        patch.object(
+            mod_mgr,
+            "get_all_modules",
+            return_value={"dashboard": mod_dash, "alpha": mod_a, "beta": mod_b},
+        ),
+    ):
+        dialog = PreferencesDialog(
+            config_manager=cfg_mgr,
+            theme_manager=theme_mgr,
+            i18n=i18n,
+            event_bus=bus,
+            module_manager=mod_mgr,
+            nav_sidebar=sidebar,
+        )
+        qtbot.addWidget(dialog)
+
+        # dashboard must not appear in ModulesTab
+        assert "dashboard" not in dialog.modules_tab.get_ordered_module_ids()
+        assert dialog.modules_tab.get_ordered_module_ids() == ["alpha", "beta"]
+
+        # Disable alpha and apply
+        dialog.modules_tab.module_list.item(0).setCheckState(Qt.CheckState.Unchecked)
+        assert dialog.apply_changes() is True
+        assert sidebar.visible_module_ids == ["dashboard", "beta"]
+        assert "alpha" in cfg_mgr.load_config()["modules"]["disabled"]
+        assert len(pref_events) == 1
+
+        # Re-enable alpha and apply -> restored in order
+        dialog.modules_tab.module_list.item(0).setCheckState(Qt.CheckState.Checked)
+        assert dialog.apply_changes() is True
+        assert sidebar.visible_module_ids == ["dashboard", "alpha", "beta"]
+        assert "alpha" not in cfg_mgr.load_config()["modules"]["disabled"]
