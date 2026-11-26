@@ -251,14 +251,14 @@ def test_all_core_modules_contribute_valid_toolbar_actions(
     qtbot: QtBot,
     isolated_runtime_root: Path,
 ) -> None:
-    """All four bundled modules expose their expected structured toolbar actions."""
+    """Both core bundled modules expose their expected structured toolbar actions."""
     assert isolated_runtime_root.name == ".slotforge"
     bus = EventBus()
     db_mgr = DatabaseManager()
     mod_mgr = ModuleManager(event_bus=bus, db_manager=db_mgr)
     mod_mgr.discover_modules()
 
-    for mod_id in ("dashboard", "parts_manager", "track_designer", "race_manager"):
+    for mod_id in ("dashboard", "parts_manager"):
         assert mod_mgr.load_module(mod_id) is True
 
     bar = SFButtonBar()
@@ -306,50 +306,6 @@ def test_all_core_modules_contribute_valid_toolbar_actions(
         parts_actions[2].trigger()
         bar.set_actions(parts_items)
         assert bar.action_count == 4
-
-        # 3. Track Designer: Select, Draw Track, Snap Pieces | Zoom In, Zoom Out, Fit View | Clear
-        track_mod = mod_mgr.get_module("track_designer")
-        assert track_mod is not None
-        track_items = track_mod.get_toolbar_actions()
-        track_actions = [a for a in track_items if isinstance(a, QAction) and not a.isSeparator()]
-        assert [a.text() for a in track_actions] == [
-            "Select",
-            "Draw Track",
-            "Snap Pieces",
-            "Zoom In",
-            "Zoom Out",
-            "Fit View",
-            "Clear",
-        ]
-        # Exercise drafting actions
-        track_actions[1].trigger()  # Draw Track
-        track_actions[2].setChecked(False)  # Snap Pieces toggle
-        track_actions[3].trigger()  # Zoom In
-        track_actions[4].trigger()  # Zoom Out
-        track_actions[5].trigger()  # Fit View
-        track_actions[6].trigger()  # Clear
-        track_actions[5].trigger()  # Fit View when empty
-        bar.set_actions(track_items)
-        assert bar.action_count == 7
-
-        # 4. Race Manager: Start Race, Pause, Stop | Reset Laps, Calibrate Sensors
-        race_mod = mod_mgr.get_module("race_manager")
-        assert race_mod is not None
-        race_items = race_mod.get_toolbar_actions()
-        race_actions = [a for a in race_items if isinstance(a, QAction) and not a.isSeparator()]
-        assert [a.text() for a in race_actions] == [
-            "Start Race",
-            "Pause",
-            "Stop",
-            "Reset Laps",
-            "Calibrate Sensors",
-        ]
-        toasts: list[tuple[str, str, str]] = []
-        bus.toast_requested.connect(lambda t, m, lvl: toasts.append((t, m, lvl)))
-        race_actions[4].trigger()  # Calibrate Sensors
-        assert any(t[0] == "Sensor Calibration" for t in toasts)
-        bar.set_actions(race_items)
-        assert bar.action_count == 5
     finally:
         mod_mgr.teardown_all()
         db_mgr.close_all()

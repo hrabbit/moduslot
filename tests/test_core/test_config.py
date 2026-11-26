@@ -58,7 +58,7 @@ def test_config_manager_atomic_save_and_partial_merge(tmp_path: Path) -> None:
     assert reloaded["mqtt"]["auto_start"] is True
     assert reloaded["mqtt"]["bind_interface"] == "Localhost (127.0.0.1)"
     assert reloaded["mqtt"]["custom_ip"] == ""
-    assert reloaded["modules"]["enabled_order"] == ["track_designer"]
+    assert reloaded["modules"]["enabled_order"] == ["dashboard", "parts_manager"]
     assert reloaded["custom_flag"] is True
 
 

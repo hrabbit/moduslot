@@ -11,8 +11,7 @@ from PySide6.QtWidgets import QMessageBox
 from pytestqt.qtbot import QtBot
 
 from modules.dashboard.view import DashboardView
-from modules.race_manager.view import RaceManagerView
-from modules.track_designer.view import TrackDesignerView
+from modules.parts_manager.view import PartsManagerView
 from slotforge.__main__ import bootstrap_application
 from slotforge.core.config import get_config_manager
 from slotforge.modules.loader import get_module_manager
@@ -25,7 +24,7 @@ def test_e2e_boot_and_mount_all_reference_modules(
     qtbot: QtBot,
     isolated_runtime_root: Path,
 ) -> None:
-    """Full bootstrap discovers and mounts dashboard, track_designer, and race_manager."""
+    """Full bootstrap discovers and mounts the core dashboard and parts_manager modules."""
     assert isolated_runtime_root.name == ".slotforge"
 
     app, window = bootstrap_application([], no_mqtt=True)
@@ -35,16 +34,14 @@ def test_e2e_boot_and_mount_all_reference_modules(
     try:
         module_manager = get_module_manager()
         loaded_ids = set(module_manager.get_all_modules().keys())
-        assert {"dashboard", "parts_manager", "race_manager", "track_designer"}.issubset(loaded_ids)
+        assert loaded_ids == {"dashboard", "parts_manager"}
 
         assert app.applicationName() == "SlotForge"
         assert app.applicationVersion() == "1.2.0"
 
         # Dashboard is anchored first and selected as the initial active view
         assert window.nav_sidebar.module_ids[0] == "dashboard"
-        assert {"dashboard", "parts_manager", "race_manager", "track_designer"}.issubset(
-            set(window.nav_sidebar.module_ids)
-        )
+        assert set(window.nav_sidebar.module_ids) == {"dashboard", "parts_manager"}
         assert window.active_module_id == "dashboard"
         assert isinstance(window.active_view, DashboardView)
         assert window.workspace_stack.currentWidget() is window.active_view
@@ -56,7 +53,7 @@ def test_e2e_non_destructive_sidebar_navigation(
     qtbot: QtBot,
     isolated_runtime_root: Path,
 ) -> None:
-    """Clicking sidebar tiles switches views non-destructively and updates ribbon and dock."""
+    """Clicking sidebar tiles switches views non-destructively and updates toolbar and dock."""
     assert isolated_runtime_root.name == ".slotforge"
 
     _app, window = bootstrap_application([], no_mqtt=True)
@@ -66,39 +63,26 @@ def test_e2e_non_destructive_sidebar_navigation(
     try:
         module_manager = get_module_manager()
         dashboard_view = module_manager.get_view("dashboard")
-        track_view = module_manager.get_view("track_designer")
-        race_view = module_manager.get_view("race_manager")
+        parts_view = module_manager.get_view("parts_manager")
         assert isinstance(dashboard_view, DashboardView)
-        assert isinstance(track_view, TrackDesignerView)
-        assert isinstance(race_view, RaceManagerView)
+        assert isinstance(parts_view, PartsManagerView)
 
         # Wait until background engines have started on their worker QThreads
-        for mod_id in ("dashboard", "track_designer", "race_manager"):
+        for mod_id in ("dashboard", "parts_manager"):
             engine = module_manager.get_engine(mod_id)
             assert engine is not None
             qtbot.waitUntil(lambda eng=engine: eng.is_running, timeout=2000)
 
         with patch.object(QMessageBox, "question") as mock_prompt:
-            # Click Track Designer tile
-            track_btn = window.nav_sidebar._buttons["track_designer"]
-            qtbot.mouseClick(track_btn, Qt.MouseButton.LeftButton)
+            # Click Parts Manager tile
+            parts_btn = window.nav_sidebar._buttons["parts_manager"]
+            qtbot.mouseClick(parts_btn, Qt.MouseButton.LeftButton)
 
-            assert window.active_module_id == "track_designer"
-            assert window.workspace_stack.currentWidget() is track_view
+            assert window.active_module_id == "parts_manager"
+            assert window.workspace_stack.currentWidget() is parts_view
             assert window.module_dock.isVisible() is True
-            assert window.module_dock.windowTitle() == "Track Properties"
-            assert window.module_dock.widget() is track_view.properties_panel
-            assert window.button_bar.action_count == 7
-
-            # Click Race Manager tile
-            race_btn = window.nav_sidebar._buttons["race_manager"]
-            qtbot.mouseClick(race_btn, Qt.MouseButton.LeftButton)
-
-            assert window.active_module_id == "race_manager"
-            assert window.workspace_stack.currentWidget() is race_view
-            assert window.module_dock.isVisible() is False
-            assert window.module_dock.widget() is None
-            assert window.button_bar.action_count == 5
+            assert window.module_dock.windowTitle() == "Technical Specifications"
+            assert window.button_bar.action_count == 4
 
             # Click Dashboard tile again — same view instances, never re-instantiated
             dash_btn = window.nav_sidebar._buttons["dashboard"]
@@ -111,7 +95,7 @@ def test_e2e_non_destructive_sidebar_navigation(
 
             # Non-destructive: no dirty prompts during tab switches, all engines stay alive
             mock_prompt.assert_not_called()
-            for mod_id in ("dashboard", "track_designer", "race_manager"):
+            for mod_id in ("dashboard", "parts_manager"):
                 engine = module_manager.get_engine(mod_id)
                 assert engine is not None
                 assert engine.is_running is True
@@ -123,46 +107,52 @@ def test_e2e_dirty_save_cancel_and_accept_exit(
     qtbot: QtBot,
     isolated_runtime_root: Path,
 ) -> None:
-    """Dirty track_designer triggers confirmation on close; Cancel aborts and Save persists."""
+    """A dirty module view triggers confirmation on close; Cancel aborts and Save persists."""
     _app, window = bootstrap_application([], no_mqtt=True)
     qtbot.addWidget(window)
     window.show()
 
     module_manager = get_module_manager()
-    track_view = module_manager.get_view("track_designer")
-    assert isinstance(track_view, TrackDesignerView)
+    parts_view = module_manager.get_view("parts_manager")
+    assert isinstance(parts_view, PartsManagerView)
 
-    # Switch to Track Designer and place a piece to mark canvas dirty
-    window.switch_to_module("track_designer")
-    piece_id = track_view.add_selected_catalog_piece()
-    assert piece_id
-    qtbot.waitUntil(track_view.is_dirty, timeout=2000)
+    dirty_state = {"dirty": True}
 
-    # 1. Cancel aborts shutdown and preserves loaded modules
-    with patch.object(
-        QMessageBox,
-        "question",
-        return_value=QMessageBox.StandardButton.Cancel,
-    ) as mock_cancel_dialog:
-        closed = window.close()
-        assert closed is False
-        mock_cancel_dialog.assert_called_once()
-        assert window.isVisible() is True
-        assert "track_designer" in module_manager.get_all_modules()
+    def _save_document(path: Path) -> None:
+        path.write_text('{"saved": true}', encoding="utf-8")
+        dirty_state["dirty"] = False
 
-    # 2. Save persists the track document and completes clean shutdown
-    with patch.object(
-        QMessageBox,
-        "question",
-        return_value=QMessageBox.StandardButton.Save,
-    ) as mock_save_dialog:
-        closed = window.close()
-        assert closed is True
-        mock_save_dialog.assert_called_once()
+    window.switch_to_module("parts_manager")
 
-    saved_file = isolated_runtime_root / "documents" / "track_designer.sf"
+    with (
+        patch.object(parts_view, "is_dirty", side_effect=lambda: dirty_state["dirty"]),
+        patch.object(parts_view, "save_document", side_effect=_save_document),
+    ):
+        # 1. Cancel aborts shutdown and preserves loaded modules
+        with patch.object(
+            QMessageBox,
+            "question",
+            return_value=QMessageBox.StandardButton.Cancel,
+        ) as mock_cancel_dialog:
+            closed = window.close()
+            assert closed is False
+            mock_cancel_dialog.assert_called_once()
+            assert window.isVisible() is True
+            assert "parts_manager" in module_manager.get_all_modules()
+
+        # 2. Save persists the document and completes clean shutdown
+        with patch.object(
+            QMessageBox,
+            "question",
+            return_value=QMessageBox.StandardButton.Save,
+        ) as mock_save_dialog:
+            closed = window.close()
+            assert closed is True
+            mock_save_dialog.assert_called_once()
+
+    saved_file = isolated_runtime_root / "documents" / "parts_manager.sf"
     assert saved_file.is_file()
-    assert track_view.is_dirty() is False
+    assert dirty_state["dirty"] is False
     assert module_manager.get_all_modules() == {}
 
 
@@ -179,14 +169,14 @@ def test_e2e_worker_thread_db_and_log_cleanup(
     db_manager = get_db_manager()
 
     worker_threads = module_manager.get_worker_threads()
-    assert set(worker_threads.keys()) >= {"dashboard", "track_designer", "race_manager"}
+    assert set(worker_threads.keys()) == {"dashboard", "parts_manager"}
 
     for thread in worker_threads.values():
         qtbot.waitUntil(thread.isRunning, timeout=2000)
         assert thread.isRunning() is True
 
     # Ensure per-module SQLite connections are open prior to shutdown
-    assert len(db_manager._connections) >= 3
+    assert len(db_manager._connections) >= 2
 
     closed = window.close()
     assert closed is True

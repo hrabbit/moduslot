@@ -430,13 +430,9 @@ class DashboardView(BaseView):
         form = QFormLayout()
         self.dock_broker_value = QLabel("-", self._dock_widget)
         self.dock_threads_value = QLabel("-", self._dock_widget)
-        self.dock_tracks_value = QLabel("0", self._dock_widget)
-        self.dock_laps_value = QLabel("0", self._dock_widget)
 
         form.addRow("Broker:", self.dock_broker_value)
         form.addRow("Threads:", self.dock_threads_value)
-        form.addRow("Tracks:", self.dock_tracks_value)
-        form.addRow("Laps:", self.dock_laps_value)
         dock_layout.addLayout(form)
         dock_layout.addStretch(1)
         # Keep hidden unless explicitly mounted into a dock host so it never overlaps (0, 0)
@@ -462,16 +458,11 @@ class DashboardView(BaseView):
         mqtt_status = str(hardware.get("mqtt_status", "disconnected")).lower()
         endpoint = str(hardware.get("broker_endpoint", "127.0.0.1:1883"))
         active_threads = int(hardware.get("active_threads", 0))
-        tracks_count = int(summary.get("tracks_count", 0))
-        race_stats = summary.get("race_stats", {})
-        total_laps = int(race_stats.get("total_laps", 0))
 
         self.system_status_widget.update_mqtt_status(mqtt_status)
 
         self.dock_broker_value.setText(f"{endpoint} ({mqtt_status})")
         self.dock_threads_value.setText(str(active_threads))
-        self.dock_tracks_value.setText(str(tracks_count))
-        self.dock_laps_value.setText(str(total_laps))
 
     def _on_refresh_triggered(self) -> None:
         self._dashboard_engine.refresh_summary()

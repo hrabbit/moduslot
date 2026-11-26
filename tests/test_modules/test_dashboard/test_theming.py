@@ -34,7 +34,7 @@ def test_dashboard_view_reacts_to_light_dark_and_showcase_themes(
     theme_mgr = ThemeManager()
     theme_mgr.apply_theme("Modern", "Dark", app=qapp)
 
-    engine = DashboardEngine(mqtt_service=mqtt_svc, db_manager=db_mgr)
+    engine = DashboardEngine(mqtt_service=mqtt_svc)
     engine.initialize(db_conn=None, event_bus=bus)
 
     view = DashboardView(

@@ -56,7 +56,7 @@ def test_dashboard_module_manifest_and_full_lifecycle(
     qtbot.addWidget(module.view)
 
     # English i18n dictionary was registered during initialize()
-    assert get_i18n().t("dashboard.card.quick_launch") == "Quick Launch"
+    assert get_i18n().t("dashboard.card.system_status") == "System Status"
     assert get_i18n().t("dashboard.status.broker_active") == "Broker Active"
 
     # Non-DashboardEngine rejected by create_view

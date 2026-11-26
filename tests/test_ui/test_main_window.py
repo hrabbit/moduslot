@@ -366,7 +366,7 @@ def test_main_window_single_dynamic_dock_below_ribbon_with_bundled_modules(
     mqtt_svc = MqttService(event_bus=bus)
     mod_mgr = ModuleManager(event_bus=bus, db_manager=db_mgr)
     mod_mgr.discover_modules()
-    for mod_id in ("dashboard", "parts_manager", "track_designer", "race_manager"):
+    for mod_id in ("dashboard", "parts_manager"):
         assert mod_mgr.load_module(mod_id) is True
 
     window = MainWindow(
@@ -407,19 +407,6 @@ def test_main_window_single_dynamic_dock_below_ribbon_with_bundled_modules(
         assert window.button_bar.width() >= dock_top_left.x() + window.module_dock.width()
         assert window.button_bar.action_count == 4
 
-        # Switch to track_designer -> titled "Track Properties" and visible
-        assert window.set_active_module("track_designer") is True
-        assert window.module_dock.isVisible() is True
-        assert window.module_dock.windowTitle() == "Track Properties"
-        assert window.button_bar.action_count == 7
-        assert len(window.findChildren(QDockWidget)) == 1
-
-        # Switch to race_manager -> hidden
-        assert window.set_active_module("race_manager") is True
-        assert window.module_dock.isVisible() is False
-        assert window.module_dock.widget() is None
-        assert window.button_bar.action_count == 5
-
         # Switch to dashboard -> hidden
         assert window.set_active_module("dashboard") is True
         assert window.module_dock.isVisible() is False
@@ -450,7 +437,7 @@ def test_main_window_view_menu_toggles_and_config_persistence(
     mqtt_svc = MqttService(event_bus=bus)
     mod_mgr = ModuleManager(event_bus=bus, db_manager=db_mgr)
     mod_mgr.discover_modules()
-    for mod_id in ("dashboard", "parts_manager", "track_designer"):
+    for mod_id in ("dashboard", "parts_manager"):
         assert mod_mgr.load_module(mod_id) is True
 
     window = MainWindow(
@@ -530,19 +517,12 @@ def test_main_window_view_menu_toggles_and_config_persistence(
         back_to_dash_texts = [a.text() for a in window.view_menu.actions() if not a.isSeparator()]
         assert "Technical Specifications" not in back_to_dash_texts
 
-        # Switch to track_designer -> "Track Properties" appears dynamically
-        assert window.set_active_module("track_designer") is True
-        track_view_texts = [a.text() for a in window.view_menu.actions() if not a.isSeparator()]
-        assert "Track Properties" in track_view_texts
-        assert "Technical Specifications" not in track_view_texts
-
         # Switch back to parts_manager -> "Technical Specifications" reappears
         assert window.set_active_module("parts_manager") is True
         parts_view_actions = {
             a.text(): a for a in window.view_menu.actions() if not a.isSeparator()
         }
         assert "Technical Specifications" in parts_view_actions
-        assert "Track Properties" not in parts_view_actions
         dock_action = parts_view_actions["Technical Specifications"]
 
         # Hide both toolbar and dock before closing to test persistence across restart

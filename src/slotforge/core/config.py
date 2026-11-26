@@ -42,7 +42,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "custom_ip": "",
     },
     "modules": {
-        "enabled_order": ["track_designer"],
+        "enabled_order": ["dashboard", "parts_manager"],
         "disabled": [],
     },
     "module_settings": {},

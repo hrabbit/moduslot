@@ -486,7 +486,7 @@ def test_discover_all_workspace_modules_without_sys_path(
     qapp: QApplication,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """All 4 real workspace modules discover cleanly even when repo root is absent from sys.path."""
+    """Both core workspace modules discover cleanly even when repo root is absent from sys.path."""
     assert qapp is not None
     repo_root = str(WORKSPACE_MODULES_DIR.parent.resolve())
     filtered_sys_path = [p for p in sys.path if str(Path(p).resolve()) != repo_root]
@@ -500,10 +500,7 @@ def test_discover_all_workspace_modules_without_sys_path(
     discovered_ids = {meta.id for meta in discovered}
 
     assert errors == []
-    assert discovered_ids == {"dashboard", "parts_manager", "race_manager", "track_designer"}
+    assert discovered_ids == {"dashboard", "parts_manager"}
 
-    # Verify track_designer declares parts_manager dependency and resolves after it
-    td_meta = manager.get_discovered_modules()["track_designer"]
-    assert any(dep.startswith("parts_manager") for dep in td_meta.dependencies)
     load_order = manager.resolve_load_order()
-    assert load_order.index("parts_manager") < load_order.index("track_designer")
+    assert set(load_order) == {"dashboard", "parts_manager"}

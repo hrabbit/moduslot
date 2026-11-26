@@ -260,7 +260,7 @@ def test_modules_tab_auto_populates_bundled_modules_and_persists_toggle(
     tab = dialog.modules_tab
     ordered_ids = tab.get_ordered_module_ids()
     assert "dashboard" not in ordered_ids
-    assert {"parts_manager", "race_manager", "track_designer"}.issubset(set(ordered_ids))
+    assert ordered_ids == ["parts_manager"]
     assert tab.module_list.currentRow() == 0
 
     # Selecting each module updates all 6 metadata summary labels
@@ -279,15 +279,15 @@ def test_modules_tab_auto_populates_bundled_modules_and_persists_toggle(
         assert tab.dependencies_value.text() == expected_deps
 
     # Toggling a module checkbox updates enabled/disabled state in saved configuration
-    target_row = ordered_ids.index("track_designer")
+    target_row = ordered_ids.index("parts_manager")
     tab.module_list.item(target_row).setCheckState(Qt.CheckState.Unchecked)
-    assert "track_designer" in tab.get_disabled_ids()
-    assert "track_designer" not in tab.get_enabled_order()
+    assert "parts_manager" in tab.get_disabled_ids()
+    assert "parts_manager" not in tab.get_enabled_order()
 
     assert dialog.apply_changes() is True
     saved_modules = cfg_mgr.load_config()["modules"]
-    assert "track_designer" in saved_modules["disabled"]
-    assert "track_designer" not in saved_modules["enabled_order"]
+    assert "parts_manager" in saved_modules["disabled"]
+    assert "parts_manager" not in saved_modules["enabled_order"]
 
 
 def test_modules_tab_reordering_checkboxes_and_summary_card(qtbot: QtBot) -> None:
@@ -764,7 +764,22 @@ def test_modules_tab_item_geometry(
     list_widget = dialog.modules_tab.module_list
     assert list_widget.uniformItemSizes() is True
     assert list_widget.spacing() == 2
-    assert list_widget.count() >= 2
+    assert list_widget.count() == 1
+    assert list_widget.item(0).sizeHint().height() >= 28
+    assert list_widget.visualItemRect(list_widget.item(0)).height() >= 28
+
+    # Populate multiple modules to verify non-overlapping multi-row item geometry
+    dialog.modules_tab.populate_modules(
+        [
+            ModuleMetadata(id="parts_manager", name="Parts Manager", version="1.0.0"),
+            ModuleMetadata(id="alpha_mod", name="Alpha Module", version="1.0.0"),
+            ModuleMetadata(id="beta_mod", name="Beta Module", version="1.0.0"),
+        ],
+        enabled_order=["parts_manager", "alpha_mod", "beta_mod"],
+        disabled=[],
+    )
+    list_widget.doItemsLayout()
+    assert list_widget.count() == 3
 
     for row in range(list_widget.count()):
         item = list_widget.item(row)

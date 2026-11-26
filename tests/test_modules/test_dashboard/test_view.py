@@ -32,7 +32,7 @@ def test_dashboard_view_header_ribbon_and_system_status(
     i18n = I18nManager()
     i18n.register_module_dictionary("dashboard", "en", _EN_I18N_PATH)
 
-    engine = DashboardEngine(mqtt_service=mqtt_svc, db_manager=db_mgr)
+    engine = DashboardEngine(mqtt_service=mqtt_svc)
     engine.initialize(db_conn=None, event_bus=bus)
     engine.refresh_summary()
 
@@ -81,7 +81,7 @@ def test_dashboard_view_updates_summary_and_dock_metrics(
     i18n = I18nManager()
     i18n.register_module_dictionary("dashboard", "en", _EN_I18N_PATH)
 
-    engine = DashboardEngine(mqtt_service=mqtt_svc, db_manager=db_mgr)
+    engine = DashboardEngine(mqtt_service=mqtt_svc)
     engine.initialize(db_conn=None, event_bus=bus)
 
     view = DashboardView(
@@ -102,8 +102,6 @@ def test_dashboard_view_updates_summary_and_dock_metrics(
 
     view.update_summary(
         {
-            "tracks_count": 3,
-            "race_stats": {"total_laps": 120},
             "hardware_status": {
                 "mqtt_status": "connected",
                 "broker_endpoint": "192.168.1.10:1883",
@@ -115,8 +113,6 @@ def test_dashboard_view_updates_summary_and_dock_metrics(
     assert view.system_status_widget.mqtt_status_label.text() == "Running (Port 1883)"
     assert view.dock_broker_value.text() == "192.168.1.10:1883 (connected)"
     assert view.dock_threads_value.text() == "5"
-    assert view.dock_tracks_value.text() == "3"
-    assert view.dock_laps_value.text() == "120"
 
     view.cleanup()
     engine.teardown()

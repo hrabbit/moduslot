@@ -11,8 +11,6 @@ from pytestqt.qtbot import QtBot
 from modules.dashboard.engine import DashboardEngine
 from modules.dashboard.view import DashboardView
 from modules.parts_manager.module import PartsCatalogSummaryCard, PartsManagerModule
-from modules.race_manager.module import RaceManagerModule, RaceManagerSummaryCard
-from modules.track_designer.module import TrackDesignerModule, TrackDesignerSummaryCard
 from slotforge.core.config import ConfigManager
 from slotforge.core.i18n import I18nManager
 from slotforge.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata, ModuleState
@@ -76,7 +74,7 @@ def test_dashboard_discovers_and_mounts_bundled_module_widgets(
     qtbot: QtBot,
     isolated_runtime_root: Path,
 ) -> None:
-    """DashboardView dynamically mounts cards from parts_manager, track_designer, race_manager."""
+    """DashboardView dynamically mounts cards from active bundled modules (parts_manager)."""
     del isolated_runtime_root
     bus = EventBus()
     db_mgr = DatabaseManager()
@@ -88,18 +86,11 @@ def test_dashboard_discovers_and_mounts_bundled_module_widgets(
     parts_mod = PartsManagerModule(
         ModuleMetadata(id="parts_manager", name="Parts Manager", version="1.0.0")
     )
-    track_mod = TrackDesignerModule(
-        ModuleMetadata(id="track_designer", name="Track Designer", version="1.0.0")
-    )
-    race_mod = RaceManagerModule(
-        ModuleMetadata(id="race_manager", name="Race Manager", version="1.0.0")
-    )
-    for mod in (parts_mod, track_mod, race_mod):
-        mod.set_module_manager(mod_mgr)
-        mod.initialize(event_bus=bus, db_manager=db_mgr)
-        _register_fake_loaded(mod_mgr, mod)
+    parts_mod.set_module_manager(mod_mgr)
+    parts_mod.initialize(event_bus=bus, db_manager=db_mgr)
+    _register_fake_loaded(mod_mgr, parts_mod)
 
-    dash_engine = DashboardEngine(mqtt_service=mqtt_svc, db_manager=db_mgr)
+    dash_engine = DashboardEngine(mqtt_service=mqtt_svc)
     dash_engine.initialize(db_conn=None, event_bus=bus)
     view = DashboardView(
         engine=dash_engine,
@@ -111,40 +102,21 @@ def test_dashboard_discovers_and_mounts_bundled_module_widgets(
     )
     qtbot.addWidget(view)
 
-    assert set(view.get_mounted_module_ids()) == {
-        "parts_manager",
-        "track_designer",
-        "race_manager",
-    }
+    assert view.get_mounted_module_ids() == ["parts_manager"]
 
     parts_card = view.get_mounted_widget("parts_manager")
-    track_card = view.get_mounted_widget("track_designer")
-    race_card = view.get_mounted_widget("race_manager")
     assert isinstance(parts_card, PartsCatalogSummaryCard)
-    assert isinstance(track_card, TrackDesignerSummaryCard)
-    assert isinstance(race_card, RaceManagerSummaryCard)
 
-    # Quick-launch buttons emit active_module_changed
+    # Quick-launch button emits active_module_changed
     switches: list[str] = []
     bus.active_module_changed.connect(switches.append)
     qtbot.mouseClick(parts_card.browse_button, Qt.MouseButton.LeftButton)
-    qtbot.mouseClick(track_card.new_track_button, Qt.MouseButton.LeftButton)
-    qtbot.mouseClick(track_card.open_recent_button, Qt.MouseButton.LeftButton)
-    qtbot.mouseClick(race_card.quick_race_button, Qt.MouseButton.LeftButton)
-    qtbot.mouseClick(race_card.race_setup_button, Qt.MouseButton.LeftButton)
-    assert switches == [
-        "parts_manager",
-        "track_designer",
-        "track_designer",
-        "race_manager",
-        "race_manager",
-    ]
+    assert switches == ["parts_manager"]
 
     # Cleanup
     view.cleanup()
     dash_engine.teardown()
-    for mod in (parts_mod, track_mod, race_mod):
-        mod.teardown()
+    parts_mod.teardown()
     db_mgr.close_all()
 
 
@@ -180,7 +152,7 @@ def test_dashboard_excludes_disabled_unloaded_none_and_broken_modules(
         mod.initialize(event_bus=bus, db_manager=db_mgr)
         _register_fake_loaded(mod_mgr, mod)
 
-    dash_engine = DashboardEngine(mqtt_service=mqtt_svc, db_manager=db_mgr)
+    dash_engine = DashboardEngine(mqtt_service=mqtt_svc)
     dash_engine.initialize(db_conn=None, event_bus=bus)
     view = DashboardView(
         engine=dash_engine,
