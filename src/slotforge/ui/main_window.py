@@ -8,6 +8,7 @@ import shiboken6
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence, QResizeEvent
 from PySide6.QtWidgets import (
+    QApplication,
     QDockWidget,
     QHBoxLayout,
     QMainWindow,
@@ -20,7 +21,7 @@ from PySide6.QtWidgets import (
 
 from slotforge import __version__
 from slotforge.core import paths
-from slotforge.core.app import perform_safe_shutdown
+from slotforge.core.app import SlotForgeApplication, perform_safe_shutdown
 from slotforge.core.config import DEFAULT_RIBBON_STYLE, ConfigManager, get_config_manager
 from slotforge.core.i18n import I18nManager, get_i18n
 from slotforge.core.theme import ThemeManager, get_theme_manager
@@ -81,6 +82,7 @@ class MainWindow(QMainWindow):
         self._menus: dict[str, QMenu] = {}
         self._injected_menu_actions: list[tuple[QMenu, QAction]] = []
         self._active_dock_toggle_action: QAction | None = None
+        self._shutdown_performed: bool = False
 
         self._setup_menu_bar()
         self._setup_button_bar()
@@ -571,14 +573,23 @@ class MainWindow(QMainWindow):
                     view.save_document(docs_dir / f"{module_id}.sf")
 
         self._persist_ui_visibility()
-        perform_safe_shutdown(
-            module_manager=self._module_manager,
-            mqtt_service=self._mqtt_service,
-            db_manager=self._db_manager,
-        )
+        if not self._shutdown_performed:
+            self._shutdown_performed = True
+            app = QApplication.instance()
+            if (
+                isinstance(app, SlotForgeApplication)
+                and app._module_manager is self._module_manager
+            ):
+                app.safe_shutdown()
+            else:
+                perform_safe_shutdown(
+                    module_manager=self._module_manager,
+                    mqtt_service=self._mqtt_service,
+                    db_manager=self._db_manager,
+                )
         event.accept()
 
     def resizeEvent(self, event: QResizeEvent) -> None:
-        """Keep the floating ToastManager anchored to the bottom-right corner."""
+        """Keep the floating ToastManager anchored to the top-right corner."""
         super().resizeEvent(event)
         self.toast_manager.reposition()

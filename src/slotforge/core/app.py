@@ -104,6 +104,7 @@ class SlotForgeApplication(QApplication):
         self._mqtt_service: MqttService | None = mqtt_service
         self._db_manager: DatabaseManager | None = db_manager
         self._gui_initialized = event_bus is not None
+        self._shutting_down = False
         self._shutdown_complete = False
         self._previous_excepthook: Any = sys.excepthook
 
@@ -115,6 +116,11 @@ class SlotForgeApplication(QApplication):
     def shutdown_complete(self) -> bool:
         """Return True once ``safe_shutdown()`` has executed."""
         return self._shutdown_complete
+
+    def reset_shutdown_state(self) -> None:
+        """Reset shutdown guards when reusing a ``SlotForgeApplication`` instance in tests."""
+        self._shutting_down = False
+        self._shutdown_complete = False
 
     def bind_services(
         self,
@@ -171,14 +177,19 @@ class SlotForgeApplication(QApplication):
 
     def safe_shutdown(self) -> None:
         """Coordinate idempotent teardown of modules, MQTT, SQLite WAL files, and logs."""
-        if self._shutdown_complete:
+        if self._shutting_down or self._shutdown_complete:
             return
-        self._shutdown_complete = True
+        self._shutting_down = True
         try:
             perform_safe_shutdown(
                 module_manager=self._module_manager,
                 mqtt_service=self._mqtt_service,
                 db_manager=self._db_manager,
             )
+            self._shutdown_complete = True
         finally:
             self.restore_exception_hook()
+
+    def shutdown(self) -> None:
+        """Idempotent alias for ``safe_shutdown()``."""
+        self.safe_shutdown()

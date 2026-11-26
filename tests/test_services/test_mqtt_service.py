@@ -434,3 +434,36 @@ def test_start_handles_embedded_broker_bind_failure(qapp: QApplication) -> None:
     assert service.status == "error"
     assert service.last_error == "Address already in use"
     assert service.is_embedded_broker_running is False
+
+
+def test_start_is_idempotent_when_already_running(
+    qapp: QApplication,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Calling start() while already running does not relaunch or duplicate broker logs."""
+    assert qapp is not None
+    port = _find_free_port()
+    service = MqttService(event_bus=EventBus())
+    cfg = MqttConfig(enabled=True, host="127.0.0.1", port=port, client_id="sf-idempotent-test")
+
+    try:
+        with caplog.at_level("DEBUG", logger="slotforge.services.mqtt"):
+            assert service.start(cfg) is True
+            assert service.is_running is True
+            assert service.start(cfg) is True
+            assert service.start() is True
+
+        broker_logs = [
+            rec for rec in caplog.records if "Started embedded MQTT broker" in rec.message
+        ]
+        ignored_logs = [
+            rec
+            for rec in caplog.records
+            if "MQTT service is already running; start() ignored." in rec.message
+        ]
+        assert len(broker_logs) == 1
+        assert len(ignored_logs) == 2
+    finally:
+        service.stop()
+
+    assert service.is_running is False

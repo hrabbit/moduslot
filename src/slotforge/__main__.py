@@ -95,6 +95,8 @@ def bootstrap_application(
     else:
         app = existing_app
         configure_application_metadata(app)
+        if isinstance(app, SlotForgeApplication):
+            app.reset_shutdown_state()
 
     config_manager = get_config_manager()
     config = config_manager.load_config()

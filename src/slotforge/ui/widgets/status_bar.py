@@ -113,7 +113,10 @@ class AppStatusBar(QStatusBar):
         mqtt_layout.addWidget(self._mqtt_icon_label)
         mqtt_layout.addWidget(self._mqtt_dot)
         mqtt_layout.addWidget(self._mqtt_label)
-        self.mqtt_status.clicked.connect(self._on_mqtt_status_clicked)
+        self.mqtt_status.clicked.connect(
+            self._on_mqtt_status_clicked,
+            Qt.ConnectionType.UniqueConnection,
+        )
         self.addPermanentWidget(self.mqtt_status)
 
         # Message Inspector drawer toggle button
@@ -123,7 +126,10 @@ class AppStatusBar(QStatusBar):
         self._inspector_btn.setFixedHeight(20)
         self._inspector_btn.setIconSize(STATUS_ICON_SIZE)
         self._inspector_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._inspector_btn.toggled.connect(self._on_inspector_toggled)
+        self._inspector_btn.toggled.connect(
+            self._on_inspector_toggled,
+            Qt.ConnectionType.UniqueConnection,
+        )
         self.addPermanentWidget(self._inspector_btn)
 
         # Memory / system telemetry badge

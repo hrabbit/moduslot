@@ -158,7 +158,10 @@ class SystemStatusWidget(QFrame):
         self.mqtt_toggle_button = QPushButton("Start Service", self)
         self.mqtt_toggle_button.setObjectName("btn_mqtt_toggle")
         self.mqtt_toggle_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.mqtt_toggle_button.clicked.connect(self._on_mqtt_toggle_clicked)
+        self.mqtt_toggle_button.clicked.connect(
+            self._on_mqtt_toggle_clicked,
+            Qt.ConnectionType.UniqueConnection,
+        )
 
         mqtt_row.addWidget(self.mqtt_led_label)
         mqtt_row.addWidget(self.mqtt_status_label, 1)

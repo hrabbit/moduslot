@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from logging.handlers import RotatingFileHandler
 
@@ -12,20 +13,31 @@ LOG_FILENAME = "slotforge.log"
 MAX_LOG_BYTES = 5 * 1024 * 1024
 BACKUP_COUNT = 3
 ROOT_LOGGER_NAME = "slotforge"
+QT_LOGGING_FILTER_RULES = "qt.qpa.theme.gnome.warning=false\nqt.qpa.theme.gnome.debug=false"
+
+
+def _configure_qt_logging_filters() -> None:
+    """Suppress noisy upstream Qt portal theme warnings when PySide6 is available."""
+    with contextlib.suppress(Exception):
+        from PySide6.QtCore import QLoggingCategory
+
+        QLoggingCategory.setFilterRules(QT_LOGGING_FILTER_RULES)
 
 
 def setup_logging(log_level: int = logging.INFO) -> logging.Logger:
-    """Configure rotating file and console handlers on the SlotForge root logger."""
+    """Configure deduplicated rotating file and console handlers on the SlotForge logger."""
+    _configure_qt_logging_filters()
+
     logs_dir = paths.get_logs_dir()
     logs_dir.mkdir(parents=True, exist_ok=True)
     log_file = logs_dir / LOG_FILENAME
 
-    root_logger = logging.getLogger(ROOT_LOGGER_NAME)
-    root_logger.setLevel(log_level)
-    root_logger.propagate = False
+    slotforge_logger = logging.getLogger(ROOT_LOGGER_NAME)
+    slotforge_logger.setLevel(log_level)
+    slotforge_logger.propagate = False
 
-    for existing_handler in list(root_logger.handlers):
-        root_logger.removeHandler(existing_handler)
+    for existing_handler in list(slotforge_logger.handlers):
+        slotforge_logger.removeHandler(existing_handler)
         existing_handler.close()
 
     formatter = logging.Formatter(LOG_FORMAT)
@@ -43,9 +55,9 @@ def setup_logging(log_level: int = logging.INFO) -> logging.Logger:
     stream_handler.setLevel(log_level)
     stream_handler.setFormatter(formatter)
 
-    root_logger.addHandler(file_handler)
-    root_logger.addHandler(stream_handler)
-    return root_logger
+    slotforge_logger.addHandler(file_handler)
+    slotforge_logger.addHandler(stream_handler)
+    return slotforge_logger
 
 
 def get_logger(name: str) -> logging.Logger:

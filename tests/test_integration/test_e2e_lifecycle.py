@@ -200,11 +200,14 @@ def test_e2e_worker_thread_db_and_log_cleanup(
     assert db_manager._connections == {}
     assert module_manager.get_all_modules() == {}
 
-    # Rotating log file exists and contains flushed shutdown marker
+    # Rotating log file exists and contains flushed shutdown marker exactly once
+    # even if aboutToQuit triggers safe_shutdown() after MainWindow.closeEvent()
+    if hasattr(_app, "safe_shutdown"):
+        _app.safe_shutdown()
     log_file = isolated_runtime_root / "logs" / "slotforge.log"
     assert log_file.is_file()
     log_contents = log_file.read_text(encoding="utf-8")
-    assert "Starting SlotForge safe shutdown sequence." in log_contents
+    assert log_contents.count("Starting SlotForge safe shutdown sequence.") == 1
 
 
 def test_e2e_mqtt_auto_start_enabled_and_status_bar_sync(

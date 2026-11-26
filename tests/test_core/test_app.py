@@ -176,3 +176,52 @@ def test_perform_safe_shutdown_uses_singletons_and_flushes_handlers(
     perform_safe_shutdown()
     log_text = (isolated_runtime_root / "logs" / "slotforge.log").read_text(encoding="utf-8")
     assert "Starting SlotForge safe shutdown sequence." in log_text
+
+
+def test_shutdown_alias_and_close_plus_about_to_quit_are_idempotent(
+    qapp: QApplication,
+    isolated_runtime_root: Path,
+) -> None:
+    """Repeated app.shutdown() and closeEvent + aboutToQuit log shutdown exactly once."""
+    assert isinstance(qapp, SlotForgeApplication)
+    setup_logging(logging.INFO)
+
+    mock_modules = MagicMock()
+    mock_mqtt = MagicMock()
+    mock_db = MagicMock()
+
+    prev_state = (
+        qapp._shutting_down,
+        qapp._shutdown_complete,
+        qapp._module_manager,
+        qapp._mqtt_service,
+        qapp._db_manager,
+    )
+    try:
+        qapp.reset_shutdown_state()
+        qapp.bind_services(
+            module_manager=mock_modules,
+            mqtt_service=mock_mqtt,
+            db_manager=mock_db,
+        )
+
+        qapp.shutdown()
+        qapp.shutdown()
+        qapp.safe_shutdown()
+
+        assert qapp.shutdown_complete is True
+        mock_modules.teardown_all.assert_called_once()
+        mock_mqtt.stop.assert_called_once()
+        mock_db.close_all.assert_called_once()
+
+        log_text = (isolated_runtime_root / "logs" / "slotforge.log").read_text(encoding="utf-8")
+        assert log_text.count("Starting SlotForge safe shutdown sequence.") == 1
+    finally:
+        (
+            qapp._shutting_down,
+            qapp._shutdown_complete,
+            qapp._module_manager,
+            qapp._mqtt_service,
+            qapp._db_manager,
+        ) = prev_state
+        qapp.install_exception_hook()

@@ -75,6 +75,43 @@ def test_setup_logging_replaces_existing_handlers_cleanly(
     assert second.level == logging.WARNING
 
 
+def test_setup_logging_repeated_calls_do_not_duplicate_log_entries(
+    isolated_runtime_root: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Repeated setup_logging() calls emit each log record once without root propagation."""
+    python_root = logging.getLogger()
+    root_records: list[logging.LogRecord] = []
+
+    class _RootSpyHandler(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            root_records.append(record)
+
+    spy = _RootSpyHandler()
+    python_root.addHandler(spy)
+    try:
+        setup_logging(logging.INFO)
+        setup_logging(logging.INFO)
+        setup_logging(logging.INFO)
+
+        test_logger = get_logger("core.dedup_test")
+        marker = "unique-dedup-log-marker-33"
+        test_logger.info(marker)
+
+        slotforge_logger = logging.getLogger("slotforge")
+        for handler in slotforge_logger.handlers:
+            handler.flush()
+
+        stderr_text = capsys.readouterr().err
+        assert stderr_text.count(marker) == 1
+
+        log_text = (isolated_runtime_root / "logs" / LOG_FILENAME).read_text(encoding="utf-8")
+        assert log_text.count(marker) == 1
+        assert all(marker not in rec.getMessage() for rec in root_records)
+    finally:
+        python_root.removeHandler(spy)
+
+
 def test_rotating_file_handler_rolls_over(isolated_runtime_root: Path) -> None:
     """RotatingFileHandler rotates log files when maxBytes is exceeded."""
     logger = setup_logging(logging.INFO)

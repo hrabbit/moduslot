@@ -127,6 +127,7 @@ class MqttService(QObject):
         self._history: deque[MqttMessage] = deque(maxlen=history_maxlen)
         self._config = MqttConfig()
         self._status = "disconnected"
+        self._is_running = False
         self._client: mqtt.Client | None = None
         self._broker: EmbeddedMqttBroker | None = None
         self._last_error: str | None = None
@@ -154,6 +155,12 @@ class MqttService(QObject):
             return self._last_error
 
     @property
+    def is_running(self) -> bool:
+        """Return True when the MQTT client is actively connecting or connected."""
+        with self._lock:
+            return self._is_running
+
+    @property
     def is_embedded_broker_running(self) -> bool:
         """Return True if SlotForge is actively hosting the embedded MQTT broker."""
         with self._lock:
@@ -163,6 +170,10 @@ class MqttService(QObject):
     def _set_status(self, new_status: str) -> None:
         with self._lock:
             self._status = new_status
+            self._is_running = self._client is not None and new_status in {
+                "connected",
+                "connecting",
+            }
         self.status_changed.emit(new_status)
 
     def _record_message(self, msg: MqttMessage) -> None:
@@ -213,6 +224,29 @@ class MqttService(QObject):
         retry_delay_s: float = 0.05,
     ) -> bool:
         """Ensure an MQTT broker is running (embedded or external) and connect the client."""
+        with self._lock:
+            target_enabled = config.enabled if config is not None else self._config.enabled
+            target_host = (
+                host
+                if host is not None
+                else (config.host if config is not None else self._config.host)
+            )
+            target_port = (
+                port
+                if port is not None
+                else (config.port if config is not None else self._config.port)
+            )
+            already_running = (
+                self._is_running
+                and target_enabled
+                and target_host == self._config.host
+                and target_port == self._config.port
+            )
+
+        if already_running:
+            _logger.debug("MQTT service is already running; start() ignored.")
+            return True
+
         if self._client is not None or self._broker is not None:
             self.stop()
 
@@ -320,6 +354,7 @@ class MqttService(QObject):
             broker = self._broker
             self._client = None
             self._broker = None
+            self._is_running = False
 
         self._connected_event.clear()
 
