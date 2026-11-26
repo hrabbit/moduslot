@@ -119,33 +119,80 @@ class MainWindow(QMainWindow):
         """Backward-compatible alias for the single dynamic ``module_dock``."""
         return self.module_dock
 
+    @property
+    def quit_action(self) -> QAction:
+        """Alias for ``exit_action`` bound to the global Quit shortcut."""
+        return self.exit_action
+
+    def _register_global_shortcut(
+        self,
+        action: QAction,
+        shortcut: QKeySequence | QKeySequence.StandardKey | str,
+        *,
+        fallback: str | None = None,
+    ) -> None:
+        """Bind a shortcut with ``ApplicationShortcut`` context and register on ``MainWindow``."""
+        key_sequence = QKeySequence(shortcut)
+        if key_sequence.isEmpty() and fallback is not None:
+            key_sequence = QKeySequence(fallback)
+        action.setShortcut(key_sequence)
+        action.setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
+        self.addAction(action)
+
     def _setup_menu_bar(self) -> None:
         menu_bar = self.menuBar()
         menu_bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
         file_menu = menu_bar.addMenu("File")
+        self.new_action = file_menu.addAction("New")
+        self._register_global_shortcut(
+            self.new_action,
+            QKeySequence.StandardKey.New,
+            fallback="Ctrl+N",
+        )
         self.open_action = file_menu.addAction("Open")
+        self._register_global_shortcut(
+            self.open_action,
+            QKeySequence.StandardKey.Open,
+            fallback="Ctrl+O",
+        )
         self.save_action = file_menu.addAction("Save")
+        self._register_global_shortcut(
+            self.save_action,
+            QKeySequence.StandardKey.Save,
+            fallback="Ctrl+S",
+        )
         file_menu.addSeparator()
         self.exit_action = file_menu.addAction("Exit")
+        self._register_global_shortcut(
+            self.exit_action,
+            QKeySequence.StandardKey.Quit,
+            fallback="Ctrl+Q",
+        )
         self.exit_action.triggered.connect(self.close)
 
         edit_menu = menu_bar.addMenu("Edit")
         self.preferences_action = edit_menu.addAction("Preferences")
-        self.preferences_action.setShortcut(QKeySequence("Ctrl+,"))
+        self._register_global_shortcut(self.preferences_action, "Ctrl+,")
         self.preferences_action.triggered.connect(self.open_preferences_dialog)
 
         self.view_menu = menu_bar.addMenu("View")
         self.toggle_toolbar_action = self.view_menu.addAction("Toolbar")
         self.toggle_toolbar_action.setCheckable(True)
         self.toggle_toolbar_action.setChecked(self._toolbar_visible)
-        self.toggle_toolbar_action.setShortcut(QKeySequence("Ctrl+Alt+T"))
+        self._register_global_shortcut(self.toggle_toolbar_action, "Ctrl+Alt+T")
         self.toggle_toolbar_action.triggered.connect(self._on_toolbar_action_toggled)
 
         self.toggle_statusbar_action = self.view_menu.addAction("Status Bar")
         self.toggle_statusbar_action.setCheckable(True)
         self.toggle_statusbar_action.setChecked(True)
         self.toggle_statusbar_action.triggered.connect(self._on_statusbar_action_toggled)
+
+        self.toggle_fullscreen_action = self.view_menu.addAction("Fullscreen")
+        self.toggle_fullscreen_action.setCheckable(True)
+        self.toggle_fullscreen_action.setChecked(False)
+        self._register_global_shortcut(self.toggle_fullscreen_action, "F11")
+        self.toggle_fullscreen_action.triggered.connect(self._on_fullscreen_action_toggled)
 
         self.view_menu.addSeparator()
         self.toggle_inspector_action = self.view_menu.addAction("Message Inspector")
@@ -156,6 +203,13 @@ class MainWindow(QMainWindow):
         self.reload_modules_action.triggered.connect(self.register_loaded_modules)
 
         help_menu = menu_bar.addMenu("Help")
+        self.help_action = help_menu.addAction("Documentation")
+        self._register_global_shortcut(
+            self.help_action,
+            QKeySequence.StandardKey.HelpContents,
+            fallback="F1",
+        )
+        self.help_action.triggered.connect(self._show_help_dialog)
         self.about_action = help_menu.addAction("About")
         self.about_action.triggered.connect(self._show_about_dialog)
 
@@ -173,12 +227,14 @@ class MainWindow(QMainWindow):
             return
         icon_size = QSize(16, 16)
         menu_icons = (
+            (self.new_action, "file_new"),
             (self.open_action, "file_open"),
             (self.save_action, "file_save"),
             (self.exit_action, "close"),
             (self.preferences_action, "preferences"),
             (self.toggle_inspector_action, "log_drawer"),
             (self.reload_modules_action, "reload_catalog"),
+            (self.help_action, "documentation"),
             (self.about_action, "documentation"),
         )
         for action, icon_name in menu_icons:
@@ -234,6 +290,13 @@ class MainWindow(QMainWindow):
     def _on_statusbar_action_toggled(self, checked: bool) -> None:
         """Show or hide the persistent status bar from ``View -> Status Bar``."""
         self.app_status_bar.setVisible(bool(checked))
+
+    def _on_fullscreen_action_toggled(self, checked: bool) -> None:
+        """Toggle window fullscreen mode from ``View -> Fullscreen`` or ``F11``."""
+        if checked:
+            self.showFullScreen()
+        else:
+            self.showNormal()
 
     def _on_module_dock_action_toggled(self, checked: bool) -> None:
         """Show or hide the active module dock from the ``View`` menu and persist state."""
@@ -513,6 +576,24 @@ class MainWindow(QMainWindow):
 
     def _toggle_inspector(self) -> None:
         self._event_bus.message_inspector_toggled.emit(not self.inspector_drawer.is_open)
+
+    def _show_help_dialog(self) -> None:
+        """Display SlotForge documentation and global keyboard shortcut reference."""
+        QMessageBox.information(
+            self,
+            "SlotForge Documentation",
+            (
+                f"SlotForge v{__version__}\n\n"
+                "Global Shortcuts:\n"
+                "  Ctrl+N — New\n"
+                "  Ctrl+O — Open\n"
+                "  Ctrl+S — Save\n"
+                "  Ctrl+Q — Exit\n"
+                "  Ctrl+, — Preferences\n"
+                "  F11 — Toggle Fullscreen\n"
+                "  F1 — Documentation"
+            ),
+        )
 
     def _show_about_dialog(self) -> None:
         QMessageBox.about(

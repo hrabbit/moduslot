@@ -169,24 +169,41 @@ QMenu {
     background-color: {{bg_surface}};
     color: {{text_primary}};
     border: 1px solid {{border_subtle}};
-    padding: 4px 0px;
+    border-radius: 6px;
+    padding: 4px;
 }
 
 QMenu::item {
     background-color: transparent;
     color: {{text_primary}};
-    padding: 6px 24px 6px 32px;
+    padding: 6px 28px 6px 32px;
+    margin: 1px 4px;
+    border-radius: 4px;
 }
 
 QMenu::item:selected {
-    background-color: {{accent_electric}};
-    color: #FFFFFF;
+    background-color: {{bg_card}};
+    color: {{text_primary}};
+}
+
+QMenu::item:disabled {
+    color: {{text_secondary}};
+}
+
+QMenu::icon {
+    position: absolute;
+    left: 8px;
+    top: 6px;
+    width: 16px;
+    height: 16px;
 }
 
 QMenu::indicator {
+    position: absolute;
     left: 8px;
-    width: 14px;
-    height: 14px;
+    top: 6px;
+    width: 16px;
+    height: 16px;
     border: 1px solid {{border_input}};
     border-radius: 3px;
     background-color: transparent;
