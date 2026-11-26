@@ -103,6 +103,9 @@ _LEGACY_THEME_MAP: dict[str, tuple[str, str]] = {
 }
 
 _TOKEN_PATTERN = re.compile(r"\{\{\s*([a-zA-Z0-9_-]+)\s*\}\}")
+_CHECKMARK_ICON_PATH = (
+    Path(__file__).resolve().parent.parent / "ui" / "assets" / "icons" / "checkmark.svg"
+).as_posix()
 
 _MODERN_QSS_TEMPLATE = """/* SlotForge Theme: {{style}} ({{color_mode}}) */
 QMainWindow, QDialog {
@@ -172,12 +175,32 @@ QMenu {
 QMenu::item {
     background-color: transparent;
     color: {{text_primary}};
-    padding: 5px 20px;
+    padding: 6px 24px 6px 32px;
 }
 
 QMenu::item:selected {
     background-color: {{accent_electric}};
     color: #FFFFFF;
+}
+
+QMenu::indicator {
+    left: 8px;
+    width: 14px;
+    height: 14px;
+    border: 1px solid {{border_input}};
+    border-radius: 3px;
+    background-color: transparent;
+}
+
+QMenu::indicator:checked {
+    background-color: {{accent_electric}};
+    border-color: {{accent_electric}};
+    image: url("{{checkmark_icon}}");
+}
+
+QMenu::indicator:non-exclusive:unchecked {
+    background-color: transparent;
+    border: 1px solid {{border_input}};
 }
 
 QMenu::separator {
@@ -312,17 +335,35 @@ QCheckBox:disabled {
     color: {{text_secondary}};
 }
 
-QCheckBox::indicator, QGroupBox::indicator {
-    width: 15px;
-    height: 15px;
+QCheckBox::indicator,
+QGroupBox::indicator,
+QListWidget::indicator {
+    width: 16px;
+    height: 16px;
     border: 1px solid {{border_input}};
     border-radius: 3px;
-    background-color: {{bg_card}};
+    background-color: transparent;
 }
 
-QCheckBox::indicator:checked, QGroupBox::indicator:checked {
+QCheckBox::indicator:hover,
+QGroupBox::indicator:hover,
+QListWidget::indicator:hover {
+    border-color: {{border_focused}};
+}
+
+QCheckBox::indicator:checked,
+QGroupBox::indicator:checked,
+QListWidget::indicator:checked {
     background-color: {{accent_electric}};
     border-color: {{accent_electric}};
+    image: url("{{checkmark_icon}}");
+}
+
+QCheckBox::indicator:disabled,
+QGroupBox::indicator:disabled,
+QListWidget::indicator:disabled {
+    background-color: {{bg_canvas}};
+    border-color: {{border_subtle}};
 }
 
 QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QSpinBox {
@@ -357,12 +398,18 @@ QListWidget#modules_order_list {
     border: 1px solid {{border_input}};
     border-radius: 6px;
     padding: 4px;
+    outline: none;
 }
 
 QListWidget#modules_order_list::item {
     color: {{text_primary}};
-    padding: 6px 8px;
+    padding: 6px 8px 6px 6px;
     border-radius: 4px;
+}
+
+QListWidget#modules_order_list::indicator {
+    margin-left: 2px;
+    margin-right: 8px;
 }
 
 QListWidget#modules_order_list::item:selected {
@@ -419,6 +466,25 @@ QStatusBar QLabel#status_message_label {
     border: none;
     color: {{text_primary}};
     padding-left: 8px;
+}
+
+QStatusBar QFrame#mqtt_status_pill {
+    background-color: {{bg_card}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 3px;
+    padding: 0px 4px;
+}
+
+QStatusBar QFrame#mqtt_status_pill:hover {
+    background-color: {{bg_surface}};
+    border-color: {{border_focused}};
+}
+
+QStatusBar QFrame#mqtt_status_pill QLabel#mqtt_status_label {
+    background-color: transparent;
+    border: none;
+    color: {{text_secondary}};
+    padding: 0px 2px;
 }
 
 QStatusBar QLabel#mqtt_led_dot {
@@ -633,6 +699,7 @@ def _interpolate_tokens(
     lookup = dict(tokens)
     lookup["style"] = style_name
     lookup["color_mode"] = color_mode
+    lookup["checkmark_icon"] = _CHECKMARK_ICON_PATH
 
     def _replace(match: re.Match[str]) -> str:
         key = _normalize_token_key(match.group(1))

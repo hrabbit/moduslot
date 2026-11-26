@@ -20,6 +20,7 @@ class TrackDesignerModule(BaseModule):
     def __init__(self, metadata: ModuleMetadata) -> None:
         super().__init__(metadata)
         self._parts_engine: BaseEngine | None = None
+        self._dock_toggle_action: QAction | None = None
 
     @property
     def parts_engine(self) -> BaseEngine | None:
@@ -59,6 +60,16 @@ class TrackDesignerModule(BaseModule):
         if isinstance(self._view, TrackDesignerView):
             return ("Track Properties", self._view.properties_panel)
         return ("", None)
+
+    def get_menu_items(self) -> dict[str, list[QAction]]:
+        """Register the Track Properties dock toggle action under the ``View`` menu."""
+        if not isinstance(self._view, TrackDesignerView):
+            return {}
+        if self._dock_toggle_action is None:
+            self._dock_toggle_action = QAction("Track Properties", self._view)
+            self._dock_toggle_action.setCheckable(True)
+            self._dock_toggle_action.setProperty("slotforge_dock_toggle", True)
+        return {"View": [self._dock_toggle_action]}
 
     def get_toolbar_actions(self) -> list[QAction | QWidget]:
         """Return drafting, zoom, and clear actions for the top button bar."""

@@ -215,6 +215,14 @@ class BaseModule(ABC):
         """Return an optional preferences widget contributed to the Module Settings tab."""
         return None
 
+    def get_menu_items(self) -> dict[str, list[QAction]]:
+        """Return optional menu actions keyed by top-level menu name (e.g. ``'View'``).
+
+        The host shell dynamically injects these actions when the module becomes active
+        and removes them when navigating to another module.
+        """
+        return {}
+
     def get_toolbar_actions(self) -> list[QAction | QWidget]:
         """Return ordered actions, widgets, or separators to populate the top button bar.
 

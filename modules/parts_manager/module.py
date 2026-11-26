@@ -25,6 +25,7 @@ class PartsManagerModule(BaseModule):
     def __init__(self, metadata) -> None:
         super().__init__(metadata)
         self._dock: PartsSpecificationsDock | None = None
+        self._dock_toggle_action: QAction | None = None
 
     @property
     def dock(self) -> PartsSpecificationsDock | None:
@@ -36,6 +37,16 @@ class PartsManagerModule(BaseModule):
         if self._dock is None:
             return ("", None)
         return ("Technical Specifications", self._dock)
+
+    def get_menu_items(self) -> dict[str, list[QAction]]:
+        """Register the module's side dock toggle action under the ``View`` menu."""
+        if self._dock is None:
+            return {}
+        if self._dock_toggle_action is None:
+            self._dock_toggle_action = QAction("Technical Specifications", self._dock)
+            self._dock_toggle_action.setCheckable(True)
+            self._dock_toggle_action.setProperty("slotforge_dock_toggle", True)
+        return {"View": [self._dock_toggle_action]}
 
     def get_toolbar_actions(self) -> list[QAction | QWidget]:
         """Return exclusive view-mode toggles and catalog utility actions for the button bar."""
@@ -98,5 +109,6 @@ class PartsManagerModule(BaseModule):
                 self._engine.part_selected.disconnect(self._view.display_part)
             except (RuntimeError, TypeError):
                 pass
+        self._dock_toggle_action = None
         self._dock = None
         super().teardown()

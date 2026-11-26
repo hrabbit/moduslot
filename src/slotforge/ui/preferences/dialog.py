@@ -71,7 +71,7 @@ class PreferencesDialog(QDialog):
             event_bus=self._event_bus,
             parent=self.tabs,
         )
-        self.mqtt_tab = MqttTab(parent=self.tabs)
+        self.mqtt_tab = MqttTab(i18n=self._i18n, parent=self.tabs)
         self.modules_tab = ModulesTab(
             module_manager=self._module_manager,
             config_manager=self._config_manager,

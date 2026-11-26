@@ -5,5 +5,6 @@
   "common.save": "Save",
   "common.close": "Close",
   "status.ready": "Ready",
-  "laps.remaining": "{count} laps remaining"
+  "laps.remaining": "{count} laps remaining",
+  "preferences.mqtt.auto_start": "Start MQTT service automatically on application startup"
 }

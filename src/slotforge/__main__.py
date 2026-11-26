@@ -151,12 +151,11 @@ def bootstrap_application(
     )
     window.register_loaded_modules()
 
-    mqtt_enabled = bool(config_manager.get("mqtt", "enabled", True))
     mqtt_auto_start = bool(config_manager.get("mqtt", "auto_start", True))
     mqtt_host = str(config_manager.get("mqtt", "host", "127.0.0.1"))
     mqtt_port = int(config_manager.get("mqtt", "port", 1883))
 
-    if not no_mqtt and mqtt_enabled and mqtt_auto_start:
+    if not no_mqtt and mqtt_auto_start:
         _logger.info("Auto-starting MQTT service on %s:%s", mqtt_host, mqtt_port)
         try:
             success = mqtt_service.start(
@@ -185,8 +184,7 @@ def bootstrap_application(
             )
     else:
         _logger.info(
-            "MQTT auto-start skipped (enabled=%s, auto_start=%s, no_mqtt=%s)",
-            mqtt_enabled,
+            "MQTT auto-start skipped (auto_start=%s, no_mqtt=%s)",
             mqtt_auto_start,
             no_mqtt,
         )

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
+
 import shiboken6
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QCloseEvent, QKeySequence, QResizeEvent
+from PySide6.QtGui import QAction, QCloseEvent, QKeySequence, QResizeEvent
 from PySide6.QtWidgets import (
     QDockWidget,
     QHBoxLayout,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QStackedWidget,
     QVBoxLayout,
@@ -75,6 +78,9 @@ class MainWindow(QMainWindow):
         self._dock_visible: bool = bool(self._config_manager.get("ui", "dock_visible", True))
         self._module_has_dock: bool = False
         self._updating_dock_state: bool = False
+        self._menus: dict[str, QMenu] = {}
+        self._injected_menu_actions: list[tuple[QMenu, QAction]] = []
+        self._active_dock_toggle_action: QAction | None = None
 
         self._setup_menu_bar()
         self._setup_button_bar()
@@ -134,11 +140,10 @@ class MainWindow(QMainWindow):
         self.toggle_toolbar_action.setShortcut(QKeySequence("Ctrl+Alt+T"))
         self.toggle_toolbar_action.triggered.connect(self._on_toolbar_action_toggled)
 
-        self.toggle_module_dock_action = self.view_menu.addAction("Module Panel")
-        self.toggle_module_dock_action.setCheckable(True)
-        self.toggle_module_dock_action.setChecked(False)
-        self.toggle_module_dock_action.setEnabled(False)
-        self.toggle_module_dock_action.triggered.connect(self._on_module_dock_action_toggled)
+        self.toggle_statusbar_action = self.view_menu.addAction("Status Bar")
+        self.toggle_statusbar_action.setCheckable(True)
+        self.toggle_statusbar_action.setChecked(True)
+        self.toggle_statusbar_action.triggered.connect(self._on_statusbar_action_toggled)
 
         self.view_menu.addSeparator()
         self.toggle_inspector_action = self.view_menu.addAction("Message Inspector")
@@ -151,6 +156,14 @@ class MainWindow(QMainWindow):
         help_menu = menu_bar.addMenu("Help")
         self.about_action = help_menu.addAction("About")
         self.about_action.triggered.connect(self._show_about_dialog)
+
+        self._menus = {
+            "File": file_menu,
+            "Edit": edit_menu,
+            "View": self.view_menu,
+            "Tools": tools_menu,
+            "Help": help_menu,
+        }
 
     def _refresh_menu_icons(self) -> None:
         """Apply or re-tint procedural SVG icons across top-level menu actions."""
@@ -216,6 +229,10 @@ class MainWindow(QMainWindow):
         self.toggle_toolbar_action.setChecked(explicit_visible)
         self.toggle_toolbar_action.blockSignals(False)
 
+    def _on_statusbar_action_toggled(self, checked: bool) -> None:
+        """Show or hide the persistent status bar from ``View -> Status Bar``."""
+        self.app_status_bar.setVisible(bool(checked))
+
     def _on_module_dock_action_toggled(self, checked: bool) -> None:
         """Show or hide the active module dock from the ``View`` menu and persist state."""
         if not self._module_has_dock:
@@ -232,9 +249,12 @@ class MainWindow(QMainWindow):
         if explicit_visible != self._dock_visible:
             self._dock_visible = explicit_visible
             self._persist_ui_visibility()
-        self.toggle_module_dock_action.blockSignals(True)
-        self.toggle_module_dock_action.setChecked(explicit_visible)
-        self.toggle_module_dock_action.blockSignals(False)
+        if self._active_dock_toggle_action is not None and shiboken6.isValid(
+            self._active_dock_toggle_action
+        ):
+            self._active_dock_toggle_action.blockSignals(True)
+            self._active_dock_toggle_action.setChecked(explicit_visible)
+            self._active_dock_toggle_action.blockSignals(False)
 
     def _setup_central_shell(self) -> None:
         central_root = QWidget(self)
@@ -309,6 +329,7 @@ class MainWindow(QMainWindow):
         self.app_status_bar = AppStatusBar(
             event_bus=self._event_bus,
             mqtt_service=self._mqtt_service,
+            config_manager=self._config_manager,
             parent=self,
         )
         self.setStatusBar(self.app_status_bar)
@@ -406,9 +427,6 @@ class MainWindow(QMainWindow):
                 self._module_has_dock = False
                 self.module_dock.setWindowTitle("")
                 self.module_dock.hide()
-                self.toggle_module_dock_action.setText("Module Panel")
-                self.toggle_module_dock_action.setChecked(False)
-                self.toggle_module_dock_action.setEnabled(False)
                 return
 
             self._module_has_dock = True
@@ -417,14 +435,48 @@ class MainWindow(QMainWindow):
                 self.module_dock.setWidget(panel_widget)
             panel_widget.show()
             self.module_dock.setVisible(self._dock_visible)
-
-            self.toggle_module_dock_action.setText(title)
-            self.toggle_module_dock_action.setEnabled(True)
-            self.toggle_module_dock_action.blockSignals(True)
-            self.toggle_module_dock_action.setChecked(self._dock_visible)
-            self.toggle_module_dock_action.blockSignals(False)
         finally:
             self._updating_dock_state = False
+
+    def _clear_injected_menu_actions(self) -> None:
+        """Remove all previously injected module menu actions and separators."""
+        if self._active_dock_toggle_action is not None and shiboken6.isValid(
+            self._active_dock_toggle_action
+        ):
+            with contextlib.suppress(RuntimeError, TypeError):
+                self._active_dock_toggle_action.triggered.disconnect(
+                    self._on_module_dock_action_toggled
+                )
+        self._active_dock_toggle_action = None
+
+        for menu, action in self._injected_menu_actions:
+            if shiboken6.isValid(menu) and shiboken6.isValid(action):
+                menu.removeAction(action)
+        self._injected_menu_actions.clear()
+
+    def _inject_module_menu_items(self, module_id: str) -> None:
+        """Query the active module's ``get_menu_items()`` and inject actions into shell menus."""
+        self._clear_injected_menu_actions()
+        module = self._module_manager.get_module(module_id)
+        if module is None:
+            return
+
+        menu_items = module.get_menu_items()
+        for menu_name, actions in menu_items.items():
+            target_menu = self._menus.get(menu_name)
+            if target_menu is None or not actions:
+                continue
+            separator = target_menu.addSeparator()
+            self._injected_menu_actions.append((target_menu, separator))
+            for action in actions:
+                target_menu.addAction(action)
+                self._injected_menu_actions.append((target_menu, action))
+                if bool(action.property("slotforge_dock_toggle")):
+                    self._active_dock_toggle_action = action
+                    action.blockSignals(True)
+                    action.setChecked(self._dock_visible and self._module_has_dock)
+                    action.blockSignals(False)
+                    action.triggered.connect(self._on_module_dock_action_toggled)
 
     def switch_to_module(self, module_id: str) -> bool:
         """Switch the active central view non-destructively and update ribbon/dock."""
@@ -449,6 +501,7 @@ class MainWindow(QMainWindow):
         self._apply_configured_toolbar_style()
         self.button_bar.refresh_icons()
         self._update_module_dock(module_id, view)
+        self._inject_module_menu_items(module_id)
 
         if module_id in self.nav_sidebar.module_ids:
             self.nav_sidebar.set_active_module(module_id)

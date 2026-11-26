@@ -1,4 +1,4 @@
-"""MQTT broker preferences tab (enabled state, port, and bind interface)."""
+"""MQTT service preferences tab (startup auto-start, port, and bind interface)."""
 
 from __future__ import annotations
 
@@ -19,6 +19,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from slotforge.core.i18n import I18nManager, get_i18n
+
 MQTT_MIN_PORT = 1024
 MQTT_MAX_PORT = 65535
 MQTT_DEFAULT_PORT = 1883
@@ -33,36 +35,44 @@ _IPV4_PARTIAL_REGEX = QRegularExpression(r"^[0-9.]{0,15}$")
 
 
 class MqttTab(QWidget):
-    """Preferences tab for configuring the embedded MQTT broker service."""
+    """Preferences tab for configuring the MQTT service startup and network binding."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        i18n: I18nManager | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setObjectName("MqttPreferencesTab")
+        self._i18n = i18n if i18n is not None else get_i18n()
 
         root_layout = QVBoxLayout(self)
         root_layout.setContentsMargins(12, 12, 12, 12)
         root_layout.setSpacing(12)
 
-        self.broker_group = QGroupBox("Enable Embedded MQTT Broker", self)
+        self.broker_group = QGroupBox("MQTT Service Settings", self)
         self.broker_group.setObjectName("mqtt_broker_group")
-        self.broker_group.setCheckable(True)
-        self.broker_group.setChecked(True)
+        self.broker_group.setCheckable(False)
 
         form = QFormLayout(self.broker_group)
         form.setContentsMargins(16, 24, 16, 16)
         form.setSpacing(12)
 
-        self.auto_start_checkbox = QCheckBox(
-            "Start MQTT service automatically on application startup",
-            self.broker_group,
+        auto_start_label = self._i18n.t(
+            "preferences.mqtt.auto_start",
+            default="Start MQTT service automatically on application startup",
         )
-        self.auto_start_checkbox.setObjectName("auto_start_checkbox")
-        self.auto_start_checkbox.setToolTip(
+
+        self.auto_start_cb = QCheckBox(auto_start_label, self.broker_group)
+        self.auto_start_cb.setObjectName("auto_start_checkbox")
+        self.auto_start_cb.setToolTip(
             "When enabled, SlotForge will launch the MQTT service immediately during "
             "application boot."
         )
-        self.auto_start_checkbox.setChecked(True)
-        form.addRow(self.auto_start_checkbox)
+        self.auto_start_cb.setChecked(True)
+        self.auto_start_cb.setEnabled(True)
+        self.auto_start_checkbox = self.auto_start_cb
+        form.addRow(self.auto_start_cb)
 
         self.port_spinbox = QSpinBox(self.broker_group)
         self.port_spinbox.setObjectName("mqtt_port_spinbox")
@@ -94,15 +104,8 @@ class MqttTab(QWidget):
         root_layout.addWidget(self.broker_group)
         root_layout.addStretch(1)
 
-        self.broker_group.toggled.connect(self._on_group_toggled)
         self.host_combo.currentTextChanged.connect(self._on_host_preset_changed)
         self.custom_ip_edit.textChanged.connect(self._update_validation_feedback)
-
-    def _on_group_toggled(self, checked: bool) -> None:
-        self.auto_start_checkbox.setEnabled(checked)
-        if not checked:
-            self.auto_start_checkbox.setChecked(False)
-        self._sync_custom_ip_state(clear_on_disable=False)
 
     def _on_host_preset_changed(self, _text: str) -> None:
         self._sync_custom_ip_state(clear_on_disable=True)
@@ -111,8 +114,7 @@ class MqttTab(QWidget):
         is_custom = self.host_combo.currentData() == "custom" or (
             self.host_combo.currentText() == "Custom"
         )
-        enabled = self.broker_group.isChecked() and is_custom
-        self.custom_ip_edit.setEnabled(enabled)
+        self.custom_ip_edit.setEnabled(is_custom)
         if not is_custom and clear_on_disable:
             self.custom_ip_edit.clear()
         self._update_validation_feedback()
@@ -127,7 +129,7 @@ class MqttTab(QWidget):
 
     def is_valid(self) -> bool:
         """Return ``True`` when the selected host binding is valid."""
-        if not self.broker_group.isChecked() or self.host_combo.currentData() != "custom":
+        if self.host_combo.currentData() != "custom":
             return True
         candidate = self.custom_ip_edit.text().strip()
         try:
@@ -138,25 +140,31 @@ class MqttTab(QWidget):
 
     def load_from_config(self, mqtt_cfg: dict[str, Any]) -> None:
         """Populate controls from the ``mqtt`` configuration section."""
-        enabled = bool(mqtt_cfg.get("enabled", True))
-        self.broker_group.setChecked(enabled)
         auto_start = bool(mqtt_cfg.get("auto_start", True))
-        self.auto_start_checkbox.setChecked(auto_start if enabled else False)
-        self.auto_start_checkbox.setEnabled(enabled)
+        self.auto_start_cb.setChecked(auto_start)
+        self.auto_start_cb.setEnabled(True)
 
         raw_port = int(mqtt_cfg.get("port", MQTT_DEFAULT_PORT))
         clamped_port = max(MQTT_MIN_PORT, min(MQTT_MAX_PORT, raw_port))
         self.port_spinbox.setValue(clamped_port)
 
+        bind_interface = str(mqtt_cfg.get("bind_interface", "")).strip()
+        custom_ip = str(mqtt_cfg.get("custom_ip", "")).strip()
         host = str(mqtt_cfg.get("host", "127.0.0.1")).strip() or "127.0.0.1"
-        preset_idx = self.host_combo.findData(host)
-        if preset_idx >= 0:
-            self.host_combo.setCurrentIndex(preset_idx)
-            self.custom_ip_edit.clear()
-        else:
+
+        if bind_interface == "Custom" and custom_ip:
             custom_idx = self.host_combo.findData("custom")
             self.host_combo.setCurrentIndex(custom_idx)
-            self.custom_ip_edit.setText(host)
+            self.custom_ip_edit.setText(custom_ip)
+        else:
+            preset_idx = self.host_combo.findData(host)
+            if preset_idx >= 0:
+                self.host_combo.setCurrentIndex(preset_idx)
+                self.custom_ip_edit.clear()
+            else:
+                custom_idx = self.host_combo.findData("custom")
+                self.host_combo.setCurrentIndex(custom_idx)
+                self.custom_ip_edit.setText(host)
         self._sync_custom_ip_state(clear_on_disable=False)
 
     def export_config(self) -> dict[str, Any]:
@@ -165,8 +173,7 @@ class MqttTab(QWidget):
         custom_ip = self.custom_ip_edit.text().strip() if preset == "custom" else ""
         host = custom_ip if preset == "custom" else preset
         return {
-            "enabled": self.broker_group.isChecked(),
-            "auto_start": self.auto_start_checkbox.isChecked(),
+            "auto_start": self.auto_start_cb.isChecked(),
             "host": host,
             "port": self.port_spinbox.value(),
             "bind_interface": self.host_combo.currentText(),

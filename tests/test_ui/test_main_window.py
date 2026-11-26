@@ -467,12 +467,29 @@ def test_main_window_view_menu_toggles_and_config_persistence(
     qtbot.waitExposed(window)
 
     try:
-        # Initially on dashboard (no dock): Toolbar checked & visible, dock action disabled
+        # Host does not hardcode a static module dock toggle action
+        assert not hasattr(window, "toggle_module_dock_action")
+
+        # On dashboard (no dock): Toolbar & Status Bar checked, no dock action in View menu
         assert window.toggle_toolbar_action.isCheckable() is True
         assert window.toggle_toolbar_action.isChecked() is True
         assert window.button_bar.isVisible() is True
-        assert window.toggle_module_dock_action.isEnabled() is False
-        assert window.toggle_module_dock_action.isChecked() is False
+        assert window.toggle_statusbar_action.isCheckable() is True
+        assert window.toggle_statusbar_action.isChecked() is True
+        assert window.app_status_bar.isVisible() is True
+
+        dashboard_view_texts = [a.text() for a in window.view_menu.actions() if not a.isSeparator()]
+        assert "Toolbar" in dashboard_view_texts
+        assert "Status Bar" in dashboard_view_texts
+        assert "Message Inspector" in dashboard_view_texts
+        assert "Technical Specifications" not in dashboard_view_texts
+        assert "Module Panel" not in dashboard_view_texts
+
+        # Toggle Status Bar off and back on via View -> Status Bar
+        window.toggle_statusbar_action.trigger()
+        assert window.app_status_bar.isVisible() is False
+        window.toggle_statusbar_action.trigger()
+        assert window.app_status_bar.isVisible() is True
 
         # Toggle Toolbar off via View -> Toolbar
         window.toggle_toolbar_action.trigger()
@@ -485,28 +502,52 @@ def test_main_window_view_menu_toggles_and_config_persistence(
         assert window.toggle_toolbar_action.isChecked() is True
         assert cfg_mgr.get("ui", "toolbar_visible") is True
 
-        # Switch to parts_manager -> action dynamically renamed to "Technical Specifications"
+        # Switch to parts_manager -> "Technical Specifications" dynamically injected into View menu
         assert window.set_active_module("parts_manager") is True
-        assert window.toggle_module_dock_action.isEnabled() is True
-        assert window.toggle_module_dock_action.text() == "Technical Specifications"
-        assert window.toggle_module_dock_action.isChecked() is True
+        parts_view_actions = {
+            a.text(): a for a in window.view_menu.actions() if not a.isSeparator()
+        }
+        assert "Technical Specifications" in parts_view_actions
+        dock_action = parts_view_actions["Technical Specifications"]
+        assert dock_action.isCheckable() is True
+        assert dock_action.isChecked() is True
         assert window.module_dock.isVisible() is True
 
         # Simulate closing dock via title-bar 'X' -> menu checkmark unchecks
         window.module_dock.close()
         assert window.module_dock.isVisible() is False
-        assert window.toggle_module_dock_action.isChecked() is False
+        assert dock_action.isChecked() is False
         assert cfg_mgr.get("ui", "dock_visible") is False
 
         # Re-open dock via View -> Technical Specifications
-        window.toggle_module_dock_action.trigger()
+        dock_action.trigger()
         assert window.module_dock.isVisible() is True
-        assert window.toggle_module_dock_action.isChecked() is True
+        assert dock_action.isChecked() is True
         assert cfg_mgr.get("ui", "dock_visible") is True
+
+        # Switch from parts_manager to dashboard -> "Technical Specifications" disappears
+        assert window.set_active_module("dashboard") is True
+        back_to_dash_texts = [a.text() for a in window.view_menu.actions() if not a.isSeparator()]
+        assert "Technical Specifications" not in back_to_dash_texts
+
+        # Switch to track_designer -> "Track Properties" appears dynamically
+        assert window.set_active_module("track_designer") is True
+        track_view_texts = [a.text() for a in window.view_menu.actions() if not a.isSeparator()]
+        assert "Track Properties" in track_view_texts
+        assert "Technical Specifications" not in track_view_texts
+
+        # Switch back to parts_manager -> "Technical Specifications" reappears
+        assert window.set_active_module("parts_manager") is True
+        parts_view_actions = {
+            a.text(): a for a in window.view_menu.actions() if not a.isSeparator()
+        }
+        assert "Technical Specifications" in parts_view_actions
+        assert "Track Properties" not in parts_view_actions
+        dock_action = parts_view_actions["Technical Specifications"]
 
         # Hide both toolbar and dock before closing to test persistence across restart
         window.toggle_toolbar_action.trigger()
-        window.toggle_module_dock_action.trigger()
+        dock_action.trigger()
         assert window.button_bar.isVisible() is False
         assert window.module_dock.isVisible() is False
     finally:
@@ -541,8 +582,10 @@ def test_main_window_view_menu_toggles_and_config_persistence(
         assert window2.toggle_toolbar_action.isChecked() is False
         assert window2.active_module_id == "parts_manager"
         assert window2.module_dock.isVisible() is False
-        assert window2.toggle_module_dock_action.isEnabled() is True
-        assert window2.toggle_module_dock_action.text() == "Technical Specifications"
-        assert window2.toggle_module_dock_action.isChecked() is False
+        reloaded_view_actions = {
+            a.text(): a for a in window2.view_menu.actions() if not a.isSeparator()
+        }
+        assert "Technical Specifications" in reloaded_view_actions
+        assert reloaded_view_actions["Technical Specifications"].isChecked() is False
     finally:
         window2.close()

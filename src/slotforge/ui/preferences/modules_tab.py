@@ -55,6 +55,7 @@ class ModulesTab(QWidget):
 
         self.module_list = QListWidget(self)
         self.module_list.setObjectName("modules_order_list")
+        self.module_list.setSpacing(2)
         self.module_list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.module_list.setDefaultDropAction(Qt.DropAction.MoveAction)
         self.module_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)

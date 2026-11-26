@@ -125,14 +125,13 @@ def test_general_tab_languages_themes_and_roundtrip(
 
 
 def test_mqtt_tab_host_presets_custom_ip_validation_and_port_limits(qtbot: QtBot) -> None:
-    """MqttTab enforces port bounds, clean groupbox margins, custom IP state, and validation."""
+    """MqttTab removes runtime enable toggle, keeps auto_start always interactive, and validates."""
     tab = MqttTab()
     qtbot.addWidget(tab)
 
-    # Checkable QGroupBox with positive margins (no title overlap)
-    assert tab.broker_group.isCheckable() is True
-    assert tab.broker_group.isChecked() is True
-    assert tab.broker_group.title() == "Enable Embedded MQTT Broker"
+    # Non-checkable QGroupBox without "Enable Embedded MQTT Broker" toggle
+    assert tab.broker_group.isCheckable() is False
+    assert "Enable Embedded MQTT Broker" not in tab.broker_group.title()
     group_layout = tab.broker_group.layout()
     assert group_layout is not None
     margins = group_layout.contentsMargins()
@@ -145,13 +144,11 @@ def test_mqtt_tab_host_presets_custom_ip_validation_and_port_limits(qtbot: QtBot
     assert tab.port_spinbox.minimum() == 1024
     assert tab.port_spinbox.maximum() == 65535
     assert tab.port_spinbox.value() == 1883
-    assert tab.auto_start_checkbox.objectName() == "auto_start_checkbox"
-    assert (
-        tab.auto_start_checkbox.text() == "Start MQTT service automatically on application startup"
-    )
-    assert "application boot" in tab.auto_start_checkbox.toolTip()
-    assert tab.auto_start_checkbox.isChecked() is True
-    assert tab.auto_start_checkbox.isEnabled() is True
+    assert tab.auto_start_cb.objectName() == "auto_start_checkbox"
+    assert tab.auto_start_cb.text() == "Start MQTT service automatically on application startup"
+    assert "application boot" in tab.auto_start_cb.toolTip()
+    assert tab.auto_start_cb.isChecked() is True
+    assert tab.auto_start_cb.isEnabled() is True
     assert tab.custom_ip_edit.isEnabled() is False
     assert tab.is_valid() is True
 
@@ -167,24 +164,13 @@ def test_mqtt_tab_host_presets_custom_ip_validation_and_port_limits(qtbot: QtBot
     tab.host_combo.setCurrentText("Localhost (127.0.0.1)")
     assert tab.custom_ip_edit.isEnabled() is False
 
-    # Toggling checkable group box off disables and unchecks auto_start_checkbox
-    tab.broker_group.setChecked(False)
-    assert tab.custom_ip_edit.isEnabled() is False
-    assert tab.auto_start_checkbox.isEnabled() is False
-    assert tab.auto_start_checkbox.isChecked() is False
-    tab.broker_group.setChecked(True)
-    assert tab.custom_ip_edit.isEnabled() is False
-    assert tab.auto_start_checkbox.isEnabled() is True
-
-    # Select All Interfaces preset via config
-    tab.load_from_config({"enabled": False, "auto_start": True, "host": "0.0.0.0", "port": 99999})
-    assert tab.broker_group.isChecked() is False
-    assert tab.auto_start_checkbox.isEnabled() is False
-    assert tab.auto_start_checkbox.isChecked() is False
+    # auto_start_cb remains always enabled and interactive regardless of config values
+    tab.load_from_config({"auto_start": False, "host": "0.0.0.0", "port": 99999})
+    assert tab.auto_start_cb.isEnabled() is True
+    assert tab.auto_start_cb.isChecked() is False
     assert tab.port_spinbox.value() == 65535
     assert tab.custom_ip_edit.isEnabled() is False
     assert tab.export_config() == {
-        "enabled": False,
         "auto_start": False,
         "host": "0.0.0.0",
         "port": 65535,
@@ -192,17 +178,27 @@ def test_mqtt_tab_host_presets_custom_ip_validation_and_port_limits(qtbot: QtBot
         "custom_ip": "",
     }
 
+    # Toggle auto_start_cb back on interactively
+    tab.auto_start_cb.setChecked(True)
+    assert tab.auto_start_cb.isChecked() is True
+    assert tab.export_config()["auto_start"] is True
+
     # Select Custom Static IP via config with auto_start disabled
     tab.load_from_config(
-        {"enabled": True, "auto_start": False, "host": "192.168.10.25", "port": 1884}
+        {
+            "auto_start": False,
+            "host": "192.168.10.25",
+            "port": 1884,
+            "bind_interface": "Custom",
+            "custom_ip": "192.168.10.25",
+        }
     )
-    assert tab.auto_start_checkbox.isEnabled() is True
-    assert tab.auto_start_checkbox.isChecked() is False
+    assert tab.auto_start_cb.isEnabled() is True
+    assert tab.auto_start_cb.isChecked() is False
     assert tab.custom_ip_edit.isEnabled() is True
     assert tab.custom_ip_edit.text() == "192.168.10.25"
     assert tab.is_valid() is True
     assert tab.export_config() == {
-        "enabled": True,
         "auto_start": False,
         "host": "192.168.10.25",
         "port": 1884,
@@ -223,7 +219,7 @@ def test_mqtt_tab_host_presets_custom_ip_validation_and_port_limits(qtbot: QtBot
 
 
 def test_theme_qss_contains_groupbox_title_spacing(isolated_runtime_root: Path) -> None:
-    """Theme QSS defines QGroupBox margin-top/padding-top and QGroupBox::title placement."""
+    """Theme QSS defines QGroupBox spacing and non-overlapping QMenu/QCheckBox indicators."""
     del isolated_runtime_root
     qss = ThemeManager().load_theme_qss("Modern Dark")
     assert "QGroupBox {" in qss
@@ -232,6 +228,11 @@ def test_theme_qss_contains_groupbox_title_spacing(isolated_runtime_root: Path) 
     assert "QGroupBox::title {" in qss
     assert "subcontrol-origin: margin;" in qss
     assert "subcontrol-position: top left;" in qss
+    assert "QMenu::indicator {" in qss
+    assert "QMenu::indicator:checked {" in qss
+    assert "QCheckBox::indicator," in qss
+    assert "QListWidget::indicator:checked {" in qss
+    assert "checkmark.svg" in qss
 
 
 def test_modules_tab_auto_populates_bundled_modules_and_persists_toggle(

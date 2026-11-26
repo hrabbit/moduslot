@@ -1,16 +1,21 @@
-"""Fixed 28px persistent application status bar with MQTT telemetry indicator."""
+"""Fixed 28px persistent application status bar with interactive MQTT telemetry pill."""
 
 from __future__ import annotations
 
 import resource
 
 import shiboken6
-from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QStatusBar, QWidget
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QMouseEvent
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QStatusBar, QWidget
 
+from slotforge.core.config import ConfigManager, get_config_manager
+from slotforge.core.logger import get_logger
 from slotforge.services.event_bus import EventBus, get_event_bus
-from slotforge.services.mqtt_service import MqttService, get_mqtt_service
+from slotforge.services.mqtt_service import MqttConfig, MqttService, get_mqtt_service
 from slotforge.ui.icons import IconManager, get_icon_manager
+
+_logger = get_logger("ui.status_bar")
 
 STATUS_BAR_HEIGHT_PX = 28
 STATUS_ICON_SIZE = QSize(14, 14)
@@ -34,14 +39,38 @@ _MQTT_STATE_TOKENS: dict[str, str] = {
 }
 
 
+class _MqttStatusPill(QFrame):
+    """Clickable status bar pill wrapping the MQTT icon, LED dot, and label."""
+
+    clicked = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("mqtt_status_pill")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedHeight(20)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        """Emit ``clicked`` when the user releases the left mouse button inside the pill."""
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(
+            event.position().toPoint()
+        ):
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
+
+
 class AppStatusBar(QStatusBar):
-    """28px persistent status bar displaying status badges, MQTT LED, and telemetry."""
+    """28px persistent status bar displaying status badges, MQTT LED toggle, and telemetry."""
+
+    mqtt_toggle_requested = Signal()
 
     def __init__(
         self,
         event_bus: EventBus | None = None,
         mqtt_service: MqttService | None = None,
         icon_manager: IconManager | None = None,
+        config_manager: ConfigManager | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -53,6 +82,9 @@ class AppStatusBar(QStatusBar):
         self._event_bus = event_bus if event_bus is not None else get_event_bus()
         self._mqtt_service = mqtt_service if mqtt_service is not None else get_mqtt_service()
         self._icon_manager = icon_manager if icon_manager is not None else get_icon_manager()
+        self._config_manager = (
+            config_manager if config_manager is not None else get_config_manager()
+        )
         self._mqtt_state = "disconnected"
         self._flicker_active = False
 
@@ -61,27 +93,28 @@ class AppStatusBar(QStatusBar):
         self._status_label.setObjectName("status_message_label")
         self.addWidget(self._status_label, 1)
 
-        # Right MQTT indicator widget
-        mqtt_container = QWidget(self)
-        mqtt_layout = QHBoxLayout(mqtt_container)
+        # Right interactive MQTT indicator pill
+        self.mqtt_status = _MqttStatusPill(self)
+        mqtt_layout = QHBoxLayout(self.mqtt_status)
         mqtt_layout.setContentsMargins(6, 0, 6, 0)
         mqtt_layout.setSpacing(6)
 
-        self._mqtt_icon_label = QLabel(mqtt_container)
+        self._mqtt_icon_label = QLabel(self.mqtt_status)
         self._mqtt_icon_label.setObjectName("mqtt_status_icon")
         self._mqtt_icon_label.setFixedSize(STATUS_ICON_SIZE)
 
-        self._mqtt_dot = QLabel(mqtt_container)
+        self._mqtt_dot = QLabel(self.mqtt_status)
         self._mqtt_dot.setObjectName("mqtt_led_dot")
         self._mqtt_dot.setFixedSize(10, 10)
 
-        self._mqtt_label = QLabel("MQTT: Disconnected", mqtt_container)
+        self._mqtt_label = QLabel("MQTT: Offline", self.mqtt_status)
         self._mqtt_label.setObjectName("mqtt_status_label")
 
         mqtt_layout.addWidget(self._mqtt_icon_label)
         mqtt_layout.addWidget(self._mqtt_dot)
         mqtt_layout.addWidget(self._mqtt_label)
-        self.addPermanentWidget(mqtt_container)
+        self.mqtt_status.clicked.connect(self._on_mqtt_status_clicked)
+        self.addPermanentWidget(self.mqtt_status)
 
         # Message Inspector drawer toggle button
         self._inspector_btn = QPushButton("Inspector", self)
@@ -123,6 +156,11 @@ class AppStatusBar(QStatusBar):
         return self._mqtt_state
 
     @property
+    def mqtt_label_text(self) -> str:
+        """Return the current MQTT pill text."""
+        return self._mqtt_label.text()
+
+    @property
     def flicker_active(self) -> bool:
         """Return True while the MQTT activity flicker highlight is active."""
         return self._flicker_active
@@ -133,14 +171,63 @@ class AppStatusBar(QStatusBar):
         display = f"{cleaned_id}: {text}" if cleaned_id else text
         self._status_label.setText(display)
 
+    def _format_mqtt_label(self, normalized_state: str) -> str:
+        if normalized_state == "connected":
+            port = int(self._mqtt_service.config.port)
+            return f"MQTT: Port {port}"
+        if normalized_state in {"disconnected", "offline"}:
+            return "MQTT: Offline"
+        if normalized_state == "connecting":
+            return "MQTT: Connecting"
+        return f"MQTT: {normalized_state.capitalize()}"
+
     def set_mqtt_status(self, state: str) -> None:
-        """Update the MQTT LED dot color, icon, and label for ``state``."""
+        """Update the MQTT LED dot color, icon, tooltip, and label for ``state``."""
         normalized = state.strip().lower()
         self._mqtt_state = normalized
-        self._mqtt_label.setText(f"MQTT: {normalized.capitalize()}")
+        self._mqtt_label.setText(self._format_mqtt_label(normalized))
+        if normalized in {"connected", "connecting"}:
+            self.mqtt_status.setToolTip("Click to stop the MQTT service")
+        else:
+            self.mqtt_status.setToolTip("Click to start the MQTT service")
         self._update_mqtt_icon()
         if not self._flicker_active:
             self._apply_dot_color(_MQTT_STATE_COLORS.get(normalized, "#EF4444"))
+
+    def _on_mqtt_status_clicked(self) -> None:
+        """Toggle the runtime state of ``MqttService`` when the MQTT status pill is clicked."""
+        self.mqtt_toggle_requested.emit()
+        if self._mqtt_state in {"connected", "connecting"}:
+            try:
+                self._mqtt_service.stop()
+            except Exception as exc:
+                _logger.warning("Failed to stop MQTT service: %s", exc)
+                self._event_bus.toast_requested.emit(
+                    "MQTT Service",
+                    f"Failed to stop MQTT service: {exc}",
+                    "warning",
+                )
+            return
+
+        host = str(self._config_manager.get("mqtt", "host", self._mqtt_service.config.host))
+        port = int(self._config_manager.get("mqtt", "port", self._mqtt_service.config.port))
+        try:
+            started = self._mqtt_service.start(MqttConfig(enabled=True, host=host, port=port))
+        except Exception as exc:
+            _logger.warning("Failed to start MQTT service on %s:%s: %s", host, port, exc)
+            self._event_bus.toast_requested.emit(
+                "MQTT Service",
+                f"Unable to connect to MQTT broker at {host}:{port}: {exc}",
+                "warning",
+            )
+            return
+
+        if not started:
+            self._event_bus.toast_requested.emit(
+                "MQTT Service",
+                f"Unable to connect to MQTT broker at {host}:{port}.",
+                "warning",
+            )
 
     def _update_mqtt_icon(self) -> None:
         icon_name = "mqtt_online" if self._mqtt_state == "connected" else "mqtt_offline"
