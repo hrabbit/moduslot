@@ -20,6 +20,7 @@ from slotforge.modules.loader import reset_module_manager
 from slotforge.services.db import reset_db_manager
 from slotforge.services.event_bus import reset_event_bus
 from slotforge.services.mqtt_service import reset_mqtt_service
+from slotforge.ui.icons import reset_icon_manager
 
 
 @pytest.fixture(scope="session")
@@ -36,6 +37,7 @@ def reset_core_state() -> Iterator[None]:
     reset_venv_manager()
     reset_module_manager()
     reset_i18n()
+    reset_icon_manager()
     reset_theme_manager()
     reset_mqtt_service()
     reset_event_bus()
@@ -49,6 +51,7 @@ def reset_core_state() -> Iterator[None]:
     reset_mqtt_service()
     reset_db_manager()
     reset_event_bus()
+    reset_icon_manager()
     reset_theme_manager()
     reset_i18n()
     reset_venv_manager()

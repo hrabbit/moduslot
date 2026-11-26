@@ -50,7 +50,7 @@ def test_module_manifest_initialization_and_migrations(
     del isolated_runtime_root
     metadata = _load_manifest_metadata()
     assert metadata.id == "race_manager"
-    assert metadata.icon == "flag"
+    assert metadata.icon == "race_manager"
     assert metadata.entry_point == "modules.race_manager.module:RaceManagerModule"
 
     event_bus = EventBus()

@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 from typing import Any
 
+import shiboken6
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QAction,
@@ -40,6 +41,7 @@ from modules.track_designer.models import (
 )
 from slotforge.core import paths
 from slotforge.modules.base import BaseView
+from slotforge.ui.icons import get_icon_manager
 
 DEFAULT_GRID_SPACING_MM = 50.0
 DEFAULT_SNAP_THRESHOLD_MM = 20.0
@@ -532,6 +534,21 @@ class TrackDesignerView(BaseView):
             self.validate_action,
             self.clear_action,
         ]
+        self._apply_ribbon_icons()
+        get_icon_manager().icons_updated.connect(self._apply_ribbon_icons)
+
+    def _apply_ribbon_icons(self) -> None:
+        if not shiboken6.isValid(self):
+            return
+        icon_mgr = get_icon_manager()
+        self.add_piece_action.setIcon(icon_mgr.get_icon("tool_draw"))
+        self.select_tool_action.setIcon(icon_mgr.get_icon("tool_select"))
+        self.pan_tool_action.setIcon(icon_mgr.get_icon("tool_snap"))
+        self.rotate_ccw_action.setIcon(icon_mgr.get_icon("undo"))
+        self.rotate_cw_action.setIcon(icon_mgr.get_icon("redo"))
+        self.delete_action.setIcon(icon_mgr.get_icon("delete"))
+        self.validate_action.setIcon(icon_mgr.get_icon("validate_schema"))
+        self.clear_action.setIcon(icon_mgr.get_icon("close"))
 
     def get_ribbon_actions(self) -> list[QAction | QWidget]:
         """Return contextual actions and catalog selector for the 76px Ribbon."""

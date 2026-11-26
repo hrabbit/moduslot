@@ -16,6 +16,9 @@ from slotforge.core.logger import get_logger
 
 _logger = get_logger("core.config")
 
+DEFAULT_RIBBON_STYLE = "icon_text"
+VALID_RIBBON_STYLES: tuple[str, ...] = ("icon_text", "icon_only", "text_only")
+
 DEFAULT_CONFIG: dict[str, Any] = {
     "general": {
         "units": "metric",
@@ -24,6 +27,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "appearance": {
         "style": "Modern",
         "color_mode": "System",
+    },
+    "ui": {
+        "ribbon_style": DEFAULT_RIBBON_STYLE,
     },
     "mqtt": {
         "enabled": True,

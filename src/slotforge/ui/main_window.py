@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+import shiboken6
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QCloseEvent, QKeySequence, QResizeEvent
 from PySide6.QtWidgets import (
     QDockWidget,
@@ -17,7 +18,7 @@ from PySide6.QtWidgets import (
 from slotforge import __version__
 from slotforge.core import paths
 from slotforge.core.app import perform_safe_shutdown
-from slotforge.core.config import ConfigManager, get_config_manager
+from slotforge.core.config import DEFAULT_RIBBON_STYLE, ConfigManager, get_config_manager
 from slotforge.core.i18n import I18nManager, get_i18n
 from slotforge.core.theme import ThemeManager, get_theme_manager
 from slotforge.modules.base import BaseView
@@ -25,6 +26,7 @@ from slotforge.modules.loader import ModuleManager, get_module_manager
 from slotforge.services.db import DatabaseManager, get_db_manager
 from slotforge.services.event_bus import EventBus, get_event_bus
 from slotforge.services.mqtt_service import MqttService, get_mqtt_service
+from slotforge.ui.icons import IconManager, get_icon_manager
 from slotforge.ui.preferences.dialog import PreferencesDialog
 from slotforge.ui.widgets.inspector_drawer import MessageInspectorDrawer
 from slotforge.ui.widgets.nav_sidebar import NavSidebar
@@ -65,6 +67,7 @@ class MainWindow(QMainWindow):
             config_manager if config_manager is not None else get_config_manager()
         )
         self._i18n = i18n if i18n is not None else get_i18n()
+        self._icon_manager: IconManager = get_icon_manager()
 
         self._active_module_id: str | None = None
         self._active_view: BaseView | None = None
@@ -73,8 +76,13 @@ class MainWindow(QMainWindow):
         self._setup_central_shell()
         self._setup_module_dock()
         self._setup_status_bar_and_toasts()
+        self._apply_configured_ribbon_style()
+        self._refresh_menu_icons()
+
+        self._icon_manager.icons_updated.connect(self._refresh_menu_icons)
         self._event_bus.active_module_changed.connect(self._on_external_module_switch)
         self._event_bus.preferences_updated.connect(self._on_preferences_updated)
+        self._event_bus.ribbon_style_changed.connect(self.ribbon.set_button_style)
 
     @property
     def active_module_id(self) -> str | None:
@@ -117,6 +125,34 @@ class MainWindow(QMainWindow):
         help_menu = menu_bar.addMenu("Help")
         self.about_action = help_menu.addAction("About")
         self.about_action.triggered.connect(self._show_about_dialog)
+
+    def _refresh_menu_icons(self) -> None:
+        """Apply or re-tint procedural SVG icons across top-level menu actions."""
+        if not shiboken6.isValid(self):
+            return
+        icon_size = QSize(16, 16)
+        menu_icons = (
+            (self.open_action, "file_open"),
+            (self.save_action, "file_save"),
+            (self.exit_action, "close"),
+            (self.preferences_action, "preferences"),
+            (self.toggle_inspector_action, "log_drawer"),
+            (self.reload_modules_action, "reload_catalog"),
+            (self.about_action, "documentation"),
+        )
+        for action, icon_name in menu_icons:
+            action.setIcon(
+                self._icon_manager.get_icon(
+                    icon_name,
+                    color_token="text-primary",
+                    size=icon_size,
+                )
+            )
+
+    def _apply_configured_ribbon_style(self) -> None:
+        """Read ``ui.ribbon_style`` from ConfigManager and apply it to the ribbon."""
+        ribbon_style = str(self._config_manager.get("ui", "ribbon_style", DEFAULT_RIBBON_STYLE))
+        self.ribbon.set_button_style(ribbon_style)
 
     def _setup_central_shell(self) -> None:
         central_root = QWidget(self)
@@ -250,9 +286,13 @@ class MainWindow(QMainWindow):
             elif self.nav_sidebar.visible_module_ids:
                 self.set_active_module(self.nav_sidebar.visible_module_ids[0])
 
-    def _on_preferences_updated(self, _config: dict[str, object]) -> None:
-        """Refresh sidebar visibility and ordering immediately when preferences are applied."""
+    def _on_preferences_updated(self, config: dict[str, object]) -> None:
+        """Refresh sidebar visibility, ordering, and ribbon display style immediately."""
         self.refresh_sidebar_modules()
+        ui_cfg = config.get("ui")
+        if isinstance(ui_cfg, dict):
+            ribbon_style = str(ui_cfg.get("ribbon_style", DEFAULT_RIBBON_STYLE))
+            self.ribbon.set_button_style(ribbon_style)
 
     def _on_external_module_switch(self, module_id: str) -> None:
         """Respond to module switch requests emitted on ``EventBus.active_module_changed``."""

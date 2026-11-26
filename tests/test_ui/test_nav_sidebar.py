@@ -116,3 +116,26 @@ def test_nav_sidebar_auto_pins_dashboard_and_updates_visibility(qtbot: QtBot) ->
     assert sidebar.is_module_visible("track_designer") is True
     assert sidebar.visible_module_ids == ["dashboard", "track_designer", "race_manager"]
     assert sidebar.is_module_visible("nonexistent") is False
+
+
+def test_nav_sidebar_procedural_svg_icons_and_theme_refresh(qtbot: QtBot) -> None:
+    """NavSidebar loads procedural SVG icons for modules and preferences and refreshes on theme."""
+    from slotforge.core.theme import get_theme_manager
+
+    theme_mgr = get_theme_manager()
+    theme_mgr.apply_theme("Modern", "Dark")
+
+    sidebar = NavSidebar()
+    qtbot.addWidget(sidebar)
+
+    assert not sidebar.preferences_button.icon().isNull()
+    btn_dash = sidebar.add_module_button("dashboard", "dashboard", "Dashboard")
+    btn_parts = sidebar.add_module_button("parts_manager", "parts_manager", "Parts")
+    assert not btn_dash.icon().isNull()
+    assert not btn_parts.icon().isNull()
+
+    sidebar.set_active_module("parts_manager")
+    theme_mgr.apply_theme("Modern", "Light")
+    assert not btn_dash.icon().isNull()
+    assert not btn_parts.icon().isNull()
+    assert not sidebar.preferences_button.icon().isNull()

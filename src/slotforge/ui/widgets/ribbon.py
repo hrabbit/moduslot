@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QToolButton, QWidget
 
+from slotforge.core.config import DEFAULT_RIBBON_STYLE
+
 RIBBON_HEIGHT_PX = 76
+RIBBON_ICON_SIZE = QSize(20, 20)
+
+RIBBON_BUTTON_STYLES: dict[str, Qt.ToolButtonStyle] = {
+    "icon_text": Qt.ToolButtonStyle.ToolButtonTextUnderIcon,
+    "icon_only": Qt.ToolButtonStyle.ToolButtonIconOnly,
+    "text_only": Qt.ToolButtonStyle.ToolButtonTextOnly,
+}
 
 
 def _make_separator(parent: QWidget) -> QFrame:
@@ -45,11 +54,36 @@ class ContextualRibbon(QWidget):
 
         self._injected_widgets: list[QWidget] = []
         self._owned_widgets: list[QWidget] = []
+        self._button_style_mode: str = DEFAULT_RIBBON_STYLE
+        self._qt_button_style: Qt.ToolButtonStyle = RIBBON_BUTTON_STYLES[DEFAULT_RIBBON_STYLE]
 
     @property
     def action_count(self) -> int:
         """Return the number of active contextual actions currently rendered."""
         return len(self._injected_widgets)
+
+    @property
+    def button_style(self) -> str:
+        """Return the active ribbon button display mode (icon_text, icon_only, or text_only)."""
+        return self._button_style_mode
+
+    def _apply_style_to_buttons(self, root: QWidget) -> None:
+        """Apply the active ``ToolButtonStyle`` recursively to all child ``QToolButton``s."""
+        if isinstance(root, QToolButton):
+            root.setToolButtonStyle(self._qt_button_style)
+            root.setIconSize(RIBBON_ICON_SIZE)
+        for btn in root.findChildren(QToolButton):
+            btn.setToolButtonStyle(self._qt_button_style)
+            btn.setIconSize(RIBBON_ICON_SIZE)
+
+    def set_button_style(self, style_mode: str) -> None:
+        """Update the ribbon toolbar button display style and apply it to all child buttons."""
+        normalized = style_mode.strip().lower()
+        if normalized not in RIBBON_BUTTON_STYLES:
+            normalized = DEFAULT_RIBBON_STYLE
+        self._button_style_mode = normalized
+        self._qt_button_style = RIBBON_BUTTON_STYLES[normalized]
+        self._apply_style_to_buttons(self)
 
     def set_actions(self, actions: list[QAction | QWidget]) -> None:
         """Clear existing ribbon controls and populate them with ``actions``."""
@@ -67,12 +101,14 @@ class ContextualRibbon(QWidget):
             if isinstance(item, QAction):
                 btn = QToolButton(self._actions_container)
                 btn.setDefaultAction(item)
-                btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+                btn.setToolButtonStyle(self._qt_button_style)
+                btn.setIconSize(RIBBON_ICON_SIZE)
                 self._actions_layout.addWidget(btn)
                 self._injected_widgets.append(btn)
                 self._owned_widgets.append(btn)
             else:
                 item.setParent(self._actions_container)
+                self._apply_style_to_buttons(item)
                 self._actions_layout.addWidget(item)
                 item.show()
                 self._injected_widgets.append(item)
@@ -91,3 +127,6 @@ class ContextualRibbon(QWidget):
         self._owned_widgets.clear()
         self._injected_widgets.clear()
         self._empty_label.show()
+
+
+QRibbonBar = ContextualRibbon

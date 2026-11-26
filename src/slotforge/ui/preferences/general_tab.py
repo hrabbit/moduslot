@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from slotforge.core import paths
-from slotforge.core.config import ConfigManager, get_config_manager
+from slotforge.core.config import DEFAULT_RIBBON_STYLE, ConfigManager, get_config_manager
 from slotforge.core.i18n import DEFAULT_LANGUAGE
 from slotforge.core.theme import (
     DEFAULT_COLOR_MODE,
@@ -21,10 +21,17 @@ from slotforge.core.theme import (
     ThemeManager,
     get_theme_manager,
 )
+from slotforge.services.event_bus import EventBus, get_event_bus
 
 UNIT_OPTIONS: tuple[tuple[str, str], ...] = (
     ("Metric (mm)", "metric"),
     ("Imperial (in)", "imperial"),
+)
+
+RIBBON_STYLE_OPTIONS: tuple[tuple[str, str], ...] = (
+    ("Icon and Text", "icon_text"),
+    ("Icon Only", "icon_only"),
+    ("Text Only", "text_only"),
 )
 
 
@@ -51,6 +58,7 @@ class GeneralTab(QWidget):
         self,
         theme_manager: ThemeManager | None = None,
         config_manager: ConfigManager | None = None,
+        event_bus: EventBus | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -59,6 +67,7 @@ class GeneralTab(QWidget):
         self._config_manager = (
             config_manager if config_manager is not None else get_config_manager()
         )
+        self._event_bus = event_bus if event_bus is not None else get_event_bus()
         self._loading = False
 
         root_layout = QVBoxLayout(self)
@@ -92,10 +101,17 @@ class GeneralTab(QWidget):
         self.color_mode_combo.setObjectName("general_color_mode_combo")
         appearance_form.addRow("Color Scheme:", self.color_mode_combo)
 
+        self.ribbon_style_combo = QComboBox(appearance_group)
+        self.ribbon_style_combo.setObjectName("general_ribbon_style_combo")
+        for label, value in RIBBON_STYLE_OPTIONS:
+            self.ribbon_style_combo.addItem(label, userData=value)
+        appearance_form.addRow("Ribbon Button Style:", self.ribbon_style_combo)
+
         self.refresh_themes()
 
         self.style_combo.currentTextChanged.connect(self._on_appearance_changed)
         self.color_mode_combo.currentTextChanged.connect(self._on_appearance_changed)
+        self.ribbon_style_combo.currentIndexChanged.connect(self._on_ribbon_style_changed)
 
         root_layout.addWidget(general_group)
         root_layout.addWidget(appearance_group)
@@ -111,6 +127,15 @@ class GeneralTab(QWidget):
         self._config_manager.set("appearance", "style", style)
         self._config_manager.set("appearance", "color_mode", color_mode)
         self._config_manager.save_config(self._config_manager.get_all())
+
+    def _on_ribbon_style_changed(self, _index: int) -> None:
+        """Apply and persist ribbon button style immediately when dropdown changes."""
+        if self._loading:
+            return
+        ribbon_style = str(self.ribbon_style_combo.currentData() or DEFAULT_RIBBON_STYLE)
+        self._config_manager.set("ui", "ribbon_style", ribbon_style)
+        self._config_manager.save_config(self._config_manager.get_all())
+        self._event_bus.ribbon_style_changed.emit(ribbon_style)
 
     def refresh_languages(self) -> None:
         """Populate the language dropdown from bundled and user language directories."""
@@ -164,8 +189,9 @@ class GeneralTab(QWidget):
         self,
         general_cfg: dict[str, Any],
         appearance_cfg: dict[str, Any] | None = None,
+        ui_cfg: dict[str, Any] | None = None,
     ) -> None:
-        """Populate controls from ``general`` and ``appearance`` configuration sections."""
+        """Populate controls from ``general``, ``appearance``, and ``ui`` config sections."""
         self._loading = True
         try:
             units = str(general_cfg.get("units", "metric"))
@@ -188,6 +214,11 @@ class GeneralTab(QWidget):
 
             mode_idx = self.color_mode_combo.findText(color_mode)
             self.color_mode_combo.setCurrentIndex(mode_idx if mode_idx >= 0 else 0)
+
+            ui_section = ui_cfg if ui_cfg is not None else {}
+            ribbon_style = str(ui_section.get("ribbon_style", DEFAULT_RIBBON_STYLE))
+            ribbon_idx = self.ribbon_style_combo.findData(ribbon_style)
+            self.ribbon_style_combo.setCurrentIndex(ribbon_idx if ribbon_idx >= 0 else 0)
         finally:
             self._loading = False
 
@@ -207,4 +238,11 @@ class GeneralTab(QWidget):
         return {
             "style": style,
             "color_mode": color_mode,
+        }
+
+    def export_ui_config(self) -> dict[str, str]:
+        """Export current UI layout preferences (including ``ribbon_style``)."""
+        ribbon_style = str(self.ribbon_style_combo.currentData() or DEFAULT_RIBBON_STYLE)
+        return {
+            "ribbon_style": ribbon_style,
         }

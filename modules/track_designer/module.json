@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "description": "Interactive 2D slot car track layout designer with loop closure validation.",
   "author": "SlotForge Team",
-  "icon": "road",
+  "icon": "track_designer",
   "entry_point": "modules.track_designer.module:TrackDesignerModule",
   "dependencies": []
 }

@@ -604,6 +604,26 @@ class ThemeManager(QObject):
         except ValueError:
             return dict(_BUILTIN_COLOR_PALETTES["Dark"])
 
+    def get_color_token(self, token_name: str, color_mode: str | None = None) -> str:
+        """Resolve a single hex color for ``token_name`` (kebab- or snake-case).
+
+        If ``token_name`` is already a hex color (e.g. ``'#38BDF8'``), it is returned as-is.
+        Unknown token names fall back to the active palette's ``text_primary`` color.
+        """
+        cleaned = token_name.strip()
+        if cleaned.startswith("#"):
+            return cleaned
+        tokens = self.get_tokens(color_mode)
+        normalized = _normalize_token_key(cleaned)
+        if normalized in tokens:
+            return tokens[normalized]
+        return tokens.get("text_primary", _BUILTIN_COLOR_PALETTES["Dark"]["text_primary"])
+
+    @staticmethod
+    def get_theme_manager() -> ThemeManager:
+        """Return the process-wide ``ThemeManager`` singleton."""
+        return get_theme_manager()
+
     def compile_qss(self, style_name: str, color_mode: str) -> str:
         """Compile a complete QSS stylesheet for ``(style_name, color_mode)``."""
         tokens = self._resolve_palette_tokens(color_mode)

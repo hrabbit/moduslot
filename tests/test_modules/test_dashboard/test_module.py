@@ -41,7 +41,7 @@ def test_dashboard_module_manifest_and_full_lifecycle(
     del isolated_runtime_root
     metadata = _load_manifest_metadata()
     assert metadata.id == "dashboard"
-    assert metadata.icon == "grid"
+    assert metadata.icon == "dashboard"
     assert metadata.entry_point == "modules.dashboard.module:DashboardModule"
     assert metadata.dependencies == []
 

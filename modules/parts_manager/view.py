@@ -40,6 +40,7 @@ from modules.parts_manager.geometry import geometry_from_dict
 from slotforge.core.theme import ThemeManager, get_theme_manager
 from slotforge.modules.base import BaseView
 from slotforge.services.event_bus import EventBus
+from slotforge.ui.icons import get_icon_manager
 
 ISOMETRIC_ELEV_DEG = 32.0
 ISOMETRIC_AZIM_DEG = -60.0
@@ -1048,6 +1049,19 @@ class PartsManagerView(BaseView):
 
         self.action_open_user_folder = QAction("Open User Parts Folder", self)
         self.action_open_user_folder.triggered.connect(self.open_user_parts_folder)
+        self._apply_ribbon_icons()
+        get_icon_manager().icons_updated.connect(self._apply_ribbon_icons)
+
+    def _apply_ribbon_icons(self) -> None:
+        if not shiboken6.isValid(self):
+            return
+        icon_mgr = get_icon_manager()
+        self.action_view_2d.setIcon(icon_mgr.get_icon("view_2d"))
+        self.action_view_3d.setIcon(icon_mgr.get_icon("view_3d"))
+        self.action_view_split.setIcon(icon_mgr.get_icon("view_split"))
+        self.action_reload_catalog.setIcon(icon_mgr.get_icon("reload_catalog"))
+        self.action_validate_part.setIcon(icon_mgr.get_icon("validate_schema"))
+        self.action_open_user_folder.setIcon(icon_mgr.get_icon("file_open"))
 
     def get_ribbon_groups(self) -> list[dict[str, Any]]:
         """Return grouped ribbon categories for the Contextual Ribbon."""

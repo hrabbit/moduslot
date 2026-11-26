@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import shiboken6
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QToolButton, QVBoxLayout, QWidget
 
+from slotforge.ui.icons import IconManager, get_icon_manager
+
 SIDEBAR_WIDTH_PX = 56
+SIDEBAR_ICON_SIZE = QSize(22, 22)
 ACTIVE_STRIP_COLOR = "#38BDF8"
 
 _INACTIVE_BTN_STYLE = (
@@ -42,11 +46,16 @@ class NavSidebar(QWidget):
     module_selected = Signal(str)
     preferences_requested = Signal()
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        icon_manager: IconManager | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setObjectName("NavSidebar")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setFixedWidth(SIDEBAR_WIDTH_PX)
+        self._icon_manager = icon_manager if icon_manager is not None else get_icon_manager()
 
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 8, 0, 8)
@@ -56,16 +65,49 @@ class NavSidebar(QWidget):
         self.preferences_button = QToolButton(self)
         self.preferences_button.setObjectName("nav_btn_preferences")
         self.preferences_button.setToolTip("Preferences (Ctrl+,)")
-        self.preferences_button.setText("⚙")
         self.preferences_button.setFixedSize(SIDEBAR_WIDTH_PX, 44)
+        self.preferences_button.setIconSize(SIDEBAR_ICON_SIZE)
         self.preferences_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.preferences_button.setStyleSheet(_INACTIVE_BTN_STYLE)
         self.preferences_button.clicked.connect(self.preferences_requested.emit)
+        self._apply_preferences_icon()
         self._layout.addWidget(self.preferences_button)
 
         self._buttons: dict[str, QToolButton] = {}
+        self._icon_names: dict[str, str] = {}
         self._pinned_module_ids: list[str] = []
         self._active_module_id: str | None = None
+
+        self._icon_manager.icons_updated.connect(self._refresh_icons)
+
+    def _apply_preferences_icon(self) -> None:
+        pref_icon = self._icon_manager.get_icon(
+            "preferences",
+            color_token="text-secondary",
+            size=SIDEBAR_ICON_SIZE,
+        )
+        if not pref_icon.isNull():
+            self.preferences_button.setIcon(pref_icon)
+            self.preferences_button.setText("")
+        else:
+            self.preferences_button.setText("⚙")
+
+    def _refresh_icons(self) -> None:
+        """Re-tint all SVG sidebar icons when the active ThemeManager palette changes."""
+        if not shiboken6.isValid(self):
+            return
+        self._apply_preferences_icon()
+        for mid, button in self._buttons.items():
+            icon_name = self._icon_names.get(mid, "")
+            if icon_name and self._icon_manager.has_icon(icon_name):
+                token = "text-primary" if mid == self._active_module_id else "text-secondary"
+                button.setIcon(
+                    self._icon_manager.get_icon(
+                        icon_name,
+                        color_token=token,
+                        size=SIDEBAR_ICON_SIZE,
+                    )
+                )
 
     @property
     def active_module_id(self) -> str | None:
@@ -120,10 +162,18 @@ class NavSidebar(QWidget):
         button.setObjectName(f"nav_btn_{cleaned_id}")
         button.setToolTip(label or cleaned_id)
         button.setFixedSize(SIDEBAR_WIDTH_PX, 48)
-        button.setIconSize(QSize(22, 22))
+        button.setIconSize(SIDEBAR_ICON_SIZE)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
 
-        icon = QIcon.fromTheme(icon_name)
+        icon = QIcon()
+        if icon_name and self._icon_manager.has_icon(icon_name):
+            icon = self._icon_manager.get_icon(
+                icon_name,
+                color_token="text-secondary",
+                size=SIDEBAR_ICON_SIZE,
+            )
+        if icon.isNull():
+            icon = QIcon.fromTheme(icon_name)
         if icon.isNull() and icon_name:
             icon = QIcon(icon_name)
 
@@ -132,6 +182,8 @@ class NavSidebar(QWidget):
         else:
             fallback_text = (label or cleaned_id).strip()[:2].upper()
             button.setText(fallback_text)
+
+        self._icon_names[cleaned_id] = icon_name
 
         button.setProperty("active", False)
         button.setProperty("pinned", is_pinned)
@@ -196,6 +248,16 @@ class NavSidebar(QWidget):
             is_active = mid == module_id
             button.setProperty("active", is_active)
             button.setStyleSheet(_ACTIVE_BTN_STYLE if is_active else _INACTIVE_BTN_STYLE)
+            icon_name = self._icon_names.get(mid, "")
+            if icon_name and self._icon_manager.has_icon(icon_name):
+                token = "text-primary" if is_active else "text-secondary"
+                button.setIcon(
+                    self._icon_manager.get_icon(
+                        icon_name,
+                        color_token=token,
+                        size=SIDEBAR_ICON_SIZE,
+                    )
+                )
 
     def _on_button_clicked(self, module_id: str) -> None:
         self.set_active_module(module_id)

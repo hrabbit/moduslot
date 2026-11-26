@@ -66,6 +66,7 @@ class PreferencesDialog(QDialog):
         self.general_tab = GeneralTab(
             theme_manager=self._theme_manager,
             config_manager=self._config_manager,
+            event_bus=self._event_bus,
             parent=self.tabs,
         )
         self.mqtt_tab = MqttTab(parent=self.tabs)
@@ -120,6 +121,7 @@ class PreferencesDialog(QDialog):
         self.general_tab.load_from_config(
             config.get("general", {}),
             config.get("appearance", {}),
+            config.get("ui", {}),
         )
         self.mqtt_tab.load_from_config(config.get("mqtt", {}))
 
@@ -141,6 +143,7 @@ class PreferencesDialog(QDialog):
         return {
             "general": self.general_tab.export_config(),
             "appearance": self.general_tab.export_appearance_config(),
+            "ui": self.general_tab.export_ui_config(),
             "mqtt": self.mqtt_tab.export_config(),
             "modules": self.modules_tab.export_config(),
             "module_settings": copy.deepcopy(self._initial_config.get("module_settings", {})),
@@ -187,6 +190,9 @@ class PreferencesDialog(QDialog):
         if new_units != old_general.get("units"):
             self._event_bus.units_changed.emit(new_units)
 
+        new_ribbon_style = str(new_config.get("ui", {}).get("ribbon_style", "icon_text"))
+        self._event_bus.ribbon_style_changed.emit(new_ribbon_style)
+
         old_modules = self._initial_config.get("modules", {})
         old_order = old_modules.get("enabled_order", [])
         old_disabled = old_modules.get("disabled", [])
@@ -209,7 +215,7 @@ class PreferencesDialog(QDialog):
             self.accept()
 
     def reject(self) -> None:
-        """Revert any live appearance preview changes before closing on Cancel."""
+        """Revert any live appearance or ribbon preview changes before closing on Cancel."""
         initial_appearance = self._initial_config.get("appearance", {})
         if initial_appearance:
             orig_style = str(initial_appearance.get("style", self._theme_manager.current_style))
@@ -224,4 +230,12 @@ class PreferencesDialog(QDialog):
                 self._config_manager.set("appearance", "style", orig_style)
                 self._config_manager.set("appearance", "color_mode", orig_mode)
                 self._config_manager.save_config(self._config_manager.get_all())
+
+        initial_ui = self._initial_config.get("ui", {})
+        if initial_ui:
+            orig_ribbon = str(initial_ui.get("ribbon_style", "icon_text"))
+            if self._config_manager.get("ui", "ribbon_style", "icon_text") != orig_ribbon:
+                self._config_manager.set("ui", "ribbon_style", orig_ribbon)
+                self._config_manager.save_config(self._config_manager.get_all())
+                self._event_bus.ribbon_style_changed.emit(orig_ribbon)
         super().reject()

@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import shiboken6
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
@@ -29,6 +30,7 @@ from modules.race_manager.engine import DEFAULT_LANE_COLORS, RaceManagerEngine
 from modules.race_manager.models import Driver, HeatConfig, HeatState
 from slotforge.core import paths
 from slotforge.modules.base import BaseView
+from slotforge.ui.icons import get_icon_manager
 
 _FLAG_STYLES: dict[str, tuple[str, str, str]] = {
     HeatState.PENDING.value: ("READY", "#94A3B8", "#1E293B"),
@@ -400,6 +402,9 @@ class RaceManagerView(BaseView):
         self.export_csv_action.setToolTip("Export active heat lap records to CSV")
         self.export_csv_action.triggered.connect(self.export_default_csv)
 
+        self._apply_ribbon_icons()
+        get_icon_manager().icons_updated.connect(self._apply_ribbon_icons)
+
         return [
             self.start_action,
             self.pause_action,
@@ -409,6 +414,18 @@ class RaceManagerView(BaseView):
             self.assign_drivers_action,
             self.export_csv_action,
         ]
+
+    def _apply_ribbon_icons(self) -> None:
+        if not shiboken6.isValid(self):
+            return
+        icon_mgr = get_icon_manager()
+        self.start_action.setIcon(icon_mgr.get_icon("race_start"))
+        self.pause_action.setIcon(icon_mgr.get_icon("race_pause"))
+        self.stop_action.setIcon(icon_mgr.get_icon("race_stop"))
+        self.reset_action.setIcon(icon_mgr.get_icon("lap_reset"))
+        self.new_heat_action.setIcon(icon_mgr.get_icon("file_new"))
+        self.assign_drivers_action.setIcon(icon_mgr.get_icon("calibrate_sensors"))
+        self.export_csv_action.setIcon(icon_mgr.get_icon("file_export"))
 
     def get_ribbon_actions(self) -> list[QAction | QWidget]:
         """Return contextual heat control and configuration ribbon actions."""

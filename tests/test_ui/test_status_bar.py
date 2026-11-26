@@ -66,3 +66,7 @@ def test_status_bar_badges_mqtt_states_flicker_and_inspector_toggle(qtbot: QtBot
     with qtbot.waitSignal(bus.message_inspector_toggled, timeout=1000) as close_blocker:
         qtbot.mouseClick(status_bar._inspector_btn, Qt.MouseButton.LeftButton)
     assert close_blocker.args == [False]
+
+    # Procedural SVG icons are applied to MQTT indicator and Inspector toggle
+    assert not status_bar._inspector_btn.icon().isNull()
+    assert not status_bar._mqtt_icon_label.pixmap().isNull()

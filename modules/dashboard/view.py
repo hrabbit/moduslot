@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import shiboken6
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
@@ -24,6 +25,7 @@ from modules.dashboard.engine import DashboardEngine
 from slotforge.core.i18n import I18nManager, get_i18n
 from slotforge.modules.base import BaseView
 from slotforge.services.event_bus import EventBus, get_event_bus
+from slotforge.ui.icons import get_icon_manager
 
 CANVAS_BG = "#0B0F19"
 SURFACE_BG = "#111827"
@@ -315,6 +317,16 @@ class DashboardView(BaseView):
             self,
         )
         self.diagnostics_action.triggered.connect(self._on_diagnostics_triggered)
+        self._apply_ribbon_icons()
+        get_icon_manager().icons_updated.connect(self._apply_ribbon_icons)
+
+    def _apply_ribbon_icons(self) -> None:
+        if not shiboken6.isValid(self):
+            return
+        icon_mgr = get_icon_manager()
+        self.refresh_action.setIcon(icon_mgr.get_icon("refresh"))
+        self.docs_action.setIcon(icon_mgr.get_icon("documentation"))
+        self.diagnostics_action.setIcon(icon_mgr.get_icon("diagnostics"))
 
     def _build_dock_widget(self) -> None:
         self._dock_widget = QWidget(self)

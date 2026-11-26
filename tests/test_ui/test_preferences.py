@@ -597,3 +597,74 @@ def test_preferences_dialog_disabling_module_updates_config_and_sidebar(
         assert dialog.apply_changes() is True
         assert sidebar.visible_module_ids == ["dashboard", "alpha", "beta"]
         assert "alpha" not in cfg_mgr.load_config()["modules"]["disabled"]
+
+
+def test_preferences_ribbon_style_persistence_live_reactivity_and_cancel_rollback(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """Ribbon Button Style updates MainWindow.ribbon live, persists, and reverts on Cancel."""
+    del isolated_runtime_root
+    bus = EventBus()
+    cfg_mgr = ConfigManager()
+    theme_mgr = ThemeManager()
+    i18n = I18nManager()
+    db_mgr = DatabaseManager()
+    mqtt_svc = MqttService(event_bus=bus)
+    mod_mgr = ModuleManager(event_bus=bus, db_manager=db_mgr, i18n=i18n)
+
+    window = MainWindow(
+        event_bus=bus,
+        db_manager=db_mgr,
+        mqtt_service=mqtt_svc,
+        module_manager=mod_mgr,
+        theme_manager=theme_mgr,
+        config_manager=cfg_mgr,
+        i18n=i18n,
+    )
+    qtbot.addWidget(window)
+    assert window.ribbon.button_style == "icon_text"
+
+    dialog = PreferencesDialog(
+        config_manager=cfg_mgr,
+        theme_manager=theme_mgr,
+        i18n=i18n,
+        event_bus=bus,
+        module_manager=mod_mgr,
+        nav_sidebar=window.nav_sidebar,
+    )
+    qtbot.addWidget(dialog)
+
+    combo = dialog.general_tab.ribbon_style_combo
+    options = [(combo.itemText(i), combo.itemData(i)) for i in range(combo.count())]
+    assert options == [
+        ("Icon and Text", "icon_text"),
+        ("Icon Only", "icon_only"),
+        ("Text Only", "text_only"),
+    ]
+
+    # Live preview change to Icon Only immediately updates MainWindow.ribbon
+    combo.setCurrentIndex(combo.findData("icon_only"))
+    assert window.ribbon.button_style == "icon_only"
+    assert cfg_mgr.load_config()["ui"]["ribbon_style"] == "icon_only"
+
+    # Cancel reverts ribbon style back to initial icon_text
+    dialog.reject()
+    assert window.ribbon.button_style == "icon_text"
+    assert cfg_mgr.load_config()["ui"]["ribbon_style"] == "icon_text"
+
+    # Re-open, select Text Only, and Apply -> persisted across restarts
+    dialog2 = PreferencesDialog(
+        config_manager=cfg_mgr,
+        theme_manager=theme_mgr,
+        i18n=i18n,
+        event_bus=bus,
+        module_manager=mod_mgr,
+        nav_sidebar=window.nav_sidebar,
+    )
+    qtbot.addWidget(dialog2)
+    combo2 = dialog2.general_tab.ribbon_style_combo
+    combo2.setCurrentIndex(combo2.findData("text_only"))
+    assert dialog2.apply_changes() is True
+    assert window.ribbon.button_style == "text_only"
+    assert cfg_mgr.load_config()["ui"]["ribbon_style"] == "text_only"

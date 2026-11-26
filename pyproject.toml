@@ -28,7 +28,7 @@ slotforge = "slotforge.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-slotforge = ["assets/i18n/*.json"]
+slotforge = ["assets/i18n/*.json", "ui/assets/icons/*.svg"]
 
 [tool.ruff]
 line-length = 100
