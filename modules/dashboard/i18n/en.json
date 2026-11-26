@@ -3,6 +3,7 @@
   "dashboard.subtitle": "System overview, hardware telemetry status, and quick-launch portal.",
   "dashboard.card.quick_launch": "Quick Launch",
   "dashboard.card.system_health": "System Health & Hardware",
+  "dashboard.card.system_status": "System Status",
   "dashboard.card.recent_tracks": "Recent Tracks",
   "dashboard.card.leaderboard": "High Scores & Leaderboard",
   "dashboard.action.new_track": "New Track Layout",

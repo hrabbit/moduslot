@@ -284,8 +284,10 @@ def test_base_module_get_dock_panel_defaults_and_legacy_fallback(
         # Uninitialized module returns ("", None)
         no_dock = _NoDockModule(ModuleMetadata(id="no_dock", name="NoDock", version="1.0.0"))
         assert no_dock.get_dock_panel() == ("", None)
+        assert no_dock.get_dashboard_widget() is None
         no_dock.initialize(event_bus=bus, db_manager=db_manager)
         assert no_dock.get_dock_panel() == ("", None)
+        assert no_dock.get_dashboard_widget() is None
 
         # Legacy get_properties_pane() returns ("Properties", widget)
         legacy = _LegacyPaneModule(ModuleMetadata(id="legacy", name="Legacy", version="1.0.0"))

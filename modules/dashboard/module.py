@@ -11,6 +11,7 @@ from modules.dashboard.engine import DashboardEngine
 from modules.dashboard.view import DashboardView
 from slotforge.core.i18n import get_i18n
 from slotforge.modules.base import BaseEngine, BaseModule, BaseView
+from slotforge.modules.loader import ModuleManager
 from slotforge.services.db import DatabaseManager
 from slotforge.services.event_bus import EventBus
 from slotforge.ui.button_bar import make_toolbar_separator
@@ -26,11 +27,16 @@ class DashboardModule(BaseModule):
         return DashboardEngine()
 
     def create_view(self, engine: BaseEngine) -> BaseView:
-        """Instantiate the dark-card ``DashboardView`` wired to ``engine``."""
+        """Instantiate the modular ``DashboardView`` wired to ``engine``."""
         if not isinstance(engine, DashboardEngine):
             msg = f"Expected DashboardEngine, got {type(engine).__name__}."
             raise TypeError(msg)
-        return DashboardView(engine=engine, event_bus=self._event_bus)
+        manager = self._module_manager if isinstance(self._module_manager, ModuleManager) else None
+        return DashboardView(
+            engine=engine,
+            event_bus=self._event_bus,
+            module_manager=manager,
+        )
 
     def get_dock_panel(self) -> tuple[str, QWidget | None]:
         """Hide the shell side dock when Dashboard is active."""

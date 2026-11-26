@@ -215,6 +215,13 @@ class BaseModule(ABC):
         """Return an optional preferences widget contributed to the Module Settings tab."""
         return None
 
+    def get_dashboard_widget(self) -> QWidget | None:
+        """Return a summary or quick-launch card/widget to display on the central Dashboard.
+
+        Return ``None`` if the module does not contribute a dashboard card.
+        """
+        return None
+
     def get_menu_items(self) -> dict[str, list[QAction]]:
         """Return optional menu actions keyed by top-level menu name (e.g. ``'View'``).
 

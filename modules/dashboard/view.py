@@ -1,32 +1,38 @@
-"""Responsive theme-aware card workspace view for the default Dashboard module."""
+"""Responsive theme-aware modular widget aggregator view for the Dashboard module."""
 
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 
 import shiboken6
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QFormLayout,
     QFrame,
     QGridLayout,
-    QHBoxLayout,
     QLabel,
-    QListWidget,
-    QListWidgetItem,
-    QPushButton,
     QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
 from modules.dashboard.engine import DashboardEngine
+from modules.dashboard.widgets.system_status import SystemStatusWidget
+from slotforge.core.config import ConfigManager, get_config_manager
 from slotforge.core.i18n import I18nManager, get_i18n
+from slotforge.core.logger import get_logger
 from slotforge.core.theme import ThemeManager
-from slotforge.modules.base import BaseView
+from slotforge.modules.base import BaseView, ModuleState
+from slotforge.modules.loader import ModuleManager, get_module_manager
 from slotforge.services.event_bus import EventBus, get_event_bus
+from slotforge.services.mqtt_service import MqttService, get_mqtt_service
 from slotforge.ui.icons import get_icon_manager
+
+_logger = get_logger("modules.dashboard.view")
+
+DASHBOARD_GRID_COLUMNS = 2
 
 
 def _build_dashboard_stylesheet(tokens: dict[str, str]) -> str:
@@ -49,6 +55,14 @@ QFrame[cardRole="dashboard_card"] {{
     background-color: {bg_card};
     border: 1px solid {border_subtle};
     border-radius: 8px;
+    color: {text_primary};
+}}
+QFrame[cardRole="dashboard_card"] QWidget {{
+    color: {text_primary};
+}}
+QFrame[cardRole="dashboard_card"] QLabel {{
+    background-color: transparent;
+    color: {text_primary};
 }}
 QLabel#dashboard_header_title {{
     background-color: transparent;
@@ -89,7 +103,7 @@ QPushButton[role="quick_launch"] {{
     color: #FFFFFF;
     border: none;
     border-radius: 6px;
-    padding: 10px 16px;
+    padding: 8px 14px;
     font-size: 13px;
     font-weight: 600;
 }}
@@ -97,33 +111,24 @@ QPushButton[role="quick_launch"]:hover {{
     background-color: {border_focused};
     color: #FFFFFF;
 }}
-QListWidget#list_recent_tracks, QListWidget#list_leaderboard {{
+QPushButton[role="secondary_action"] {{
     background-color: {bg_surface};
+    color: {text_primary};
     border: 1px solid {border_subtle};
     border-radius: 6px;
-    color: {text_primary};
-    padding: 4px;
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 600;
 }}
-QListWidget#list_recent_tracks::item, QListWidget#list_leaderboard::item {{
-    color: {text_primary};
-    padding: 6px 8px;
-    border-radius: 4px;
-}}
-QListWidget#list_recent_tracks::item:hover, QListWidget#list_leaderboard::item:hover {{
-    background-color: {bg_card};
+QPushButton[role="secondary_action"]:hover {{
+    border-color: {accent_electric};
+    color: {border_focused};
 }}
 """
 
 
-def _format_lap_ms(lap_time_ms: int) -> str:
-    """Format a lap time in milliseconds as ``S.mmm s``."""
-    return f"{lap_time_ms / 1000.0:.3f} s"
-
-
 class DashboardView(BaseView):
-    """Scrollable theme-aware card Dashboard workspace view connected to ``DashboardEngine``."""
-
-    track_open_requested = Signal(str)
+    """Scrollable modular widget aggregator Dashboard view adhering to microkernel isolation."""
 
     def __init__(
         self,
@@ -131,6 +136,9 @@ class DashboardView(BaseView):
         event_bus: EventBus | None = None,
         i18n: I18nManager | None = None,
         theme_manager: ThemeManager | None = None,
+        module_manager: ModuleManager | None = None,
+        mqtt_service: MqttService | None = None,
+        config_manager: ConfigManager | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(engine=engine, parent=parent)
@@ -143,8 +151,17 @@ class DashboardView(BaseView):
         self._theme_manager = (
             theme_manager if theme_manager is not None else ThemeManager.get_theme_manager()
         )
+        self._module_manager = (
+            module_manager if module_manager is not None else get_module_manager()
+        )
+        self._mqtt_service = mqtt_service if mqtt_service is not None else get_mqtt_service()
+        self._config_manager = (
+            config_manager if config_manager is not None else get_config_manager()
+        )
+
         self._current_tokens: dict[str, str] = {}
-        self._last_mqtt_status: str = "disconnected"
+        self._module_cards: dict[str, QFrame] = {}
+        self._mounted_widgets: dict[str, QWidget] = {}
 
         self._build_layout()
         self._build_ribbon_actions()
@@ -153,7 +170,12 @@ class DashboardView(BaseView):
 
         self._theme_manager.theme_changed.connect(self._on_theme_changed)
         self._dashboard_engine.summary_updated.connect(self.update_summary)
+        self._module_manager.module_loaded.connect(self._on_modules_changed)
+        self._module_manager.module_unloaded.connect(self._on_modules_changed)
+        self._event_bus.preferences_updated.connect(self._on_preferences_updated)
+        self._event_bus.module_order_changed.connect(self._on_module_order_changed)
 
+        self.refresh_widgets()
         if self._dashboard_engine.last_summary:
             self.update_summary(self._dashboard_engine.last_summary)
 
@@ -161,6 +183,19 @@ class DashboardView(BaseView):
     def current_palette_tokens(self) -> dict[str, str]:
         """Return a copy of the ``ThemeManager`` palette tokens currently applied."""
         return dict(self._current_tokens)
+
+    @property
+    def module_cards(self) -> dict[str, QFrame]:
+        """Return a mapping of mounted module IDs to their styled card wrappers."""
+        return dict(self._module_cards)
+
+    def get_mounted_module_ids(self) -> list[str]:
+        """Return the ordered list of module IDs currently contributing dashboard cards."""
+        return list(self._module_cards.keys())
+
+    def get_mounted_widget(self, module_id: str) -> QWidget | None:
+        """Return the raw widget contributed by ``module_id``, or ``None`` if not mounted."""
+        return self._mounted_widgets.get(module_id)
 
     def _t(self, key: str, default: str | None = None, **kwargs: Any) -> str:
         return self._i18n.t(key, default=default, **kwargs)
@@ -176,34 +211,6 @@ class DashboardView(BaseView):
         tokens = self._theme_manager.get_tokens()
         self._current_tokens = dict(tokens)
         self.setStyleSheet(_build_dashboard_stylesheet(tokens))
-        self._apply_mqtt_led_color(self._last_mqtt_status)
-
-    def _apply_mqtt_led_color(self, mqtt_status: str) -> None:
-        tokens = self._current_tokens or self._theme_manager.get_tokens()
-        if mqtt_status == "connected":
-            led_color = tokens["accent_success"]
-        elif mqtt_status == "connecting":
-            led_color = tokens["accent_warning"]
-        else:
-            led_color = tokens["accent_danger"]
-        self.mqtt_led_label.setStyleSheet(
-            f"background-color: transparent; color: {led_color}; font-size: 16px;"
-        )
-
-    def _make_card(self, object_name: str, title_text: str) -> tuple[QFrame, QVBoxLayout]:
-        card = QFrame(self)
-        card.setObjectName(object_name)
-        card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        card.setProperty("cardRole", "dashboard_card")
-        card.setFrameShape(QFrame.Shape.StyledPanel)
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(10)
-
-        title = QLabel(title_text, card)
-        title.setProperty("role", "card_title")
-        layout.addWidget(title)
-        return card, layout
 
     def _build_layout(self) -> None:
         outer = QVBoxLayout(self)
@@ -215,156 +222,166 @@ class DashboardView(BaseView):
         self.scroll_area.setWidgetResizable(True)
         self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
 
-        canvas = QWidget(self.scroll_area)
-        canvas.setObjectName("DashboardCanvas")
-        canvas.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        canvas_layout = QVBoxLayout(canvas)
+        self._canvas = QWidget(self.scroll_area)
+        self._canvas.setObjectName("DashboardCanvas")
+        self._canvas.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        canvas_layout = QVBoxLayout(self._canvas)
         canvas_layout.setContentsMargins(24, 20, 24, 24)
         canvas_layout.setSpacing(16)
 
         # Header
-        self.header_title = QLabel(self._t("dashboard.title", "Dashboard"), canvas)
+        self.header_title = QLabel(self._t("dashboard.title", "Dashboard"), self._canvas)
         self.header_title.setObjectName("dashboard_header_title")
         self.header_subtitle = QLabel(
             self._t(
                 "dashboard.subtitle",
-                "System overview, hardware telemetry status, and quick-launch portal.",
+                "System overview, hardware telemetry status, and modular workspace portal.",
             ),
-            canvas,
+            self._canvas,
         )
         self.header_subtitle.setObjectName("dashboard_header_subtitle")
         canvas_layout.addWidget(self.header_title)
         canvas_layout.addWidget(self.header_subtitle)
 
-        # 2x2 Responsive Card Grid
-        grid = QGridLayout()
-        grid.setSpacing(16)
-        grid.setColumnStretch(0, 1)
-        grid.setColumnStretch(1, 1)
+        # Dynamic responsive widget grid
+        self.widget_grid = QGridLayout()
+        self.widget_grid.setSpacing(16)
+        for col in range(DASHBOARD_GRID_COLUMNS):
+            self.widget_grid.setColumnStretch(col, 1)
 
-        # Card 1: Quick Launch
-        quick_card, quick_layout = self._make_card(
-            "QuickLaunchCard",
-            self._t("dashboard.card.quick_launch", "Quick Launch"),
+        # Built-in System Status card owned by Dashboard
+        self.system_status_widget = SystemStatusWidget(
+            mqtt_service=self._mqtt_service,
+            module_manager=self._module_manager,
+            config_manager=self._config_manager,
+            event_bus=self._event_bus,
+            theme_manager=self._theme_manager,
+            i18n=self._i18n,
+            parent=self._canvas,
         )
-        self.new_track_button = QPushButton(
-            self._t("dashboard.action.new_track", "New Track Layout"),
-            quick_card,
-        )
-        self.new_track_button.setObjectName("btn_quick_new_track")
-        self.new_track_button.setProperty("role", "quick_launch")
-        self.new_track_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.new_track_button.clicked.connect(self._on_new_track_clicked)
 
-        self.start_race_button = QPushButton(
-            self._t("dashboard.action.start_race", "Start Race Heat"),
-            quick_card,
-        )
-        self.start_race_button.setObjectName("btn_quick_start_race")
-        self.start_race_button.setProperty("role", "quick_launch")
-        self.start_race_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.start_race_button.clicked.connect(self._on_start_race_clicked)
-
-        quick_layout.addWidget(self.new_track_button)
-        quick_layout.addWidget(self.start_race_button)
-        quick_layout.addStretch(1)
-        grid.addWidget(quick_card, 0, 0)
-
-        # Card 2: System Health & Hardware
-        health_card, health_layout = self._make_card(
-            "SystemHealthCard",
-            self._t("dashboard.card.system_health", "System Health & Hardware"),
-        )
-        status_row = QHBoxLayout()
-        self.mqtt_led_label = QLabel("●", health_card)
-        self.mqtt_led_label.setObjectName("lbl_mqtt_led")
-        self.mqtt_status_chip = QLabel(
-            self._t("dashboard.status.broker_offline", "Broker Offline"),
-            health_card,
-        )
-        self.mqtt_status_chip.setObjectName("lbl_mqtt_status")
-        status_row.addWidget(self.mqtt_led_label)
-        status_row.addWidget(self.mqtt_status_chip)
-        status_row.addStretch(1)
-        health_layout.addLayout(status_row)
-
-        health_form = QFormLayout()
-        health_form.setSpacing(6)
-        self.broker_endpoint_label = QLabel("127.0.0.1:1883", health_card)
-        self.broker_endpoint_label.setObjectName("lbl_broker_endpoint")
-        self.active_threads_label = QLabel("0", health_card)
-        self.active_threads_label.setObjectName("lbl_active_threads")
-        self.hardware_status_label = QLabel(
-            self._t("dashboard.status.hardware_disconnected", "Hardware Disconnected"),
-            health_card,
-        )
-        self.hardware_status_label.setObjectName("lbl_hardware_status")
-
-        health_form.addRow(
-            self._t("dashboard.metric.broker_endpoint", "MQTT Broker") + ":",
-            self.broker_endpoint_label,
-        )
-        health_form.addRow(
-            self._t("dashboard.metric.active_threads", "Active Worker Threads") + ":",
-            self.active_threads_label,
-        )
-        health_form.addRow("Hardware:", self.hardware_status_label)
-        health_layout.addLayout(health_form)
-        health_layout.addStretch(1)
-        grid.addWidget(health_card, 0, 1)
-
-        # Card 3: Recent Tracks
-        tracks_card, tracks_layout = self._make_card(
-            "RecentTracksCard",
-            self._t("dashboard.card.recent_tracks", "Recent Tracks"),
-        )
-        self.tracks_count_label = QLabel("0", tracks_card)
-        self.tracks_count_label.setProperty("role", "muted")
-        tracks_layout.addWidget(self.tracks_count_label)
-
-        self.recent_tracks_list = QListWidget(tracks_card)
-        self.recent_tracks_list.setObjectName("list_recent_tracks")
-        self.recent_tracks_list.itemClicked.connect(self._on_recent_track_clicked)
-        tracks_layout.addWidget(self.recent_tracks_list, 1)
-        grid.addWidget(tracks_card, 1, 0)
-
-        # Card 4: High Scores & Leaderboard
-        records_card, records_layout = self._make_card(
-            "LeaderboardCard",
-            self._t("dashboard.card.leaderboard", "High Scores & Leaderboard"),
-        )
-        self.fastest_lap_badge = QLabel(
-            self._t("dashboard.metric.no_records", "No race records yet"),
-            records_card,
-        )
-        self.fastest_lap_badge.setObjectName("lbl_fastest_lap")
-        self.fastest_lap_badge.setProperty("role", "metric_value")
-        records_layout.addWidget(self.fastest_lap_badge)
-
-        stats_row = QHBoxLayout()
-        self.total_heats_label = QLabel(
-            f"{self._t('dashboard.metric.total_heats', 'Completed Heats')}: 0",
-            records_card,
-        )
-        self.total_laps_label = QLabel(
-            f"{self._t('dashboard.metric.total_laps', 'Recorded Laps')}: 0",
-            records_card,
-        )
-        self.total_heats_label.setProperty("role", "muted")
-        self.total_laps_label.setProperty("role", "muted")
-        stats_row.addWidget(self.total_heats_label)
-        stats_row.addWidget(self.total_laps_label)
-        stats_row.addStretch(1)
-        records_layout.addLayout(stats_row)
-
-        self.leaderboard_list = QListWidget(records_card)
-        self.leaderboard_list.setObjectName("list_leaderboard")
-        records_layout.addWidget(self.leaderboard_list, 1)
-        grid.addWidget(records_card, 1, 1)
-
-        canvas_layout.addLayout(grid, 1)
-        self.scroll_area.setWidget(canvas)
+        canvas_layout.addLayout(self.widget_grid)
+        canvas_layout.addStretch(1)
+        self.scroll_area.setWidget(self._canvas)
         outer.addWidget(self.scroll_area)
+
+    def _clear_modular_cards(self) -> None:
+        """Detach and dispose of all previously mounted module card containers."""
+        # Remove every item from the grid without destroying self.system_status_widget
+        while self.widget_grid.count() > 0:
+            item = self.widget_grid.takeAt(0)
+            if item is None:
+                continue
+            widget = item.widget()
+            if widget is not None and widget is not self.system_status_widget:
+                widget.hide()
+
+        for module_id, contributed_widget in list(self._mounted_widgets.items()):
+            if shiboken6.isValid(contributed_widget):
+                contributed_widget.hide()
+                contributed_widget.setParent(None)
+            card_wrapper = self._module_cards.get(module_id)
+            if card_wrapper is not None and shiboken6.isValid(card_wrapper):
+                card_wrapper.setParent(None)
+                card_wrapper.deleteLater()
+
+        self._mounted_widgets.clear()
+        self._module_cards.clear()
+
+    def _wrap_module_widget(self, module_id: str, widget: QWidget) -> QFrame:
+        """Wrap a module-contributed widget inside a theme-styled card container."""
+        card = QFrame(self._canvas)
+        card.setObjectName(f"dashboard_module_card_{module_id}")
+        card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        card.setProperty("cardRole", "dashboard_card")
+        card.setFrameShape(QFrame.Shape.StyledPanel)
+
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(10)
+        widget.setParent(card)
+        widget.show()
+        layout.addWidget(widget)
+        return card
+
+    def _get_ordered_enabled_modules(self) -> list[tuple[str, Any]]:
+        """Return ``(module_id, module)`` pairs for active, enabled modules in display order."""
+        all_modules = self._module_manager.get_all_modules()
+        modules_cfg = self._config_manager.load_config().get("modules", {})
+        enabled_order = [
+            str(mod_id)
+            for mod_id in modules_cfg.get("enabled_order", [])
+            if isinstance(mod_id, str)
+        ]
+        disabled_ids = {
+            str(mod_id)
+            for mod_id in modules_cfg.get("disabled", [])
+            if isinstance(mod_id, str) and mod_id != "dashboard"
+        }
+
+        ordered_ids: list[str] = []
+        for mod_id in enabled_order:
+            if mod_id in all_modules and mod_id not in ordered_ids:
+                ordered_ids.append(mod_id)
+        for mod_id in all_modules:
+            if mod_id not in ordered_ids:
+                ordered_ids.append(mod_id)
+
+        result: list[tuple[str, Any]] = []
+        for mod_id in ordered_ids:
+            if mod_id == "dashboard":
+                continue
+            if mod_id in disabled_ids or self._module_manager.is_disabled(mod_id):
+                continue
+            module = all_modules[mod_id]
+            if module.state in {ModuleState.DISABLED, ModuleState.ERROR, ModuleState.UNLOADED}:
+                continue
+            result.append((mod_id, module))
+        return result
+
+    def refresh_widgets(self) -> None:
+        """Rebuild the Dashboard grid with built-in System Status and active module cards."""
+        if not shiboken6.isValid(self):
+            return
+
+        self._clear_modular_cards()
+
+        # Mount built-in System Status card first
+        self.system_status_widget.refresh()
+        self.system_status_widget.show()
+        self.widget_grid.addWidget(self.system_status_widget, 0, 0)
+
+        slot_index = 1
+        for module_id, module in self._get_ordered_enabled_modules():
+            try:
+                contributed = module.get_dashboard_widget()
+            except Exception as exc:
+                _logger.warning(
+                    "Module %r raised an error in get_dashboard_widget(): %s",
+                    module_id,
+                    exc,
+                )
+                continue
+
+            if contributed is None:
+                continue
+
+            card_wrapper = self._wrap_module_widget(module_id, contributed)
+            row = slot_index // DASHBOARD_GRID_COLUMNS
+            col = slot_index % DASHBOARD_GRID_COLUMNS
+            self.widget_grid.addWidget(card_wrapper, row, col)
+            self._module_cards[module_id] = card_wrapper
+            self._mounted_widgets[module_id] = contributed
+            slot_index += 1
+
+    def _on_modules_changed(self, _module_id: str) -> None:
+        self.refresh_widgets()
+
+    def _on_module_order_changed(self, _order: list[str]) -> None:
+        self.refresh_widgets()
+
+    def _on_preferences_updated(self, _config: dict[str, object]) -> None:
+        self.refresh_widgets()
 
     def _build_ribbon_actions(self) -> None:
         self.refresh_action = QAction(
@@ -426,135 +443,39 @@ class DashboardView(BaseView):
         self._dock_widget.hide()
 
     def get_ribbon_actions(self) -> list[QAction | QWidget]:
-        """Return contextual actions for the 76px Ribbon."""
+        """Return contextual actions for the top toolbar."""
         return [self.refresh_action, self.docs_action, self.diagnostics_action]
 
     def get_dock_widget(self) -> QWidget | None:
-        """Return the compact system info summary pane for the Right Properties Dock."""
+        """Return the compact system info summary pane."""
         return self._dock_widget
 
     def on_activated(self) -> None:
-        """Refresh statistics whenever the user navigates back to the Dashboard."""
+        """Refresh statistics and dynamically re-aggregate module cards on view activation."""
         super().on_activated()
         self._dashboard_engine.refresh_summary()
+        self.refresh_widgets()
 
     def update_summary(self, summary: dict[str, Any]) -> None:
-        """Update all dashboard cards and the system info dock from an engine summary payload."""
+        """Update system status telemetry and dock metrics from an engine summary payload."""
         hardware = summary.get("hardware_status", {})
         mqtt_status = str(hardware.get("mqtt_status", "disconnected")).lower()
         endpoint = str(hardware.get("broker_endpoint", "127.0.0.1:1883"))
         active_threads = int(hardware.get("active_threads", 0))
-
-        self.broker_endpoint_label.setText(endpoint)
-        self.active_threads_label.setText(str(active_threads))
-        self._last_mqtt_status = mqtt_status
-
-        if mqtt_status == "connected":
-            chip_text = self._t("dashboard.status.broker_active", "Broker Active")
-            hw_text = self._t("dashboard.status.hardware_connected", "Hardware Connected")
-        elif mqtt_status == "connecting":
-            chip_text = self._t("dashboard.status.broker_connecting", "Broker Connecting")
-            hw_text = self._t("dashboard.status.hardware_disconnected", "Hardware Disconnected")
-        elif mqtt_status == "error":
-            chip_text = self._t("dashboard.status.broker_error", "Broker Error")
-            hw_text = self._t("dashboard.status.hardware_disconnected", "Hardware Disconnected")
-        else:
-            chip_text = self._t("dashboard.status.broker_offline", "Broker Offline")
-            hw_text = self._t("dashboard.status.hardware_disconnected", "Hardware Disconnected")
-
-        self._apply_mqtt_led_color(mqtt_status)
-        self.mqtt_status_chip.setText(chip_text)
-        self.hardware_status_label.setText(hw_text)
-
-        # Recent Tracks
         tracks_count = int(summary.get("tracks_count", 0))
-        self.tracks_count_label.setText(
-            f"{self._t('dashboard.metric.tracks_count', 'Saved Track Layouts')}: {tracks_count}"
-        )
-        self.recent_tracks_list.clear()
-        recent_tracks = summary.get("recent_tracks", [])
-        if not recent_tracks:
-            placeholder = QListWidgetItem(
-                self._t("dashboard.metric.no_tracks", "No saved track layouts found")
-            )
-            placeholder.setFlags(Qt.ItemFlag.NoItemFlags)
-            self.recent_tracks_list.addItem(placeholder)
-        else:
-            for track in recent_tracks:
-                pieces_text = self._t(
-                    "dashboard.metric.pieces",
-                    "{count} pieces",
-                    count=int(track.get("piece_count", 0)),
-                )
-                label = (
-                    f"{track.get('filename', '')}  •  {pieces_text}"
-                    f"  •  {track.get('modified_date', '')}"
-                )
-                item = QListWidgetItem(label)
-                item.setData(Qt.ItemDataRole.UserRole, str(track.get("path", "")))
-                self.recent_tracks_list.addItem(item)
-
-        # Race Statistics & Leaderboard
         race_stats = summary.get("race_stats", {})
-        total_heats = int(race_stats.get("total_heats", 0))
         total_laps = int(race_stats.get("total_laps", 0))
-        self.total_heats_label.setText(
-            f"{self._t('dashboard.metric.total_heats', 'Completed Heats')}: {total_heats}"
-        )
-        self.total_laps_label.setText(
-            f"{self._t('dashboard.metric.total_laps', 'Recorded Laps')}: {total_laps}"
-        )
 
-        fastest = race_stats.get("fastest_lap")
-        if isinstance(fastest, dict):
-            driver = str(fastest.get("driver", "Unknown"))
-            lap_str = _format_lap_ms(int(fastest.get("lap_time_ms", 0)))
-            date_str = str(fastest.get("date", ""))
-            suffix = f" ({date_str})" if date_str else ""
-            self.fastest_lap_badge.setText(f"{driver} — {lap_str}{suffix}")
-        else:
-            self.fastest_lap_badge.setText(
-                self._t("dashboard.metric.no_records", "No race records yet")
-            )
+        self.system_status_widget.update_mqtt_status(mqtt_status)
 
-        self.leaderboard_list.clear()
-        leaderboard = race_stats.get("leaderboard", [])
-        if not leaderboard:
-            empty_item = QListWidgetItem(
-                self._t("dashboard.metric.no_records", "No race records yet")
-            )
-            empty_item.setFlags(Qt.ItemFlag.NoItemFlags)
-            self.leaderboard_list.addItem(empty_item)
-        else:
-            for rank, entry in enumerate(leaderboard, start=1):
-                driver = str(entry.get("driver", "Unknown"))
-                best_str = _format_lap_ms(int(entry.get("best_lap_ms", 0)))
-                laps = int(entry.get("lap_count", 0))
-                self.leaderboard_list.addItem(
-                    QListWidgetItem(f"#{rank}  {driver}  —  {best_str}  ({laps} laps)")
-                )
-
-        # Dock summary
         self.dock_broker_value.setText(f"{endpoint} ({mqtt_status})")
         self.dock_threads_value.setText(str(active_threads))
         self.dock_tracks_value.setText(str(tracks_count))
         self.dock_laps_value.setText(str(total_laps))
 
-    def _on_new_track_clicked(self) -> None:
-        self._event_bus.active_module_changed.emit("track_designer")
-
-    def _on_start_race_clicked(self) -> None:
-        self._event_bus.active_module_changed.emit("race_manager")
-
-    def _on_recent_track_clicked(self, item: QListWidgetItem) -> None:
-        track_path = item.data(Qt.ItemDataRole.UserRole)
-        if not isinstance(track_path, str) or not track_path:
-            return
-        self.track_open_requested.emit(track_path)
-        self._event_bus.active_module_changed.emit("track_designer")
-
     def _on_refresh_triggered(self) -> None:
         self._dashboard_engine.refresh_summary()
+        self.refresh_widgets()
 
     def _on_docs_triggered(self) -> None:
         self._event_bus.toast_requested.emit(
@@ -571,7 +492,21 @@ class DashboardView(BaseView):
             (
                 f"MQTT: {hw.get('mqtt_status', 'unknown')} | "
                 f"Threads: {hw.get('active_threads', 0)} | "
-                f"Tracks: {summary.get('tracks_count', 0)}"
+                f"Cards: {len(self._module_cards)}"
             ),
             "info",
         )
+
+    def cleanup(self) -> None:
+        """Disconnect signal handlers cleanly."""
+        self.system_status_widget.cleanup()
+        with contextlib.suppress(RuntimeError, TypeError):
+            self._theme_manager.theme_changed.disconnect(self._on_theme_changed)
+        with contextlib.suppress(RuntimeError, TypeError):
+            self._module_manager.module_loaded.disconnect(self._on_modules_changed)
+        with contextlib.suppress(RuntimeError, TypeError):
+            self._module_manager.module_unloaded.disconnect(self._on_modules_changed)
+        with contextlib.suppress(RuntimeError, TypeError):
+            self._event_bus.preferences_updated.disconnect(self._on_preferences_updated)
+        with contextlib.suppress(RuntimeError, TypeError):
+            self._event_bus.module_order_changed.disconnect(self._on_module_order_changed)
