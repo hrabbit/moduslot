@@ -58,7 +58,7 @@ def test_config_manager_atomic_save_and_partial_merge(tmp_path: Path) -> None:
     assert reloaded["mqtt"]["auto_start"] is True
     assert reloaded["mqtt"]["bind_interface"] == "Localhost (127.0.0.1)"
     assert reloaded["mqtt"]["custom_ip"] == ""
-    assert reloaded["modules"]["enabled_order"] == ["dashboard", "parts_manager"]
+    assert reloaded["modules"]["enabled_order"] == ["dashboard"]
     assert reloaded["custom_flag"] is True
 
 
@@ -123,6 +123,29 @@ def test_config_manager_save_handles_os_error_and_cleans_temp(
         patch.object(Path, "unlink", side_effect=OSError("unlink fail")),
     ):
         assert mgr.save_config(DEFAULT_CONFIG) is False
+
+
+def test_config_manager_get_and_set_section(isolated_runtime_root: Path) -> None:
+    """get_section() and set_section() namespace module settings cleanly with default merging."""
+    del isolated_runtime_root
+    mgr = ConfigManager()
+
+    # Unknown module section falls back to provided defaults
+    defaults = {"grid_size": 25, "snap": True}
+    assert mgr.get_section("custom_mod", defaults=defaults) == {"grid_size": 25, "snap": True}
+    assert mgr.get_section("custom_mod") == {}
+
+    # Storing a module section namespaces it under module_settings
+    mgr.set_section("custom_mod", {"grid_size": 50})
+    merged = mgr.get_section("custom_mod", defaults=defaults)
+    assert merged == {"grid_size": 50, "snap": True}
+    assert mgr.get("module_settings", "custom_mod") == {"grid_size": 50}
+
+    # Core top-level sections remain accessible via get_section / set_section
+    general = mgr.get_section("general")
+    assert general["units"] == "metric"
+    mgr.set_section("general", {"units": "imperial", "language": "de"})
+    assert mgr.get("general", "units") == "imperial"
 
 
 def test_config_manager_singleton_lifecycle(isolated_runtime_root: Path) -> None:

@@ -20,26 +20,26 @@ def test_three_tier_resolution_hierarchy(
 
     # Tier 3: Core English fallback
     assert manager.t("common.ok") == "OK"
-    assert manager.t("laps.remaining", count=5) == "5 laps remaining"
+    assert manager.t("status.modules_active", count=5) == "5 modules active"
 
     # Tier 2: Module dictionary overrides core fallback
     manager.register_module_dictionary(
-        "race_control",
+        "demo_mod",
         "en",
-        {"common.ok": "Confirm", "race.start": "Start Race"},
+        {"common.ok": "Confirm", "demo_mod.start": "Start Demo"},
     )
     assert manager.t("common.ok") == "Confirm"
-    assert manager.t("race.start") == "Start Race"
+    assert manager.tr("demo_mod.start") == "Start Demo"
 
     # Tier 1: User local overrides beat both module and core
     override_dir = isolated_runtime_root / "languages" / "en"
     override_dir.mkdir(parents=True, exist_ok=True)
     (override_dir / "overrides.json").write_text(
-        json.dumps({"common.ok": "Aye", "race.start": "Go!"}),
+        json.dumps({"common.ok": "Aye", "demo_mod.start": "Go!"}),
         encoding="utf-8",
     )
     assert manager.t("common.ok") == "Aye"
-    assert manager.t("race.start") == "Go!"
+    assert manager.tr("demo_mod.start") == "Go!"
 
 
 def test_language_switching_and_file_registration(
@@ -51,28 +51,36 @@ def test_language_switching_and_file_registration(
 
     module_i18n_file = tmp_path / "de.json"
     module_i18n_file.write_text(
-        json.dumps({"laps.remaining": "Noch {count} Runden"}),
+        json.dumps({"demo_mod.items": "Noch {count} Elemente"}),
         encoding="utf-8",
     )
 
     manager = I18nManager()
-    manager.register_module_dictionary("race_control", "de", module_i18n_file)
+    manager.register_module_dictionary("demo_mod", "en", {"demo_mod.only_en": "English Only"})
+    manager.register_module_dictionary("demo_mod", "de", module_i18n_file)
     manager.set_language("de")
 
     assert manager.current_language == "de"
-    assert manager.t("laps.remaining", count=3) == "Noch 3 Runden"
+    assert manager.tr("demo_mod.items", count=3) == "Noch 3 Elemente"
+    # Module-prefixed key missing in 'de' falls back to module's 'en' dictionary
+    assert manager.tr("demo_mod.only_en") == "English Only"
     # Key not in de module falls back to core en.json
     assert manager.t("common.cancel") == "Cancel"
     # Key missing everywhere returns default or raw key
     assert manager.t("unknown.key") == "unknown.key"
     assert manager.t("unknown.key", default="Fallback") == "Fallback"
 
+    # Unregistering removes all module translations
+    manager.unregister_module_dictionary("demo_mod")
+    manager.unregister_module_dictionary("   ")
+    assert manager.tr("demo_mod.items") == "demo_mod.items"
+
 
 def test_interpolation_handles_missing_format_arguments(isolated_runtime_root: Path) -> None:
     """Malformed or incomplete interpolation kwargs return the template without raising."""
     assert isolated_runtime_root.name == ".slotforge"
     manager = I18nManager()
-    assert manager.t("laps.remaining", wrong_arg=1) == "{count} laps remaining"
+    assert manager.t("status.modules_active", wrong_arg=1) == "{count} modules active"
 
 
 def test_corrupt_or_missing_files_handled_gracefully(

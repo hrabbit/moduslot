@@ -104,7 +104,20 @@ class I18nManager:
 
         with self._lock:
             lang_bucket = self._module_dicts.setdefault(cleaned_lang, {})
-            lang_bucket[cleaned_module] = translations
+            existing = lang_bucket.get(cleaned_module)
+            if existing is not None:
+                existing.update(translations)
+            else:
+                lang_bucket[cleaned_module] = translations
+
+    def unregister_module_dictionary(self, module_id: str) -> None:
+        """Remove all registered translation dictionaries for ``module_id``."""
+        cleaned_module = module_id.strip()
+        if not cleaned_module:
+            return
+        with self._lock:
+            for lang_bucket in self._module_dicts.values():
+                lang_bucket.pop(cleaned_module, None)
 
     def t(self, key: str, default: str | None = None, **kwargs: Any) -> str:
         """Translate ``key`` across the 3-tier hierarchy with optional formatting."""
@@ -117,12 +130,24 @@ class I18nManager:
             if key in user_overrides:
                 template = user_overrides[key]
 
-            # Tier 2: Registered module dictionaries for active language
+            # Tier 2: Registered module dictionaries (preferring module-prefixed match)
             if template is None:
-                for module_translations in self._module_dicts.get(lang, {}).values():
-                    if key in module_translations:
-                        template = module_translations[key]
-                        break
+                lang_modules = self._module_dicts.get(lang, {})
+                if "." in key:
+                    prefix = key.split(".", 1)[0]
+                    prefixed_dict = lang_modules.get(prefix)
+                    if prefixed_dict is not None and key in prefixed_dict:
+                        template = prefixed_dict[key]
+                    elif lang != DEFAULT_LANGUAGE:
+                        fallback_mod_dict = self._module_dicts.get(DEFAULT_LANGUAGE, {}).get(prefix)
+                        if fallback_mod_dict is not None and key in fallback_mod_dict:
+                            template = fallback_mod_dict[key]
+
+                if template is None:
+                    for module_translations in lang_modules.values():
+                        if key in module_translations:
+                            template = module_translations[key]
+                            break
 
             # Tier 3: Core English fallback
             if template is None and key in self._core_fallback:
@@ -139,6 +164,10 @@ class I18nManager:
                 _logger.warning("Failed to format translation key %r with %r", key, kwargs)
                 return template
         return template
+
+    def tr(self, key: str, default: str | None = None, **kwargs: Any) -> str:
+        """Translate ``key`` delegating to active module catalogs or core shell fallback."""
+        return self.t(key, default=default, **kwargs)
 
 
 _i18n_lock = threading.Lock()

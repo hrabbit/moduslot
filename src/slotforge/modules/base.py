@@ -7,10 +7,11 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
+from typing import Any
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QDockWidget, QWidget
 
 from slotforge.services.db import DatabaseManager
 from slotforge.services.event_bus import EventBus
@@ -271,6 +272,28 @@ class BaseModule(ABC):
                 if isinstance(item, (QAction, QWidget)):
                     flattened.append(item)
         return flattened
+
+    def get_dock_widget(self) -> tuple[str, QDockWidget, Qt.DockWidgetArea] | None:
+        """Return an optional ``(title, dock_widget, area)`` for dynamic shell dock mounting.
+
+        When provided, ``MainWindow`` mounts the returned ``QDockWidget`` in ``area`` while
+        this module is active, registers a dynamic ``View -> <title>`` toggle action, and
+        removes/hides the dock when switching to another module.
+        """
+        return None
+
+    def get_translations(self, locale: str) -> dict[str, str]:
+        """Return optional module-scoped translation strings for ``locale``.
+
+        Modules may also place JSON catalogs in ``modules/<id>/i18n/<locale>.json`` or
+        ``modules/<id>/assets/i18n/<locale>.json``.
+        """
+        del locale
+        return {}
+
+    def get_default_config(self) -> dict[str, Any]:
+        """Return optional default configuration settings for this module's namespace."""
+        return {}
 
     def get_dock_panel(self) -> tuple[str, QWidget | None]:
         """Return ``(panel_title, panel_widget)`` to populate the single right-hand side dock.

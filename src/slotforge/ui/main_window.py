@@ -78,6 +78,8 @@ class MainWindow(QMainWindow):
         self._toolbar_visible: bool = bool(self._config_manager.get("ui", "toolbar_visible", True))
         self._dock_visible: bool = bool(self._config_manager.get("ui", "dock_visible", True))
         self._module_has_dock: bool = False
+        self._active_dock_title: str = ""
+        self._active_custom_dock: QDockWidget | None = None
         self._updating_dock_state: bool = False
         self._menus: dict[str, QMenu] = {}
         self._injected_menu_actions: list[tuple[QMenu, QAction]] = []
@@ -298,19 +300,29 @@ class MainWindow(QMainWindow):
         else:
             self.showNormal()
 
+    def _active_dock_widget(self) -> QDockWidget | None:
+        """Return the active module's ``QDockWidget`` (custom or shared), if any."""
+        if not self._module_has_dock:
+            return None
+        if self._active_custom_dock is not None and shiboken6.isValid(self._active_custom_dock):
+            return self._active_custom_dock
+        return self.module_dock
+
     def _on_module_dock_action_toggled(self, checked: bool) -> None:
         """Show or hide the active module dock from the ``View`` menu and persist state."""
-        if not self._module_has_dock:
+        target_dock = self._active_dock_widget()
+        if target_dock is None:
             return
         self._dock_visible = bool(checked)
-        self.module_dock.setVisible(self._dock_visible)
+        target_dock.setVisible(self._dock_visible)
         self._persist_ui_visibility()
 
     def _on_module_dock_visibility_changed(self, _visible: bool) -> None:
         """Keep the dynamic ``View -> <Module Dock>`` action synced when closed via title bar."""
-        if not shiboken6.isValid(self) or self._updating_dock_state or not self._module_has_dock:
+        target_dock = self._active_dock_widget()
+        if not shiboken6.isValid(self) or self._updating_dock_state or target_dock is None:
             return
-        explicit_visible = not self.module_dock.isHidden()
+        explicit_visible = not target_dock.isHidden()
         if explicit_visible != self._dock_visible:
             self._dock_visible = explicit_visible
             self._persist_ui_visibility()
@@ -469,19 +481,58 @@ class MainWindow(QMainWindow):
         """Activate ``module_id`` in the shell workspace, ribbon, and dynamic side dock."""
         return self.switch_to_module(module_id)
 
+    def _detach_custom_dock(self) -> None:
+        """Remove and hide any previously mounted module-provided ``QDockWidget``."""
+        if self._active_custom_dock is None:
+            return
+        custom_dock = self._active_custom_dock
+        self._active_custom_dock = None
+        if shiboken6.isValid(custom_dock):
+            with contextlib.suppress(RuntimeError, TypeError):
+                custom_dock.visibilityChanged.disconnect(self._on_module_dock_visibility_changed)
+            custom_dock.hide()
+            self._workspace_host.removeDockWidget(custom_dock)
+
     def _update_module_dock(self, module_id: str, view: BaseView) -> None:
-        """Mount or hide the single dynamic right-hand dock for ``module_id``."""
+        """Mount or hide the active module's dock widget (custom or shared panel)."""
         module = self._module_manager.get_module(module_id)
-        if module is not None:
-            title, panel_widget = module.get_dock_panel()
-        else:
-            legacy_widget = view.get_dock_widget()
-            title, panel_widget = (
-                ("Properties", legacy_widget) if legacy_widget is not None else ("", None)
-            )
+        custom_spec = module.get_dock_widget() if module is not None else None
 
         self._updating_dock_state = True
         try:
+            self._detach_custom_dock()
+
+            if custom_spec is not None:
+                previous = self.module_dock.widget()
+                if previous is not None:
+                    previous.hide()
+                    self.module_dock.setWidget(None)
+                    previous.setParent(None)
+                self.module_dock.setWindowTitle("")
+                self.module_dock.hide()
+
+                title, custom_dock, area = custom_spec
+                resolved_title = title.strip() or custom_dock.windowTitle() or "Properties"
+                self._module_has_dock = True
+                self._active_dock_title = resolved_title
+                self._active_custom_dock = custom_dock
+                custom_dock.setWindowTitle(resolved_title)
+                self._workspace_host.addDockWidget(area, custom_dock)
+                custom_dock.visibilityChanged.connect(
+                    self._on_module_dock_visibility_changed,
+                    Qt.ConnectionType.UniqueConnection,
+                )
+                custom_dock.setVisible(self._dock_visible)
+                return
+
+            if module is not None:
+                title, panel_widget = module.get_dock_panel()
+            else:
+                legacy_widget = view.get_dock_widget()
+                title, panel_widget = (
+                    ("Properties", legacy_widget) if legacy_widget is not None else ("", None)
+                )
+
             previous = self.module_dock.widget()
             if previous is not None and previous is not panel_widget:
                 previous.hide()
@@ -490,12 +541,14 @@ class MainWindow(QMainWindow):
 
             if panel_widget is None:
                 self._module_has_dock = False
+                self._active_dock_title = ""
                 self.module_dock.setWindowTitle("")
                 self.module_dock.hide()
                 return
 
             self._module_has_dock = True
-            self.module_dock.setWindowTitle(title)
+            self._active_dock_title = title.strip() or "Properties"
+            self.module_dock.setWindowTitle(self._active_dock_title)
             if self.module_dock.widget() is not panel_widget:
                 self.module_dock.setWidget(panel_widget)
             panel_widget.show()
@@ -523,25 +576,44 @@ class MainWindow(QMainWindow):
         """Query the active module's ``get_menu_items()`` and inject actions into shell menus."""
         self._clear_injected_menu_actions()
         module = self._module_manager.get_module(module_id)
-        if module is None:
-            return
+        injected_view_separator = False
 
-        menu_items = module.get_menu_items()
-        for menu_name, actions in menu_items.items():
-            target_menu = self._menus.get(menu_name)
-            if target_menu is None or not actions:
-                continue
-            separator = target_menu.addSeparator()
-            self._injected_menu_actions.append((target_menu, separator))
-            for action in actions:
-                target_menu.addAction(action)
-                self._injected_menu_actions.append((target_menu, action))
-                if bool(action.property("slotforge_dock_toggle")):
-                    self._active_dock_toggle_action = action
-                    action.blockSignals(True)
-                    action.setChecked(self._dock_visible and self._module_has_dock)
-                    action.blockSignals(False)
-                    action.triggered.connect(self._on_module_dock_action_toggled)
+        if module is not None:
+            menu_items = module.get_menu_items()
+            for menu_name, actions in menu_items.items():
+                target_menu = self._menus.get(menu_name)
+                if target_menu is None or not actions:
+                    continue
+                separator = target_menu.addSeparator()
+                self._injected_menu_actions.append((target_menu, separator))
+                if target_menu is self.view_menu:
+                    injected_view_separator = True
+                for action in actions:
+                    target_menu.addAction(action)
+                    self._injected_menu_actions.append((target_menu, action))
+                    if bool(action.property("slotforge_dock_toggle")):
+                        self._active_dock_toggle_action = action
+                        action.blockSignals(True)
+                        action.setChecked(self._dock_visible and self._module_has_dock)
+                        action.blockSignals(False)
+                        action.triggered.connect(self._on_module_dock_action_toggled)
+
+        if (
+            self._module_has_dock
+            and self._active_dock_toggle_action is None
+            and self._active_dock_title
+        ):
+            if not injected_view_separator:
+                separator = self.view_menu.addSeparator()
+                self._injected_menu_actions.append((self.view_menu, separator))
+            dock_action = QAction(self._active_dock_title, self)
+            dock_action.setCheckable(True)
+            dock_action.setChecked(self._dock_visible)
+            dock_action.setProperty("slotforge_dock_toggle", True)
+            dock_action.triggered.connect(self._on_module_dock_action_toggled)
+            self.view_menu.addAction(dock_action)
+            self._injected_menu_actions.append((self.view_menu, dock_action))
+            self._active_dock_toggle_action = dock_action
 
     def switch_to_module(self, module_id: str) -> bool:
         """Switch the active central view non-destructively and update ribbon/dock."""

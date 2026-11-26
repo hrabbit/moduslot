@@ -355,17 +355,32 @@ class ModuleManager(QObject):
 
         return True
 
-    def _register_module_i18n(self, entry: _DiscoveredEntry) -> None:
-        i18n_dir = entry.directory / "i18n"
-        if not i18n_dir.is_dir():
-            return
-        for lang_file in sorted(i18n_dir.glob("*.json")):
-            if lang_file.is_file():
-                self._i18n.register_module_dictionary(
-                    entry.metadata.id,
-                    lang_file.stem,
-                    lang_file,
-                )
+    def _register_module_i18n(
+        self,
+        entry: _DiscoveredEntry,
+        module: BaseModule | None = None,
+    ) -> None:
+        for i18n_dir in (entry.directory / "i18n", entry.directory / "assets" / "i18n"):
+            if not i18n_dir.is_dir():
+                continue
+            for lang_file in sorted(i18n_dir.glob("*.json")):
+                if lang_file.is_file():
+                    self._i18n.register_module_dictionary(
+                        entry.metadata.id,
+                        lang_file.stem,
+                        lang_file,
+                    )
+
+        if module is not None:
+            locales = {self._i18n.current_language, "en"}
+            for locale in sorted(locales):
+                dynamic_translations = module.get_translations(locale)
+                if dynamic_translations:
+                    self._i18n.register_module_dictionary(
+                        entry.metadata.id,
+                        locale,
+                        dynamic_translations,
+                    )
 
     def _ensure_package_import_root(self, entry: _DiscoveredEntry) -> None:
         """Ensure the parent package root is on ``sys.path`` for bundled/package modules."""
@@ -469,7 +484,7 @@ class ModuleManager(QObject):
         try:
             module = self._instantiate_module(entry)
             module.set_module_manager(self)
-            self._register_module_i18n(entry)
+            self._register_module_i18n(entry, module=module)
 
             module.initialize(event_bus=self._event_bus, db_manager=self._db_manager)
             engine = module.engine
@@ -518,6 +533,7 @@ class ModuleManager(QObject):
         loaded.thread.wait(2000)
         loaded.engine.teardown()
         loaded.module.state = ModuleState.UNLOADED
+        self._i18n.unregister_module_dictionary(module_id)
         self.module_unloaded.emit(module_id)
         return True
 

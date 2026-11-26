@@ -42,7 +42,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "custom_ip": "",
     },
     "modules": {
-        "enabled_order": ["dashboard", "parts_manager"],
+        "enabled_order": ["dashboard"],
         "disabled": [],
     },
     "module_settings": {},
@@ -155,6 +155,49 @@ class ConfigManager:
                 section_data = {}
                 self._config[section] = section_data
             section_data[key] = copy.deepcopy(value)
+
+    def get_section(
+        self,
+        section: str,
+        defaults: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Return a deep copy of a namespaced module or core config section.
+
+        Module-specific settings are resolved from ``module_settings[section]`` first,
+        falling back to top-level sections when present, and merged over ``defaults``.
+        """
+        with self._lock:
+            if self._config is None:
+                self.load_config()
+            assert self._config is not None
+
+            result: dict[str, Any] = copy.deepcopy(defaults) if isinstance(defaults, dict) else {}
+            module_settings = self._config.get("module_settings")
+            if isinstance(module_settings, dict) and isinstance(module_settings.get(section), dict):
+                result.update(copy.deepcopy(module_settings[section]))
+                return result
+
+            top_section = self._config.get(section)
+            if isinstance(top_section, dict):
+                result.update(copy.deepcopy(top_section))
+            return result
+
+    def set_section(self, section: str, values: dict[str, Any]) -> None:
+        """Persist an in-memory dictionary for a module or core configuration section."""
+        with self._lock:
+            if self._config is None:
+                self.load_config()
+            assert self._config is not None
+
+            if section in DEFAULT_CONFIG and section != "module_settings":
+                self._config[section] = copy.deepcopy(values)
+                return
+
+            module_settings = self._config.get("module_settings")
+            if not isinstance(module_settings, dict):
+                module_settings = {}
+                self._config["module_settings"] = module_settings
+            module_settings[section] = copy.deepcopy(values)
 
     def get_all(self) -> dict[str, Any]:
         """Return a deep copy of the entire active configuration dictionary."""
