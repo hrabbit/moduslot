@@ -433,3 +433,116 @@ def test_main_window_single_dynamic_dock_below_ribbon_with_bundled_modules(
         assert len(window.findChildren(QDockWidget)) == 1
     finally:
         window.close()
+
+
+def test_main_window_view_menu_toggles_and_config_persistence(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """View menu toggles Toolbar & dynamic Module Dock, syncs checkmarks, and persists state."""
+    from slotforge.core.config import ConfigManager
+
+    config_path = isolated_runtime_root / "config.json"
+    cfg_mgr = ConfigManager(config_path=config_path)
+
+    bus = EventBus()
+    db_mgr = DatabaseManager()
+    mqtt_svc = MqttService(event_bus=bus)
+    mod_mgr = ModuleManager(event_bus=bus, db_manager=db_mgr)
+    mod_mgr.discover_modules()
+    for mod_id in ("dashboard", "parts_manager", "track_designer"):
+        assert mod_mgr.load_module(mod_id) is True
+
+    window = MainWindow(
+        event_bus=bus,
+        db_manager=db_mgr,
+        mqtt_service=mqtt_svc,
+        module_manager=mod_mgr,
+        config_manager=cfg_mgr,
+    )
+    qtbot.addWidget(window)
+    window.resize(1280, 800)
+    window.register_loaded_modules()
+    window.show()
+    qtbot.waitExposed(window)
+
+    try:
+        # Initially on dashboard (no dock): Toolbar checked & visible, dock action disabled
+        assert window.toggle_toolbar_action.isCheckable() is True
+        assert window.toggle_toolbar_action.isChecked() is True
+        assert window.button_bar.isVisible() is True
+        assert window.toggle_module_dock_action.isEnabled() is False
+        assert window.toggle_module_dock_action.isChecked() is False
+
+        # Toggle Toolbar off via View -> Toolbar
+        window.toggle_toolbar_action.trigger()
+        assert window.button_bar.isVisible() is False
+        assert window.toggle_toolbar_action.isChecked() is False
+        assert cfg_mgr.get("ui", "toolbar_visible") is False
+
+        # Re-show toolbar programmatically -> checkmark syncs via visibilityChanged
+        window.button_bar.show()
+        assert window.toggle_toolbar_action.isChecked() is True
+        assert cfg_mgr.get("ui", "toolbar_visible") is True
+
+        # Switch to parts_manager -> action dynamically renamed to "Technical Specifications"
+        assert window.set_active_module("parts_manager") is True
+        assert window.toggle_module_dock_action.isEnabled() is True
+        assert window.toggle_module_dock_action.text() == "Technical Specifications"
+        assert window.toggle_module_dock_action.isChecked() is True
+        assert window.module_dock.isVisible() is True
+
+        # Simulate closing dock via title-bar 'X' -> menu checkmark unchecks
+        window.module_dock.close()
+        assert window.module_dock.isVisible() is False
+        assert window.toggle_module_dock_action.isChecked() is False
+        assert cfg_mgr.get("ui", "dock_visible") is False
+
+        # Re-open dock via View -> Technical Specifications
+        window.toggle_module_dock_action.trigger()
+        assert window.module_dock.isVisible() is True
+        assert window.toggle_module_dock_action.isChecked() is True
+        assert cfg_mgr.get("ui", "dock_visible") is True
+
+        # Hide both toolbar and dock before closing to test persistence across restart
+        window.toggle_toolbar_action.trigger()
+        window.toggle_module_dock_action.trigger()
+        assert window.button_bar.isVisible() is False
+        assert window.module_dock.isVisible() is False
+    finally:
+        window.close()
+
+    # Verify config.json persisted both states
+    reloaded_cfg = ConfigManager(config_path=config_path)
+    assert reloaded_cfg.get("ui", "toolbar_visible") is False
+    assert reloaded_cfg.get("ui", "dock_visible") is False
+
+    # Re-create MainWindow (simulating restart) and verify states are restored
+    bus2 = EventBus()
+    db_mgr2 = DatabaseManager()
+    mqtt_svc2 = MqttService(event_bus=bus2)
+    mod_mgr2 = ModuleManager(event_bus=bus2, db_manager=db_mgr2)
+    mod_mgr2.discover_modules()
+    assert mod_mgr2.load_module("parts_manager") is True
+
+    window2 = MainWindow(
+        event_bus=bus2,
+        db_manager=db_mgr2,
+        mqtt_service=mqtt_svc2,
+        module_manager=mod_mgr2,
+        config_manager=reloaded_cfg,
+    )
+    qtbot.addWidget(window2)
+    window2.register_loaded_modules()
+    window2.show()
+    qtbot.waitExposed(window2)
+    try:
+        assert window2.button_bar.isVisible() is False
+        assert window2.toggle_toolbar_action.isChecked() is False
+        assert window2.active_module_id == "parts_manager"
+        assert window2.module_dock.isVisible() is False
+        assert window2.toggle_module_dock_action.isEnabled() is True
+        assert window2.toggle_module_dock_action.text() == "Technical Specifications"
+        assert window2.toggle_module_dock_action.isChecked() is False
+    finally:
+        window2.close()

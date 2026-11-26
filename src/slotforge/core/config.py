@@ -30,6 +30,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "ui": {
         "ribbon_style": DEFAULT_RIBBON_STYLE,
+        "toolbar_visible": True,
+        "dock_visible": True,
     },
     "mqtt": {
         "enabled": True,

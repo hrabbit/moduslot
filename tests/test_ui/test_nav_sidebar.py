@@ -19,6 +19,9 @@ def test_nav_sidebar_registration_selection_and_active_style(
     tmp_path,
 ) -> None:
     """NavSidebar registers buttons, emits module_selected, and applies 3px active strip."""
+    from slotforge.core.theme import get_theme_manager
+
+    get_theme_manager().apply_theme("Modern", "Dark")
     sidebar = NavSidebar()
     qtbot.addWidget(sidebar)
 

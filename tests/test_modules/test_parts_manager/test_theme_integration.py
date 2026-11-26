@@ -36,11 +36,11 @@ def test_parts_manager_retrieves_tokens_from_theme_manager(
     assert view.canvas_3d.theme_palette.canvas_bg == QColor(dark_tokens["bg_canvas"])
     assert view.canvas_3d.theme_palette.roadbed_fill == QColor(dark_tokens["bg_card"])
 
-    # Dock tables must rely on global application QSS rather than hardcoded inline styles
-    assert view.dock.layer1_table.styleSheet() == ""
-    assert view.dock.layer2_table.styleSheet() == ""
-    assert view.dock.layer3_table.styleSheet() == ""
-    assert view.dock.layer4_table.styleSheet() == ""
+    # Specification tables must rely on global application QSS rather than hardcoded inline styles
+    assert view.layer1_table.styleSheet() == ""
+    assert view.layer2_table.styleSheet() == ""
+    assert view.layer3_table.styleSheet() == ""
+    assert view.layer4_table.styleSheet() == ""
 
 
 def test_theme_changed_updates_canvases_and_dock_dynamically(
@@ -68,7 +68,8 @@ def test_theme_changed_updates_canvases_and_dock_dynamically(
     assert view.canvas_3d.theme_palette.canvas_bg == QColor(light_tokens["bg_canvas"])
     assert view.canvas_2d.theme_palette.text_primary == QColor(light_tokens["text_primary"])
     assert view.canvas_2d.theme_palette.border_subtle == QColor(light_tokens["border_subtle"])
-    assert light_tokens["border_focused"] in view.dock.layer1_header.styleSheet()
+    assert light_tokens["border_focused"] in view.layer1_header.styleSheet()
+    assert light_tokens["bg_card"] in view.dock.btn_nav_schematics.styleSheet()
     assert not view.canvas_2d.grab().isNull()
     assert not view.canvas_3d.grab().isNull()
 
@@ -78,7 +79,8 @@ def test_theme_changed_updates_canvases_and_dock_dynamically(
     assert view.canvas_2d.theme_palette.canvas_bg == QColor(hc_tokens["bg_canvas"])
     assert view.canvas_3d.theme_palette.canvas_bg == QColor(hc_tokens["bg_canvas"])
     assert view.canvas_2d.theme_palette.hull_outline == QColor(hc_tokens["border_focused"])
-    assert hc_tokens["border_focused"] in view.dock.layer1_header.styleSheet()
+    assert hc_tokens["border_focused"] in view.layer1_header.styleSheet()
+    assert hc_tokens["bg_card"] in view.dock.btn_nav_schematics.styleSheet()
     assert not view.canvas_2d.grab().isNull()
     assert not view.canvas_3d.grab().isNull()
 

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import shiboken6
-from PySide6.QtCore import QPointF, QRectF, Qt, QUrl, Slot
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QUrl, Slot
 from PySide6.QtGui import (
     QAction,
     QBrush,
@@ -22,12 +22,18 @@ from PySide6.QtGui import (
     QPolygonF,
 )
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
+    QFrame,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QPushButton,
+    QScrollArea,
     QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -48,6 +54,53 @@ ISOMETRIC_AZIM_DEG = -60.0
 VIEW_MODE_2D = "2d"
 VIEW_MODE_3D = "3d"
 VIEW_MODE_SPLIT = "split"
+
+PASSIVE_LAYER4_TEXT = "Passive component — no active Layer 4 sensors or solenoid switches."
+
+
+def _make_section_header(title: str, parent: QWidget) -> QLabel:
+    label = QLabel(title, parent)
+    font = QFont()
+    font.setPointSize(9)
+    font.setBold(True)
+    label.setFont(font)
+    return label
+
+
+def _make_hairline_divider(parent: QWidget) -> QFrame:
+    divider = QFrame(parent)
+    divider.setFrameShape(QFrame.Shape.HLine)
+    divider.setFrameShadow(QFrame.Shadow.Plain)
+    divider.setFixedHeight(1)
+    return divider
+
+
+def _make_spec_table(headers: list[str], parent: QWidget) -> QTableWidget:
+    table = QTableWidget(0, len(headers), parent)
+    table.setHorizontalHeaderLabels(headers)
+    table.verticalHeader().setVisible(False)
+    table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+    table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+    table.setAlternatingRowColors(True)
+    header = table.horizontalHeader()
+    header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+    header.setStretchLastSection(True)
+    return table
+
+
+def _resolve_slot_arc_length(slot: dict[str, Any]) -> float:
+    if "arc_length_mm" in slot:
+        try:
+            return float(slot["arc_length_mm"])
+        except (TypeError, ValueError):
+            pass
+    geom_raw = slot.get("geometry")
+    if isinstance(geom_raw, dict):
+        try:
+            return float(geometry_from_dict(geom_raw).length_mm())
+        except (KeyError, TypeError, ValueError):
+            return 0.0
+    return 0.0
 
 
 @dataclass(frozen=True)
@@ -894,6 +947,8 @@ class PartsManagerView(BaseView):
 
         self._build_ui()
         self._build_ribbon_actions()
+        self._dock.jump_to_schematics_requested.connect(self.scroll_to_schematics)
+        self._dock.jump_to_layer_requested.connect(self.scroll_to_layer)
         self._theme_manager.theme_changed.connect(self._on_theme_changed)
         self.apply_theme(self._theme_manager.current_color_mode)
 
@@ -919,7 +974,7 @@ class PartsManagerView(BaseView):
         self.apply_theme(color_mode)
 
     def apply_theme(self, theme_name: str | None = None) -> None:
-        """Apply design tokens from ``ThemeManager`` to both canvases and the dock."""
+        """Apply design tokens from ``ThemeManager`` to canvases, layer headers, and dock."""
         tokens = self._theme_manager.get_tokens(theme_name)
         if shiboken6.isValid(self.canvas_2d):
             self.canvas_2d.apply_theme_tokens(tokens)
@@ -927,6 +982,28 @@ class PartsManagerView(BaseView):
             self.canvas_3d.apply_theme_tokens(tokens)
         if shiboken6.isValid(self._dock):
             self._dock.apply_theme_tokens(tokens)
+
+        accent = tokens["border_focused"]
+        header_qss = (
+            f"color: {accent}; border-left: 3px solid {accent}; "
+            "padding-left: 8px; background: transparent;"
+        )
+        for header in self._spec_section_headers:
+            if shiboken6.isValid(header):
+                header.setStyleSheet(header_qss)
+
+        divider_qss = f"background-color: {tokens['border_subtle']}; border: none;"
+        for divider in self._section_dividers:
+            if shiboken6.isValid(divider):
+                divider.setStyleSheet(divider_qss)
+
+        if shiboken6.isValid(self.layer4_passive_badge):
+            self.layer4_passive_badge.setStyleSheet(
+                f"background-color: {tokens['bg_card']}; "
+                f"color: {tokens['accent_success']}; "
+                f"border: 1px solid {tokens['accent_success']}; "
+                "border-radius: 4px; padding: 8px 10px;"
+            )
 
     def _build_ui(self) -> None:
         root_layout = QHBoxLayout(self)
@@ -988,24 +1065,38 @@ class PartsManagerView(BaseView):
         self.catalog_count_label.setFont(count_font)
         nav_layout.addWidget(self.catalog_count_label)
 
-        # Central viewport: mode toggles + 2D / 3D blueprint canvases
-        canvas_panel = QWidget(self.main_splitter)
-        canvas_panel.setObjectName("BlueprintCanvasPanel")
-        canvas_layout = QVBoxLayout(canvas_panel)
-        canvas_layout.setContentsMargins(8, 8, 8, 8)
-        canvas_layout.setSpacing(8)
+        # Central scrollable workspace: 2D/3D Schematics + Four-Layer Specification tables
+        self.central_scroll_area = QScrollArea(self.main_splitter)
+        self.central_scroll_area.setObjectName("BlueprintCentralScrollArea")
+        self.central_scroll_area.setWidgetResizable(True)
+        self.central_scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.central_scroll_area.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+
+        self.central_scroll_content = QWidget(self.central_scroll_area)
+        self.central_scroll_content.setObjectName("BlueprintCanvasPanel")
+        self.central_scroll_content.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        canvas_layout = QVBoxLayout(self.central_scroll_content)
+        canvas_layout.setContentsMargins(16, 12, 16, 24)
+        canvas_layout.setSpacing(16)
+
+        # Top Section: View mode toggles + dual 2D / 3D schematics
+        self.schematics_section = QWidget(self.central_scroll_content)
+        self.schematics_section.setObjectName("SchematicsSection")
+        schematics_layout = QVBoxLayout(self.schematics_section)
+        schematics_layout.setContentsMargins(0, 0, 0, 0)
+        schematics_layout.setSpacing(8)
 
         toggle_bar = QHBoxLayout()
         toggle_bar.setSpacing(6)
-        self.btn_mode_2d = QPushButton("2D CAD Schematic", canvas_panel)
+        self.btn_mode_2d = QPushButton("2D CAD Schematic", self.schematics_section)
         self.btn_mode_2d.setCheckable(True)
         self.btn_mode_2d.clicked.connect(lambda: self.set_view_mode(VIEW_MODE_2D))
 
-        self.btn_mode_3d = QPushButton("3D Isometric View", canvas_panel)
+        self.btn_mode_3d = QPushButton("3D Isometric View", self.schematics_section)
         self.btn_mode_3d.setCheckable(True)
         self.btn_mode_3d.clicked.connect(lambda: self.set_view_mode(VIEW_MODE_3D))
 
-        self.btn_mode_split = QPushButton("Split View", canvas_panel)
+        self.btn_mode_split = QPushButton("Split View", self.schematics_section)
         self.btn_mode_split.setCheckable(True)
         self.btn_mode_split.setChecked(True)
         self.btn_mode_split.clicked.connect(lambda: self.set_view_mode(VIEW_MODE_SPLIT))
@@ -1014,20 +1105,149 @@ class PartsManagerView(BaseView):
         toggle_bar.addWidget(self.btn_mode_3d)
         toggle_bar.addWidget(self.btn_mode_split)
         toggle_bar.addStretch(1)
-        canvas_layout.addLayout(toggle_bar)
+        schematics_layout.addLayout(toggle_bar)
 
         initial_tokens = self._theme_manager.get_tokens()
-        self.blueprint_splitter = QSplitter(Qt.Orientation.Horizontal, canvas_panel)
+        self.blueprint_splitter = QSplitter(Qt.Orientation.Horizontal, self.schematics_section)
+        self.blueprint_splitter.setMinimumHeight(400)
         self.canvas_2d = Blueprint2DCanvas(self.blueprint_splitter, theme_tokens=initial_tokens)
         self.canvas_3d = Blueprint3DCanvas(self.blueprint_splitter, theme_tokens=initial_tokens)
         self.blueprint_splitter.addWidget(self.canvas_2d)
         self.blueprint_splitter.addWidget(self.canvas_3d)
         self.blueprint_splitter.setSizes([500, 500])
 
-        canvas_layout.addWidget(self.blueprint_splitter, 1)
+        schematics_layout.addWidget(self.blueprint_splitter, 1)
+        canvas_layout.addWidget(self.schematics_section)
+
+        self._section_dividers: list[QFrame] = []
+
+        # Layer 1: Surface & Boundary
+        div1 = _make_hairline_divider(self.central_scroll_content)
+        self._section_dividers.append(div1)
+        canvas_layout.addWidget(div1)
+
+        self.layer1_section = QWidget(self.central_scroll_content)
+        self.layer1_section.setObjectName("Layer1Section")
+        l1_layout = QVBoxLayout(self.layer1_section)
+        l1_layout.setContentsMargins(0, 4, 0, 4)
+        l1_layout.setSpacing(8)
+        self.layer1_header = _make_section_header(
+            "LAYER 1: SURFACE & BOUNDARY",
+            self.layer1_section,
+        )
+        l1_layout.addWidget(self.layer1_header)
+        self.layer1_table = _make_spec_table(["Property", "Value"], self.layer1_section)
+        self.layer1_table.setMinimumHeight(230)
+        l1_layout.addWidget(self.layer1_table)
+        canvas_layout.addWidget(self.layer1_section)
+
+        # Layer 2: Connection Ports & Terminals
+        div2 = _make_hairline_divider(self.central_scroll_content)
+        self._section_dividers.append(div2)
+        canvas_layout.addWidget(div2)
+
+        self.layer2_section = QWidget(self.central_scroll_content)
+        self.layer2_section.setObjectName("Layer2Section")
+        l2_layout = QVBoxLayout(self.layer2_section)
+        l2_layout.setContentsMargins(0, 4, 0, 4)
+        l2_layout.setSpacing(8)
+        self.layer2_header = _make_section_header(
+            "LAYER 2: CONNECTION PORTS & TERMINALS",
+            self.layer2_section,
+        )
+        l2_layout.addWidget(self.layer2_header)
+        self.layer2_table = _make_spec_table(
+            [
+                "Port ID",
+                "Center (mm)",
+                "Outward Normal",
+                "Width",
+                "Direction",
+                "Latch Type",
+                "Terminals",
+            ],
+            self.layer2_section,
+        )
+        self.layer2_table.setMinimumHeight(140)
+        l2_layout.addWidget(self.layer2_table)
+        canvas_layout.addWidget(self.layer2_section)
+
+        # Layer 3: Procedural Guide Slots
+        div3 = _make_hairline_divider(self.central_scroll_content)
+        self._section_dividers.append(div3)
+        canvas_layout.addWidget(div3)
+
+        self.layer3_section = QWidget(self.central_scroll_content)
+        self.layer3_section.setObjectName("Layer3Section")
+        l3_layout = QVBoxLayout(self.layer3_section)
+        l3_layout.setContentsMargins(0, 4, 0, 4)
+        l3_layout.setSpacing(8)
+        self.layer3_header = _make_section_header(
+            "LAYER 3: PROCEDURAL GUIDE SLOTS",
+            self.layer3_section,
+        )
+        l3_layout.addWidget(self.layer3_header)
+        self.layer3_table = _make_spec_table(
+            [
+                "Slot ID",
+                "Curve Type",
+                "Connectivity",
+                "Arc Length",
+                "Channel (W × D)",
+                "Rail Inset",
+                "Bidirectional",
+            ],
+            self.layer3_section,
+        )
+        self.layer3_table.setMinimumHeight(140)
+        l3_layout.addWidget(self.layer3_table)
+        canvas_layout.addWidget(self.layer3_section)
+
+        # Layer 4: Interaction & Logic
+        div4 = _make_hairline_divider(self.central_scroll_content)
+        self._section_dividers.append(div4)
+        canvas_layout.addWidget(div4)
+
+        self.layer4_section = QWidget(self.central_scroll_content)
+        self.layer4_section.setObjectName("Layer4Section")
+        l4_layout = QVBoxLayout(self.layer4_section)
+        l4_layout.setContentsMargins(0, 4, 0, 4)
+        l4_layout.setSpacing(8)
+        self.layer4_header = _make_section_header(
+            "LAYER 4: INTERACTION & LOGIC",
+            self.layer4_section,
+        )
+        l4_layout.addWidget(self.layer4_header)
+        self.layer4_passive_badge = QLabel(PASSIVE_LAYER4_TEXT, self.layer4_section)
+        self.layer4_passive_badge.setWordWrap(True)
+        l4_layout.addWidget(self.layer4_passive_badge)
+        self.layer4_table = _make_spec_table(
+            ["Element", "ID", "Details"],
+            self.layer4_section,
+        )
+        self.layer4_table.setMinimumHeight(130)
+        self.layer4_table.hide()
+        l4_layout.addWidget(self.layer4_table)
+        canvas_layout.addWidget(self.layer4_section)
+
+        canvas_layout.addStretch(1)
+        self.central_scroll_area.setWidget(self.central_scroll_content)
+
+        self._spec_section_headers: list[QLabel] = [
+            self.layer1_header,
+            self.layer2_header,
+            self.layer3_header,
+            self.layer4_header,
+        ]
+        self._layer_sections: dict[int, QWidget] = {
+            1: self.layer1_section,
+            2: self.layer2_section,
+            3: self.layer3_section,
+            4: self.layer4_section,
+        }
 
         self.main_splitter.addWidget(nav_panel)
-        self.main_splitter.addWidget(canvas_panel)
+        self.main_splitter.addWidget(self.central_scroll_area)
         self.main_splitter.setSizes([280, 900])
         root_layout.addWidget(self.main_splitter)
 
@@ -1235,14 +1455,229 @@ class PartsManagerView(BaseView):
         if isinstance(part_id, str) and part_id:
             self._parts_engine.select_part(part_id)
 
+    def _scroll_to_widget(self, target: QWidget) -> None:
+        """Scroll ``central_scroll_area`` so ``target`` aligns near the top of the viewport."""
+        vbar = self.central_scroll_area.verticalScrollBar()
+        pos_in_content = target.mapTo(self.central_scroll_content, QPoint(0, 0))
+        target_y = max(vbar.minimum(), min(pos_in_content.y(), vbar.maximum()))
+        vbar.setValue(target_y)
+
+    @Slot()
+    def scroll_to_schematics(self) -> None:
+        """Scroll the central blueprint canvas to the top 2D/3D Schematics section."""
+        self.central_scroll_area.verticalScrollBar().setValue(0)
+
+    @Slot(int)
+    def scroll_to_layer(self, layer_num: int) -> None:
+        """Scroll the central blueprint canvas to Technical Specification Layer 1–4."""
+        target = self._layer_sections.get(layer_num)
+        if target is None:
+            msg = f"Unsupported specification layer: {layer_num!r} (expected 1..4)"
+            raise ValueError(msg)
+        self._scroll_to_widget(target)
+
+    def _clear_spec_layers(self) -> None:
+        """Reset Layers 1–4 specification tables to their empty state."""
+        self.layer1_table.setRowCount(0)
+        self.layer2_header.setText("LAYER 2: CONNECTION PORTS & TERMINALS")
+        self.layer2_table.setRowCount(0)
+        self.layer3_header.setText("LAYER 3: PROCEDURAL GUIDE SLOTS")
+        self.layer3_table.setRowCount(0)
+        self.layer4_table.setRowCount(0)
+        self.layer4_table.hide()
+        self.layer4_passive_badge.show()
+
+    def _populate_layer1(self, part: dict[str, Any]) -> None:
+        surface = part.get("surface", {})
+        if not isinstance(surface, dict):
+            surface = {}
+        finish = surface.get("finish", {})
+        if not isinstance(finish, dict):
+            finish = {}
+
+        width_mm = float(surface.get("width_mm", surface.get("track_width_mm", 0.0)))
+        length_mm = float(surface.get("length_mm", 0.0))
+        thickness_mm = float(surface.get("thickness_mm", 8.0))
+        sweep_angle = surface.get("sweep_angle_deg")
+        sweep_str = f"{float(sweep_angle):.1f}°" if sweep_angle is not None else "—"
+        poly = surface.get("boundary_polygon", [])
+        vertex_count = len(poly) if isinstance(poly, list) else 0
+        material = str(finish.get("material", "ABS-Polymer"))
+        texture = str(finish.get("texture", "textured_asphalt"))
+        grip = float(finish.get("grip_coefficient", 0.85))
+
+        rows = [
+            ("Nominal Width", f"{width_mm:.1f} mm"),
+            ("Nominal Length", f"{length_mm:.1f} mm"),
+            ("Thickness", f"{thickness_mm:.1f} mm"),
+            ("Sweep Angle", sweep_str),
+            ("Boundary Vertices", str(vertex_count)),
+            ("Material / Texture", f"{material} / {texture}"),
+            ("Friction (μ)", f"{grip:.2f}"),
+        ]
+
+        self.layer1_table.setRowCount(len(rows))
+        for row_idx, (prop_name, prop_val) in enumerate(rows):
+            self.layer1_table.setItem(row_idx, 0, QTableWidgetItem(prop_name))
+            self.layer1_table.setItem(row_idx, 1, QTableWidgetItem(prop_val))
+
+    def _populate_layer2(self, part: dict[str, Any]) -> None:
+        ports = part.get("ports", [])
+        if not isinstance(ports, list):
+            ports = []
+
+        self.layer2_header.setText(f"LAYER 2: CONNECTION PORTS & TERMINALS ({len(ports)} PORTS)")
+        self.layer2_table.setRowCount(len(ports))
+        for row_idx, port in enumerate(ports):
+            if not isinstance(port, dict):
+                continue
+            port_id = str(port.get("port_id", ""))
+            pos = port.get("position", {})
+            px = float(pos.get("x", 0.0)) if isinstance(pos, dict) else 0.0
+            py = float(pos.get("y", 0.0)) if isinstance(pos, dict) else 0.0
+
+            nrm = port.get("normal", {})
+            nx = float(nrm.get("dx", 0.0)) if isinstance(nrm, dict) else 0.0
+            ny = float(nrm.get("dy", 0.0)) if isinstance(nrm, dict) else 0.0
+
+            width_mm = float(port.get("width_mm", 0.0))
+            direction = str(port.get("direction", "both"))
+            latch_type = str(port.get("latch_type", "both"))
+
+            terms_parts: list[str] = []
+            for term in port.get("terminals", []):
+                if not isinstance(term, dict):
+                    continue
+                tid = str(term.get("terminal_id", ""))
+                tpos = term.get("position", {})
+                tx = float(tpos.get("x", 0.0)) if isinstance(tpos, dict) else 0.0
+                ty = float(tpos.get("y", 0.0)) if isinstance(tpos, dict) else 0.0
+                polarity = str(term.get("polarity", "standard"))
+                terms_parts.append(f"{tid} ({tx:.1f}, {ty:.1f}) [{polarity}]")
+
+            values = [
+                port_id,
+                f"({px:.2f}, {py:.2f})",
+                f"({nx:.3f}, {ny:.3f})",
+                f"{width_mm:.1f} mm",
+                direction,
+                latch_type,
+                ", ".join(terms_parts),
+            ]
+            for col_idx, text in enumerate(values):
+                self.layer2_table.setItem(row_idx, col_idx, QTableWidgetItem(text))
+
+    def _populate_layer3(self, part: dict[str, Any]) -> None:
+        slots = part.get("slots", [])
+        if not isinstance(slots, list):
+            slots = []
+
+        self.layer3_header.setText(f"LAYER 3: PROCEDURAL GUIDE SLOTS ({len(slots)} SLOTS)")
+        self.layer3_table.setRowCount(len(slots))
+        for row_idx, slot in enumerate(slots):
+            if not isinstance(slot, dict):
+                continue
+            slot_id = str(slot.get("slot_id", ""))
+            geom = slot.get("geometry", {})
+            curve_type = str(geom.get("type", "unknown")) if isinstance(geom, dict) else "unknown"
+            start_tid = str(slot.get("start_terminal_id", ""))
+            end_tid = str(slot.get("end_terminal_id", ""))
+            arc_len = _resolve_slot_arc_length(slot)
+
+            profile = slot.get("profile", {})
+            if not isinstance(profile, dict):
+                profile = {}
+            sw = float(profile.get("slot_width_mm", 3.2))
+            sd = float(profile.get("slot_depth_mm", 7.0))
+            inset = float(profile.get("rail_inset_mm", 6.0))
+            bidir = "Yes" if bool(slot.get("bidirectional", True)) else "No"
+
+            values = [
+                slot_id,
+                curve_type,
+                f"{start_tid} → {end_tid}",
+                f"{arc_len:.2f} mm",
+                f"{sw:.1f} × {sd:.1f} mm",
+                f"{inset:.1f} mm",
+                bidir,
+            ]
+            for col_idx, text in enumerate(values):
+                self.layer3_table.setItem(row_idx, col_idx, QTableWidgetItem(text))
+
+    def _populate_layer4(self, part: dict[str, Any]) -> None:
+        interaction = part.get("interaction", {})
+        if not isinstance(interaction, dict):
+            interaction = {}
+
+        sensors = interaction.get("sensors", [])
+        switches = interaction.get("switches", [])
+        if not isinstance(sensors, list):
+            sensors = []
+        if not isinstance(switches, list):
+            switches = []
+
+        if not sensors and not switches:
+            self.layer4_passive_badge.show()
+            self.layer4_table.setRowCount(0)
+            self.layer4_table.hide()
+            return
+
+        self.layer4_passive_badge.hide()
+        self.layer4_table.show()
+
+        entries: list[tuple[str, str, str]] = []
+        for sensor in sensors:
+            if not isinstance(sensor, dict):
+                continue
+            sid = str(sensor.get("sensor_id", ""))
+            stype = str(sensor.get("sensor_type", "ir_optical"))
+            slot_id = str(sensor.get("monitored_slot_id", ""))
+            pos = sensor.get("position", {})
+            px = float(pos.get("x", 0.0)) if isinstance(pos, dict) else 0.0
+            py = float(pos.get("y", 0.0)) if isinstance(pos, dict) else 0.0
+            entries.append(("Sensor", sid, f"{stype} on {slot_id} @ ({px:.1f}, {py:.1f})"))
+
+        for switch in switches:
+            if not isinstance(switch, dict):
+                continue
+            sw_id = str(switch.get("switch_id", ""))
+            actuation = str(switch.get("actuation_type", "solenoid"))
+            default_slot = str(switch.get("default_slot_id", ""))
+            branches = switch.get("branches", [])
+            branch_names = [
+                f"{br.get('state_name', '?')}={br.get('active_slot_id', '?')}"
+                for br in branches
+                if isinstance(br, dict)
+            ]
+            entries.append(
+                (
+                    "Switch",
+                    sw_id,
+                    f"{actuation}; default={default_slot}; branches: {', '.join(branch_names)}",
+                )
+            )
+
+        self.layer4_table.setRowCount(len(entries))
+        for row_idx, (elem_type, elem_id, details) in enumerate(entries):
+            self.layer4_table.setItem(row_idx, 0, QTableWidgetItem(elem_type))
+            self.layer4_table.setItem(row_idx, 1, QTableWidgetItem(elem_id))
+            self.layer4_table.setItem(row_idx, 2, QTableWidgetItem(details))
+
     @Slot(dict)
     def display_part(self, part: dict[str, Any] | None) -> None:
-        """Render ``part`` across both blueprint canvases and the specifications dock."""
+        """Render ``part`` across blueprint canvases, Layers 1–4 tables, and the dock."""
         if not shiboken6.isValid(self) or not shiboken6.isValid(self.canvas_2d):
             return
         self._selected_part = part
         self.canvas_2d.set_part(part)
         self.canvas_3d.set_part(part)
+        if part is None:
+            self._clear_spec_layers()
+        else:
+            self._populate_layer1(part)
+            self._populate_layer2(part)
+            self._populate_layer3(part)
+            self._populate_layer4(part)
         if shiboken6.isValid(self._dock):
             self._dock.set_part(part)
 

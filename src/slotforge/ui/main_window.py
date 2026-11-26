@@ -71,6 +71,10 @@ class MainWindow(QMainWindow):
 
         self._active_module_id: str | None = None
         self._active_view: BaseView | None = None
+        self._toolbar_visible: bool = bool(self._config_manager.get("ui", "toolbar_visible", True))
+        self._dock_visible: bool = bool(self._config_manager.get("ui", "dock_visible", True))
+        self._module_has_dock: bool = False
+        self._updating_dock_state: bool = False
 
         self._setup_menu_bar()
         self._setup_button_bar()
@@ -78,6 +82,7 @@ class MainWindow(QMainWindow):
         self._setup_module_dock()
         self._setup_status_bar_and_toasts()
         self._apply_configured_toolbar_style()
+        self._apply_configured_ui_visibility()
         self._refresh_menu_icons()
 
         self._icon_manager.icons_updated.connect(self._refresh_menu_icons)
@@ -122,8 +127,21 @@ class MainWindow(QMainWindow):
         self.preferences_action.setShortcut(QKeySequence("Ctrl+,"))
         self.preferences_action.triggered.connect(self.open_preferences_dialog)
 
-        view_menu = menu_bar.addMenu("View")
-        self.toggle_inspector_action = view_menu.addAction("Message Inspector")
+        self.view_menu = menu_bar.addMenu("View")
+        self.toggle_toolbar_action = self.view_menu.addAction("Toolbar")
+        self.toggle_toolbar_action.setCheckable(True)
+        self.toggle_toolbar_action.setChecked(self._toolbar_visible)
+        self.toggle_toolbar_action.setShortcut(QKeySequence("Ctrl+Alt+T"))
+        self.toggle_toolbar_action.triggered.connect(self._on_toolbar_action_toggled)
+
+        self.toggle_module_dock_action = self.view_menu.addAction("Module Panel")
+        self.toggle_module_dock_action.setCheckable(True)
+        self.toggle_module_dock_action.setChecked(False)
+        self.toggle_module_dock_action.setEnabled(False)
+        self.toggle_module_dock_action.triggered.connect(self._on_module_dock_action_toggled)
+
+        self.view_menu.addSeparator()
+        self.toggle_inspector_action = self.view_menu.addAction("Message Inspector")
         self.toggle_inspector_action.triggered.connect(self._toggle_inspector)
 
         tools_menu = menu_bar.addMenu("Tools")
@@ -166,6 +184,57 @@ class MainWindow(QMainWindow):
         """Read ``ui.ribbon_style`` from ConfigManager and apply it to ``button_bar``."""
         toolbar_style = str(self._config_manager.get("ui", "ribbon_style", DEFAULT_RIBBON_STYLE))
         self.button_bar.set_button_style(toolbar_style)
+
+    def _apply_configured_ui_visibility(self) -> None:
+        """Restore persisted toolbar and dock visibility preferences and connect sync signals."""
+        self.button_bar.setVisible(self._toolbar_visible)
+        self.toggle_toolbar_action.setChecked(self._toolbar_visible)
+        self.button_bar.visibilityChanged.connect(self._on_toolbar_visibility_changed)
+        self.module_dock.visibilityChanged.connect(self._on_module_dock_visibility_changed)
+
+    def _persist_ui_visibility(self) -> None:
+        """Persist current toolbar and dock visibility states to ``config.json``."""
+        self._config_manager.set("ui", "toolbar_visible", self._toolbar_visible)
+        self._config_manager.set("ui", "dock_visible", self._dock_visible)
+        self._config_manager.save_config(self._config_manager.get_all())
+
+    def _on_toolbar_action_toggled(self, checked: bool) -> None:
+        """Show or hide the top button bar from ``View -> Toolbar`` and persist state."""
+        self._toolbar_visible = bool(checked)
+        self.button_bar.setVisible(self._toolbar_visible)
+        self._persist_ui_visibility()
+
+    def _on_toolbar_visibility_changed(self, _visible: bool) -> None:
+        """Keep ``View -> Toolbar`` checkmark in sync with ``button_bar`` visibility."""
+        if not shiboken6.isValid(self):
+            return
+        explicit_visible = not self.button_bar.isHidden()
+        if explicit_visible != self._toolbar_visible:
+            self._toolbar_visible = explicit_visible
+            self._persist_ui_visibility()
+        self.toggle_toolbar_action.blockSignals(True)
+        self.toggle_toolbar_action.setChecked(explicit_visible)
+        self.toggle_toolbar_action.blockSignals(False)
+
+    def _on_module_dock_action_toggled(self, checked: bool) -> None:
+        """Show or hide the active module dock from the ``View`` menu and persist state."""
+        if not self._module_has_dock:
+            return
+        self._dock_visible = bool(checked)
+        self.module_dock.setVisible(self._dock_visible)
+        self._persist_ui_visibility()
+
+    def _on_module_dock_visibility_changed(self, _visible: bool) -> None:
+        """Keep the dynamic ``View -> <Module Dock>`` action synced when closed via title bar."""
+        if not shiboken6.isValid(self) or self._updating_dock_state or not self._module_has_dock:
+            return
+        explicit_visible = not self.module_dock.isHidden()
+        if explicit_visible != self._dock_visible:
+            self._dock_visible = explicit_visible
+            self._persist_ui_visibility()
+        self.toggle_module_dock_action.blockSignals(True)
+        self.toggle_module_dock_action.setChecked(explicit_visible)
+        self.toggle_module_dock_action.blockSignals(False)
 
     def _setup_central_shell(self) -> None:
         central_root = QWidget(self)
@@ -325,22 +394,37 @@ class MainWindow(QMainWindow):
                 ("Properties", legacy_widget) if legacy_widget is not None else ("", None)
             )
 
-        previous = self.module_dock.widget()
-        if previous is not None and previous is not panel_widget:
-            previous.hide()
-            self.module_dock.setWidget(None)
-            previous.setParent(None)
+        self._updating_dock_state = True
+        try:
+            previous = self.module_dock.widget()
+            if previous is not None and previous is not panel_widget:
+                previous.hide()
+                self.module_dock.setWidget(None)
+                previous.setParent(None)
 
-        if panel_widget is None:
-            self.module_dock.setWindowTitle("")
-            self.module_dock.hide()
-            return
+            if panel_widget is None:
+                self._module_has_dock = False
+                self.module_dock.setWindowTitle("")
+                self.module_dock.hide()
+                self.toggle_module_dock_action.setText("Module Panel")
+                self.toggle_module_dock_action.setChecked(False)
+                self.toggle_module_dock_action.setEnabled(False)
+                return
 
-        self.module_dock.setWindowTitle(title)
-        if self.module_dock.widget() is not panel_widget:
-            self.module_dock.setWidget(panel_widget)
-        panel_widget.show()
-        self.module_dock.show()
+            self._module_has_dock = True
+            self.module_dock.setWindowTitle(title)
+            if self.module_dock.widget() is not panel_widget:
+                self.module_dock.setWidget(panel_widget)
+            panel_widget.show()
+            self.module_dock.setVisible(self._dock_visible)
+
+            self.toggle_module_dock_action.setText(title)
+            self.toggle_module_dock_action.setEnabled(True)
+            self.toggle_module_dock_action.blockSignals(True)
+            self.toggle_module_dock_action.setChecked(self._dock_visible)
+            self.toggle_module_dock_action.blockSignals(False)
+        finally:
+            self._updating_dock_state = False
 
     def switch_to_module(self, module_id: str) -> bool:
         """Switch the active central view non-destructively and update ribbon/dock."""
@@ -433,6 +517,7 @@ class MainWindow(QMainWindow):
                 for module_id, view in dirty_views:
                     view.save_document(docs_dir / f"{module_id}.sf")
 
+        self._persist_ui_visibility()
         perform_safe_shutdown(
             module_manager=self._module_manager,
             mqtt_service=self._mqtt_service,

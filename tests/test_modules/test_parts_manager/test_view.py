@@ -11,6 +11,7 @@ from pytestqt.qtbot import QtBot
 
 from modules.parts_manager.engine import PartsManagerEngine
 from modules.parts_manager.view import (
+    PASSIVE_LAYER4_TEXT,
     VIEW_MODE_2D,
     VIEW_MODE_3D,
     VIEW_MODE_SPLIT,
@@ -143,3 +144,114 @@ def test_view_mode_switching_and_ribbon_actions(
         opened_path = view.open_user_parts_folder()
         assert Path(opened_path).is_dir()
         mock_op.assert_called_once()
+
+
+def test_view_central_scroll_area_layers_and_anchor_scrolling(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """Layers 1–4 reside in central_scroll_area, populate accurately, and support anchor jumps."""
+    assert isolated_runtime_root.name == ".slotforge"
+    engine = PartsManagerEngine()
+    engine.reload_catalog()
+    part_20577 = engine.get_part("20577")
+    part_30347 = engine.get_part("30347")
+    assert part_20577 is not None and part_30347 is not None
+
+    view = PartsManagerView(engine=engine)
+    qtbot.addWidget(view)
+    view.resize(1100, 500)
+    view.show()
+
+    # Layers 1–4 sections are children of the central scroll area content
+    assert view.central_scroll_area.widget() is view.central_scroll_content
+    for section in (
+        view.schematics_section,
+        view.layer1_section,
+        view.layer2_section,
+        view.layer3_section,
+        view.layer4_section,
+    ):
+        assert view.central_scroll_content.isAncestorOf(section)
+
+    # Populate Carrera 20577 (passive Layer 4)
+    view.display_part(part_20577)
+
+    l1_map = {
+        view.layer1_table.item(r, 0).text(): view.layer1_table.item(r, 1).text()
+        for r in range(view.layer1_table.rowCount())
+    }
+    assert l1_map["Nominal Width"] == "198.0 mm"
+    assert l1_map["Nominal Length"] == "156.6 mm"
+    assert l1_map["Thickness"] == "8.0 mm"
+    assert l1_map["Sweep Angle"] == "30.0°"
+    assert l1_map["Boundary Vertices"] == "66"
+    assert "ABS-Polymer" in l1_map["Material / Texture"]
+    assert l1_map["Friction (μ)"] == "0.86"
+
+    assert view.layer2_table.rowCount() == 2
+    assert view.layer2_table.item(0, 0).text() == "PORT_A"
+    assert view.layer2_table.item(0, 1).text() == "(299.00, 0.00)"
+    assert view.layer2_table.item(0, 2).text() == "(0.000, -1.000)"
+    assert view.layer2_table.item(0, 3).text() == "198.0 mm"
+    assert "PORT_A_L0" in view.layer2_table.item(0, 6).text()
+    assert view.layer2_table.item(1, 0).text() == "PORT_B"
+
+    assert view.layer3_table.rowCount() == 2
+    assert view.layer3_table.item(0, 0).text() == "SLOT_INNER"
+    assert view.layer3_table.item(0, 1).text() == "arc"
+    assert view.layer3_table.item(0, 2).text() == "PORT_A_L0 → PORT_B_L0"
+    assert view.layer3_table.item(0, 3).text() == "130.90 mm"
+    assert view.layer3_table.item(0, 4).text() == "3.0 × 8.0 mm"
+    assert view.layer3_table.item(0, 5).text() == "12.0 mm"
+    assert view.layer3_table.item(0, 6).text() == "Yes"
+    assert view.layer3_table.item(1, 3).text() == "182.74 mm"
+
+    assert view.layer4_passive_badge.text() == PASSIVE_LAYER4_TEXT
+    assert not view.layer4_passive_badge.isHidden()
+    assert view.layer4_table.isHidden()
+
+    # Populate Carrera 30347 (active Layer 4)
+    view.display_part(part_30347)
+    assert view.layer4_passive_badge.isHidden()
+    assert not view.layer4_table.isHidden()
+    assert view.layer4_table.rowCount() == 4
+    elem_types = [view.layer4_table.item(r, 0).text() for r in range(view.layer4_table.rowCount())]
+    assert elem_types.count("Sensor") == 2
+    assert elem_types.count("Switch") == 2
+
+    # Programmatic scroll methods adjust vertical scrollbar without error
+    vbar = view.central_scroll_area.verticalScrollBar()
+    assert vbar.maximum() > 0
+
+    view.scroll_to_layer(1)
+    y_l1 = vbar.value()
+    assert y_l1 > 0
+
+    view.scroll_to_layer(3)
+    y_l3 = vbar.value()
+    assert y_l3 >= y_l1
+
+    view.scroll_to_layer(4)
+    y_l4 = vbar.value()
+    assert y_l4 >= y_l3
+
+    view.scroll_to_schematics()
+    assert vbar.value() == 0
+
+    # Dock anchor buttons are wired directly to view scroll methods
+    view.dock.btn_nav_layer2.click()
+    assert vbar.value() > 0
+    view.dock.btn_nav_schematics.click()
+    assert vbar.value() == 0
+
+    with pytest.raises(ValueError, match="Unsupported specification layer"):
+        view.scroll_to_layer(5)
+
+    # Clearing resets tables and restores passive badge
+    view.display_part(None)
+    assert view.layer1_table.rowCount() == 0
+    assert view.layer2_table.rowCount() == 0
+    assert view.layer3_table.rowCount() == 0
+    assert view.layer4_table.rowCount() == 0
+    assert not view.layer4_passive_badge.isHidden()
