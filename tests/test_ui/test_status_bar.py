@@ -119,6 +119,7 @@ def test_status_bar_mqtt_pill_click_toggles_service_and_handles_errors(
         assert status_bar.mqtt_state == "connected"
         assert status_bar.mqtt_label_text == "MQTT: Port 1884"
         assert "#10B981" in status_bar._mqtt_dot.styleSheet()
+        assert ("MQTT Service", "MQTT broker online (127.0.0.1:1884)", "success") in toasts
 
         # Click while connected -> stops service and transitions to slate Offline LED
         qtbot.mouseClick(status_bar.mqtt_status, Qt.MouseButton.LeftButton)
@@ -126,6 +127,7 @@ def test_status_bar_mqtt_pill_click_toggles_service_and_handles_errors(
         assert status_bar.mqtt_state == "disconnected"
         assert status_bar.mqtt_label_text == "MQTT: Offline"
         assert "#374151" in status_bar._mqtt_dot.styleSheet()
+        assert ("MQTT Service", "MQTT broker stopped", "info") in toasts
 
     # Click when start() fails (returns False) -> emits non-blocking warning toast
     with patch.object(mqtt_svc, "start", return_value=False):

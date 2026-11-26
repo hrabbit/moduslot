@@ -68,12 +68,15 @@ def test_system_status_widget_mqtt_reflection_and_toggle(
 
     toggled_events: list[bool] = []
     widget.mqtt_toggled.connect(toggled_events.append)
+    lifecycle_toasts: list[tuple[str, str, str]] = []
+    bus.toast_requested.connect(lambda t, m, lvl: lifecycle_toasts.append((t, m, lvl)))
 
     qtbot.mouseClick(widget.mqtt_toggle_button, Qt.MouseButton.LeftButton)
     assert widget.mqtt_state == "connected"
     assert widget.mqtt_status_label.text() == "Running (Port 1883)"
     assert widget.mqtt_toggle_button.text() == "Stop Service"
     assert toggled_events == [True]
+    assert ("MQTT Service", "MQTT broker online (127.0.0.1:1883)", "success") in lifecycle_toasts
 
     # Click again to stop
     qtbot.mouseClick(widget.mqtt_toggle_button, Qt.MouseButton.LeftButton)
@@ -81,6 +84,7 @@ def test_system_status_widget_mqtt_reflection_and_toggle(
     assert widget.mqtt_status_label.text() == "Stopped (Offline)"
     assert widget.mqtt_toggle_button.text() == "Start Service"
     assert toggled_events == [True, False]
+    assert ("MQTT Service", "MQTT broker stopped", "info") in lifecycle_toasts
 
     # Failed start emits warning toast
     toasts: list[tuple[str, str, str]] = []

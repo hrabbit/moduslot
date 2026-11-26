@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import socket
 import threading
 import time
 from collections import deque
@@ -14,6 +16,7 @@ import paho.mqtt.client as mqtt
 from PySide6.QtCore import QObject, Signal
 
 from slotforge.core.logger import get_logger
+from slotforge.services.embedded_broker import EmbeddedMqttBroker
 from slotforge.services.event_bus import EventBus, get_event_bus
 
 _logger = get_logger("services.mqtt")
@@ -86,6 +89,24 @@ def _is_reason_failure(reason_code: Any) -> bool:
     return bool(reason_code != 0)
 
 
+def _resolve_connect_host(host: str) -> str:
+    """Translate wildcard bind addresses into a connectable local loopback address."""
+    cleaned = host.strip()
+    if cleaned in {"", "0.0.0.0", "::"}:
+        return "127.0.0.1"
+    return cleaned
+
+
+def _is_port_listening(host: str, port: int, timeout: float = 0.2) -> bool:
+    """Probe whether a TCP listener is already accepting connections on ``host:port``."""
+    probe_host = _resolve_connect_host(host)
+    try:
+        with socket.create_connection((probe_host, int(port)), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
 class MqttService(QObject):
     """External MQTT hardware bridge with bounded telemetry history and EventBus integration."""
 
@@ -107,6 +128,9 @@ class MqttService(QObject):
         self._config = MqttConfig()
         self._status = "disconnected"
         self._client: mqtt.Client | None = None
+        self._broker: EmbeddedMqttBroker | None = None
+        self._last_error: str | None = None
+        self._connected_event = threading.Event()
         self._subscriptions: dict[str, int] = {}
 
         self.status_changed.connect(self._event_bus.mqtt_status_changed.emit)
@@ -122,6 +146,19 @@ class MqttService(QObject):
         """Return the active MQTT configuration."""
         with self._lock:
             return self._config
+
+    @property
+    def last_error(self) -> str | None:
+        """Return the most recent broker or client startup error message, if any."""
+        with self._lock:
+            return self._last_error
+
+    @property
+    def is_embedded_broker_running(self) -> bool:
+        """Return True if SlotForge is actively hosting the embedded MQTT broker."""
+        with self._lock:
+            broker = self._broker
+        return broker is not None and broker.is_running()
 
     def _set_status(self, new_status: str) -> None:
         with self._lock:
@@ -159,6 +196,13 @@ class MqttService(QObject):
         with self._lock:
             self._history.clear()
 
+    def _stop_embedded_broker(self) -> None:
+        with self._lock:
+            broker = self._broker
+            self._broker = None
+        if broker is not None:
+            broker.stop()
+
     def start(
         self,
         config: MqttConfig | None = None,
@@ -168,8 +212,8 @@ class MqttService(QObject):
         retry_attempts: int = 2,
         retry_delay_s: float = 0.05,
     ) -> bool:
-        """Connect to the configured MQTT broker and start the background network loop."""
-        if self._client is not None:
+        """Ensure an MQTT broker is running (embedded or external) and connect the client."""
+        if self._client is not None or self._broker is not None:
             self.stop()
 
         with self._lock:
@@ -180,10 +224,46 @@ class MqttService(QObject):
             if port is not None:
                 self._config.port = port
             active_config = self._config
+            self._last_error = None
+
+        self._connected_event.clear()
 
         if not active_config.enabled:
             self._set_status("disconnected")
             return False
+
+        launched_broker: EmbeddedMqttBroker | None = None
+        if _is_port_listening(active_config.host, active_config.port):
+            _logger.info(
+                "External MQTT broker detected on %s:%s. Skipping embedded broker launch.",
+                active_config.host,
+                active_config.port,
+            )
+        else:
+            broker = EmbeddedMqttBroker(host=active_config.host, port=active_config.port)
+            if not broker.start():
+                err = broker.last_error or (
+                    f"Unable to bind embedded MQTT broker on "
+                    f"{active_config.host}:{active_config.port}"
+                )
+                _logger.error(
+                    "Failed to start embedded MQTT broker on %s:%s: %s",
+                    active_config.host,
+                    active_config.port,
+                    err,
+                )
+                with self._lock:
+                    self._last_error = err
+                self._set_status("error")
+                return False
+            launched_broker = broker
+            with self._lock:
+                self._broker = broker
+            _logger.info(
+                "Started embedded MQTT broker on %s:%s.",
+                active_config.host,
+                active_config.port,
+            )
 
         client = mqtt.Client(
             callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
@@ -197,11 +277,14 @@ class MqttService(QObject):
             self._client = client
 
         self._set_status("connecting")
+        connect_host = _resolve_connect_host(active_config.host)
         attempts = max(1, retry_attempts)
         for attempt in range(attempts):
             try:
-                client.connect(active_config.host, active_config.port, active_config.keepalive)
+                client.connect(connect_host, active_config.port, active_config.keepalive)
                 client.loop_start()
+                if launched_broker is not None and type(client) is mqtt.Client:
+                    self._connected_event.wait(timeout=2.0)
                 return True
             except ConnectionRefusedError:
                 if attempt + 1 < attempts and retry_delay_s > 0:
@@ -214,25 +297,42 @@ class MqttService(QObject):
                 )
                 with self._lock:
                     self._client = None
+                    self._last_error = (
+                        f"MQTT broker not reachable at {active_config.host}:{active_config.port}"
+                    )
+                self._stop_embedded_broker()
                 self._set_status("offline")
                 return False
             except Exception as exc:
                 _logger.error("Failed to start MQTT service: %s", exc)
                 with self._lock:
                     self._client = None
+                    self._last_error = str(exc)
+                self._stop_embedded_broker()
                 self._set_status("error")
                 return False
         return False
 
     def stop(self) -> None:
-        """Stop the background MQTT network loop and disconnect cleanly."""
+        """Stop the background MQTT network loop, disconnect, and stop any embedded broker."""
         with self._lock:
             client = self._client
+            broker = self._broker
             self._client = None
+            self._broker = None
+
+        self._connected_event.clear()
 
         if client is not None:
-            client.loop_stop()
-            client.disconnect()
+            with contextlib.suppress(Exception):
+                client.loop_stop()
+            with contextlib.suppress(Exception):
+                client.disconnect()
+
+        if broker is not None:
+            broker.stop()
+
+        if client is not None or broker is not None:
             self._set_status("disconnected")
 
     def subscribe(self, topic: str, qos: int = 0) -> bool:
@@ -306,6 +406,7 @@ class MqttService(QObject):
             return
 
         self._set_status("connected")
+        self._connected_event.set()
         for toast_topic in TOAST_TOPICS:
             client.subscribe(toast_topic, qos=0)
 

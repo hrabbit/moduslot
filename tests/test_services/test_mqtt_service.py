@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import socket
+import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -10,6 +12,7 @@ import paho.mqtt.client as mqtt
 import pytest
 from PySide6.QtWidgets import QApplication
 
+from slotforge.services.embedded_broker import EmbeddedMqttBroker
 from slotforge.services.event_bus import EventBus
 from slotforge.services.mqtt_service import (
     MqttConfig,
@@ -18,6 +21,12 @@ from slotforge.services.mqtt_service import (
     get_mqtt_service,
     reset_mqtt_service,
 )
+
+
+def _find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
 
 
 def _make_mock_client() -> MagicMock:
@@ -57,7 +66,10 @@ def test_lifecycle_connect_disconnect_and_error_states(qapp: QApplication) -> No
     mock_client = _make_mock_client()
     service.subscribe("sensors/lane1", qos=1)
 
-    with patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client):
+    with (
+        patch("slotforge.services.mqtt_service._is_port_listening", return_value=True),
+        patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client),
+    ):
         started = service.start(MqttConfig(host="192.168.1.10", port=1884, client_id="sf-test"))
         assert started is True
         mock_client.connect.assert_called_once_with("192.168.1.10", 1884, 60)
@@ -101,7 +113,10 @@ def test_start_handles_connect_exception(qapp: QApplication) -> None:
     mock_client = _make_mock_client()
     mock_client.connect.side_effect = OSError("connection refused")
 
-    with patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client):
+    with (
+        patch("slotforge.services.mqtt_service._is_port_listening", return_value=True),
+        patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client),
+    ):
         assert service.start(host="10.0.0.2", port=1885) is False
 
     assert service.config.host == "10.0.0.2"
@@ -121,6 +136,7 @@ def test_start_handles_connection_refused_gracefully_and_retries(
     mock_client.connect.side_effect = ConnectionRefusedError(111, "Connection refused")
 
     with (
+        patch("slotforge.services.mqtt_service._is_port_listening", return_value=True),
         patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client),
         patch("slotforge.services.mqtt_service.time.sleep") as mock_sleep,
         caplog.at_level("WARNING", logger="slotforge.services.mqtt"),
@@ -137,6 +153,7 @@ def test_start_handles_connection_refused_gracefully_and_retries(
     retry_client = _make_mock_client()
     retry_client.connect.side_effect = [ConnectionRefusedError(111, "starting"), None]
     with (
+        patch("slotforge.services.mqtt_service._is_port_listening", return_value=True),
         patch("slotforge.services.mqtt_service.mqtt.Client", return_value=retry_client),
         patch("slotforge.services.mqtt_service.time.sleep"),
     ):
@@ -163,7 +180,10 @@ def test_publish_subscribe_and_activity_ticks(qapp: QApplication) -> None:
     # Publishing while disconnected returns False
     assert service.publish("track/cmd", "start") is False
 
-    with patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client):
+    with (
+        patch("slotforge.services.mqtt_service._is_port_listening", return_value=True),
+        patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client),
+    ):
         service.start()
         assert service.subscribe("track/telemetry", qos=1) is True
         mock_client.on_connect(mock_client, None, None, 0, None)
@@ -209,7 +229,10 @@ def test_history_ring_buffer_filtering_and_clear(qapp: QApplication) -> None:
     service = MqttService(event_bus=EventBus(), history_maxlen=3)
     mock_client = _make_mock_client()
 
-    with patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client):
+    with (
+        patch("slotforge.services.mqtt_service._is_port_listening", return_value=True),
+        patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client),
+    ):
         service.start()
         mock_client.on_connect(mock_client, None, None, 0, None)
 
@@ -242,7 +265,10 @@ def test_toast_topic_bridge_to_event_bus(qapp: QApplication) -> None:
     bus.toast_requested.connect(lambda t, m, lvl: toasts.append((t, m, lvl)))
 
     mock_client = _make_mock_client()
-    with patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client):
+    with (
+        patch("slotforge.services.mqtt_service._is_port_listening", return_value=True),
+        patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client),
+    ):
         service.start()
 
         # JSON toast on slotforge/toast
@@ -313,3 +339,98 @@ def test_mqtt_service_singleton_and_reset(qapp: QApplication) -> None:
     reset_mqtt_service()
     third = get_mqtt_service()
     assert third is not first
+
+
+def test_start_spawns_embedded_broker_and_connects_client_bridge(
+    qapp: QApplication,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """MqttService.start() launches EmbeddedMqttBroker when port is idle and bridges pub/sub."""
+    assert qapp is not None
+    port = _find_free_port()
+    bus = EventBus()
+    service = MqttService(event_bus=bus)
+    received: list[MqttMessage] = []
+    service.message_received.connect(received.append)
+
+    try:
+        with caplog.at_level("INFO", logger="slotforge.services.mqtt"):
+            started = service.start(
+                MqttConfig(enabled=True, host="127.0.0.1", port=port, client_id="sf-embed-test")
+            )
+        assert started is True
+        assert service.is_embedded_broker_running is True
+        assert service.status == "connected"
+        assert any("Started embedded MQTT broker" in rec.message for rec in caplog.records)
+
+        assert service.subscribe("slotforge/test/ping", qos=1) is True
+        time.sleep(0.05)
+        assert service.publish("slotforge/test/ping", "pong", qos=1) is True
+
+        deadline = time.monotonic() + 2.0
+        while not received and time.monotonic() < deadline:
+            qapp.processEvents()
+            time.sleep(0.02)
+
+        assert len(received) == 1
+        assert received[0].topic == "slotforge/test/ping"
+        assert received[0].payload == "pong"
+    finally:
+        service.stop()
+
+    assert service.is_embedded_broker_running is False
+    assert service.status == "disconnected"
+
+
+def test_start_detects_external_broker_and_skips_embedded_launch(
+    qapp: QApplication,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """When a broker is already listening on host:port, MqttService connects without spawning."""
+    assert qapp is not None
+    port = _find_free_port()
+    external_broker = EmbeddedMqttBroker(host="127.0.0.1", port=port)
+    assert external_broker.start() is True
+
+    service = MqttService(event_bus=EventBus())
+    try:
+        with caplog.at_level("INFO", logger="slotforge.services.mqtt"):
+            started = service.start(
+                MqttConfig(enabled=True, host="127.0.0.1", port=port, client_id="sf-ext-test")
+            )
+        assert started is True
+        assert service.is_embedded_broker_running is False
+        assert any("External MQTT broker detected" in rec.message for rec in caplog.records)
+
+        deadline = time.monotonic() + 2.0
+        while service.status != "connected" and time.monotonic() < deadline:
+            qapp.processEvents()
+            time.sleep(0.02)
+        assert service.status == "connected"
+
+        service.stop()
+        assert service.status == "disconnected"
+        # External broker must remain running after MqttService stops
+        assert external_broker.is_running() is True
+    finally:
+        service.stop()
+        external_broker.stop()
+
+
+def test_start_handles_embedded_broker_bind_failure(qapp: QApplication) -> None:
+    """Embedded broker bind errors return False, set status to error, and record last_error."""
+    assert qapp is not None
+    service = MqttService(event_bus=EventBus())
+    fake_broker = MagicMock(spec=EmbeddedMqttBroker)
+    fake_broker.start.return_value = False
+    fake_broker.last_error = "Address already in use"
+
+    with (
+        patch("slotforge.services.mqtt_service._is_port_listening", return_value=False),
+        patch("slotforge.services.mqtt_service.EmbeddedMqttBroker", return_value=fake_broker),
+    ):
+        assert service.start(MqttConfig(enabled=True, host="127.0.0.1", port=18899)) is False
+
+    assert service.status == "error"
+    assert service.last_error == "Address already in use"
+    assert service.is_embedded_broker_running is False

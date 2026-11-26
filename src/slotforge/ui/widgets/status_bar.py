@@ -207,6 +207,12 @@ class AppStatusBar(QStatusBar):
                     f"Failed to stop MQTT service: {exc}",
                     "warning",
                 )
+                return
+            self._event_bus.toast_requested.emit(
+                "MQTT Service",
+                "MQTT broker stopped",
+                "info",
+            )
             return
 
         host = str(self._config_manager.get("mqtt", "host", self._mqtt_service.config.host))
@@ -222,10 +228,22 @@ class AppStatusBar(QStatusBar):
             )
             return
 
-        if not started:
+        if started:
             self._event_bus.toast_requested.emit(
                 "MQTT Service",
-                f"Unable to connect to MQTT broker at {host}:{port}.",
+                f"MQTT broker online ({host}:{port})",
+                "success",
+            )
+        else:
+            detail = self._mqtt_service.last_error
+            message = (
+                f"Unable to start MQTT broker at {host}:{port}: {detail}"
+                if detail
+                else f"Unable to connect to MQTT broker at {host}:{port}."
+            )
+            self._event_bus.toast_requested.emit(
+                "MQTT Service",
+                message,
                 "warning",
             )
 
