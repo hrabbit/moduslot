@@ -144,15 +144,31 @@ QStatusBar {{
 QDockWidget {{
     background-color: {bg_surface};
     color: {text_primary};
-    border: 1px solid {border_subtle};
+    border-left: 1px solid {border_subtle};
 }}
 
 QDockWidget::title {{
     background-color: {bg_card};
     color: {text_primary};
-    padding: 6px 8px;
+    text-align: left;
+    padding: 5px 10px;
+    min-height: 20px;
+    max-height: 30px;
     font-weight: 600;
     border-bottom: 1px solid {border_subtle};
+}}
+
+QDockWidget::close-button, QDockWidget::float-button {{
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    padding: 2px;
+    subcontrol-origin: padding;
+}}
+
+QDockWidget::close-button:hover, QDockWidget::float-button:hover {{
+    background-color: {bg_surface};
+    border-color: {border_focused};
 }}
 
 QScrollArea {{

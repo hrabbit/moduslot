@@ -9,7 +9,6 @@ from PySide6.QtCore import Qt, Slot
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QDockWidget,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -64,20 +63,24 @@ def _resolve_slot_arc_length(slot: dict[str, Any]) -> float:
     return 0.0
 
 
-class PartsSpecificationsDock(QDockWidget):
-    """Properties dock rendering the canonical Layer 1–4 technical blueprint tables."""
+class PartsSpecificationsDock(QWidget):
+    """Specifications panel rendering the canonical Layer 1–4 technical blueprint tables."""
 
     def __init__(
         self,
         parent: QWidget | None = None,
         theme_manager: ThemeManager | None = None,
     ) -> None:
-        super().__init__("Technical Specifications", parent)
+        super().__init__(parent)
         self.setObjectName("PartsSpecificationsDock")
         self._current_part: dict[str, Any] | None = None
         self._origin_state: str = "empty"
         self._theme_manager = theme_manager if theme_manager is not None else get_theme_manager()
         self._tokens: dict[str, str] = self._theme_manager.get_tokens()
+
+        outer_layout = QVBoxLayout(self)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+        outer_layout.setSpacing(0)
 
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
@@ -190,7 +193,7 @@ class PartsSpecificationsDock(QDockWidget):
 
         layout.addStretch(1)
         scroll.setWidget(container)
-        self.setWidget(scroll)
+        outer_layout.addWidget(scroll)
 
         self._section_headers = [
             self.layer1_header,

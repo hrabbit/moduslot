@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from PySide6.QtWidgets import QWidget
+
 from modules.race_manager.engine import RaceManagerEngine
 from modules.race_manager.migrations import get_migrations
 from modules.race_manager.view import RaceManagerView
@@ -23,6 +25,10 @@ class RaceManagerModule(BaseModule):
             msg = f"Expected RaceManagerEngine, got {type(engine).__name__}."
             raise TypeError(msg)
         return RaceManagerView(engine=engine)
+
+    def get_dock_panel(self) -> tuple[str, QWidget | None]:
+        """Hide the shell side dock when Race Manager is active."""
+        return ("", None)
 
     def initialize(self, event_bus: EventBus, db_manager: DatabaseManager) -> None:
         """Run isolated SQLite schema migrations before wiring engine and view."""

@@ -85,7 +85,9 @@ def test_e2e_non_destructive_sidebar_navigation(
 
             assert window.active_module_id == "track_designer"
             assert window.workspace_stack.currentWidget() is track_view
-            assert window.properties_dock.widget() is track_view.get_dock_widget()
+            assert window.module_dock.isVisible() is True
+            assert window.module_dock.windowTitle() == "Track Properties"
+            assert window.module_dock.widget() is track_view.properties_panel
             assert window.ribbon.action_count == len(track_view.get_ribbon_actions())
 
             # Click Race Manager tile
@@ -94,7 +96,8 @@ def test_e2e_non_destructive_sidebar_navigation(
 
             assert window.active_module_id == "race_manager"
             assert window.workspace_stack.currentWidget() is race_view
-            assert window.properties_dock.widget() is race_view.get_dock_widget()
+            assert window.module_dock.isVisible() is False
+            assert window.module_dock.widget() is None
             assert window.ribbon.action_count == len(race_view.get_ribbon_actions())
 
             # Click Dashboard tile again — same view instances, never re-instantiated
@@ -103,7 +106,8 @@ def test_e2e_non_destructive_sidebar_navigation(
 
             assert window.active_module_id == "dashboard"
             assert window.workspace_stack.currentWidget() is dashboard_view
-            assert window.properties_dock.widget() is dashboard_view.get_dock_widget()
+            assert window.module_dock.isVisible() is False
+            assert window.module_dock.widget() is None
 
             # Non-destructive: no dirty prompts during tab switches, all engines stay alive
             mock_prompt.assert_not_called()

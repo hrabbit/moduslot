@@ -7,7 +7,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtCore import QPoint
+from PySide6.QtWidgets import QDockWidget, QMessageBox
 from pytestqt.qtbot import QtBot
 
 from slotforge.core.theme import ThemeManager
@@ -287,3 +288,79 @@ def test_main_window_pins_dashboard_at_top_and_handles_event_bus_switches(
     bus.active_module_changed.emit("alpha")
     assert window.active_module_id == "alpha"
     window.close()
+
+
+def test_main_window_single_dynamic_dock_below_ribbon_with_bundled_modules(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """module_dock sits strictly below ribbon, is uniquely instantiated, and updates dynamically."""
+    assert isolated_runtime_root.name == ".slotforge"
+    bus = EventBus()
+    db_mgr = DatabaseManager()
+    mqtt_svc = MqttService(event_bus=bus)
+    mod_mgr = ModuleManager(event_bus=bus, db_manager=db_mgr)
+    mod_mgr.discover_modules()
+    for mod_id in ("dashboard", "parts_manager", "track_designer", "race_manager"):
+        assert mod_mgr.load_module(mod_id) is True
+
+    window = MainWindow(
+        event_bus=bus,
+        db_manager=db_mgr,
+        mqtt_service=mqtt_svc,
+        module_manager=mod_mgr,
+    )
+    qtbot.addWidget(window)
+    window.resize(1280, 800)
+    window.register_loaded_modules()
+    window.show()
+    qtbot.waitExposed(window)
+
+    try:
+        # Initial module is dashboard -> side dock must be hidden
+        assert window.active_module_id == "dashboard"
+        assert window.module_dock.isVisible() is False
+        assert window.module_dock.widget() is None
+
+        # Exactly 1 QDockWidget exists in the entire MainWindow hierarchy
+        assert window.findChildren(QDockWidget) == [window.module_dock]
+
+        # Switch to parts_manager -> titled "Technical Specifications" and visible
+        assert window.set_active_module("parts_manager") is True
+        assert window.module_dock.isVisible() is True
+        assert window.module_dock.windowTitle() == "Technical Specifications"
+        assert window.module_dock.widget() is not None
+        assert not isinstance(window.module_dock.widget(), QDockWidget)
+        assert len(window.findChildren(QDockWidget)) == 1
+
+        # Verify module_dock top edge begins strictly below the bottom boundary of ribbon
+        ribbon_top_left = window.ribbon.mapTo(window, QPoint(0, 0))
+        ribbon_bottom_y = ribbon_top_left.y() + window.ribbon.height()
+        dock_top_left = window.module_dock.mapTo(window, QPoint(0, 0))
+        assert dock_top_left.y() >= ribbon_bottom_y
+        # Ribbon spans full horizontal width across workspace and dock
+        assert window.ribbon.width() >= dock_top_left.x() + window.module_dock.width()
+
+        # Switch to track_designer -> titled "Track Properties" and visible
+        assert window.set_active_module("track_designer") is True
+        assert window.module_dock.isVisible() is True
+        assert window.module_dock.windowTitle() == "Track Properties"
+        assert len(window.findChildren(QDockWidget)) == 1
+
+        # Switch to race_manager -> hidden
+        assert window.set_active_module("race_manager") is True
+        assert window.module_dock.isVisible() is False
+        assert window.module_dock.widget() is None
+
+        # Switch to dashboard -> hidden
+        assert window.set_active_module("dashboard") is True
+        assert window.module_dock.isVisible() is False
+        assert window.module_dock.widget() is None
+
+        # Switching back to parts_manager cleanly re-mounts its panel
+        assert window.set_active_module("parts_manager") is True
+        assert window.module_dock.isVisible() is True
+        assert window.module_dock.windowTitle() == "Technical Specifications"
+        assert len(window.findChildren(QDockWidget)) == 1
+    finally:
+        window.close()

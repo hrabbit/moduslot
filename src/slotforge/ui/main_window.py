@@ -71,7 +71,7 @@ class MainWindow(QMainWindow):
 
         self._setup_menu_bar()
         self._setup_central_shell()
-        self._setup_properties_dock()
+        self._setup_module_dock()
         self._setup_status_bar_and_toasts()
         self._event_bus.active_module_changed.connect(self._on_external_module_switch)
 
@@ -84,6 +84,11 @@ class MainWindow(QMainWindow):
     def active_view(self) -> BaseView | None:
         """Return the currently active ``BaseView``, if any."""
         return self._active_view
+
+    @property
+    def properties_dock(self) -> QDockWidget:
+        """Backward-compatible alias for the single dynamic ``module_dock``."""
+        return self.module_dock
 
     def _setup_menu_bar(self) -> None:
         menu_bar = self.menuBar()
@@ -135,8 +140,19 @@ class MainWindow(QMainWindow):
         self.nav_sidebar.preferences_requested.connect(self.open_preferences_dialog)
         body_layout.addWidget(self.nav_sidebar)
 
-        # Zone 4: Central Workspace Stack + collapsible Telemetry Drawer
-        workspace_column = QWidget(body_container)
+        # Zone 4: Sub-host QMainWindow strictly below the ribbon so the single
+        # right-hand side dock can never extend upward into the ribbon's vertical space.
+        self._workspace_host = QMainWindow(body_container)
+        self._workspace_host.setObjectName("WorkspaceDockHost")
+        self._workspace_host.setWindowFlags(Qt.WindowType.Widget)
+        self._workspace_host.setCorner(
+            Qt.Corner.TopLeftCorner, Qt.DockWidgetArea.LeftDockWidgetArea
+        )
+        self._workspace_host.setCorner(
+            Qt.Corner.TopRightCorner, Qt.DockWidgetArea.RightDockWidgetArea
+        )
+
+        workspace_column = QWidget(self._workspace_host)
         workspace_layout = QVBoxLayout(workspace_column)
         workspace_layout.setContentsMargins(0, 0, 0, 0)
         workspace_layout.setSpacing(0)
@@ -151,21 +167,27 @@ class MainWindow(QMainWindow):
 
         workspace_layout.addWidget(self.workspace_stack, 1)
         workspace_layout.addWidget(self.inspector_drawer)
-        body_layout.addWidget(workspace_column, 1)
+        self._workspace_host.setCentralWidget(workspace_column)
+        body_layout.addWidget(self._workspace_host, 1)
 
         root_layout.addWidget(body_container, 1)
         self.setCentralWidget(central_root)
 
-    def _setup_properties_dock(self) -> None:
-        # Zone 5: Right Properties Dock (280px default width)
-        self.properties_dock = QDockWidget("Properties", self)
-        self.properties_dock.setObjectName("PropertiesDock")
-        self.properties_dock.setAllowedAreas(
-            Qt.DockWidgetArea.RightDockWidgetArea | Qt.DockWidgetArea.LeftDockWidgetArea
+    def _setup_module_dock(self) -> None:
+        # Zone 5: Single Dynamic Right Module Side Dock (280px default width)
+        self.module_dock = QDockWidget("", self._workspace_host)
+        self.module_dock.setObjectName("ModuleSideDock")
+        self.module_dock.setAllowedAreas(Qt.DockWidgetArea.RightDockWidgetArea)
+        self.module_dock.setFeatures(
+            QDockWidget.DockWidgetFeature.DockWidgetClosable
+            | QDockWidget.DockWidgetFeature.DockWidgetFloatable
         )
-        self.properties_dock.setMinimumWidth(PROPERTIES_DOCK_WIDTH_PX)
-        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.properties_dock)
-        self.properties_dock.hide()
+        self.module_dock.setMinimumWidth(PROPERTIES_DOCK_WIDTH_PX)
+        self._workspace_host.addDockWidget(
+            Qt.DockWidgetArea.RightDockWidgetArea,
+            self.module_dock,
+        )
+        self.module_dock.hide()
 
     def _setup_status_bar_and_toasts(self) -> None:
         # Zone 6: Persistent Status Bar (28px)
@@ -204,6 +226,38 @@ class MainWindow(QMainWindow):
         if module_id != self._active_module_id:
             self.switch_to_module(module_id)
 
+    def set_active_module(self, module_id: str) -> bool:
+        """Activate ``module_id`` in the shell workspace, ribbon, and dynamic side dock."""
+        return self.switch_to_module(module_id)
+
+    def _update_module_dock(self, module_id: str, view: BaseView) -> None:
+        """Mount or hide the single dynamic right-hand dock for ``module_id``."""
+        module = self._module_manager.get_module(module_id)
+        if module is not None:
+            title, panel_widget = module.get_dock_panel()
+        else:
+            legacy_widget = view.get_dock_widget()
+            title, panel_widget = (
+                ("Properties", legacy_widget) if legacy_widget is not None else ("", None)
+            )
+
+        previous = self.module_dock.widget()
+        if previous is not None and previous is not panel_widget:
+            previous.hide()
+            self.module_dock.setWidget(None)
+            previous.setParent(None)
+
+        if panel_widget is None:
+            self.module_dock.setWindowTitle("")
+            self.module_dock.hide()
+            return
+
+        self.module_dock.setWindowTitle(title)
+        if self.module_dock.widget() is not panel_widget:
+            self.module_dock.setWidget(panel_widget)
+        panel_widget.show()
+        self.module_dock.show()
+
     def switch_to_module(self, module_id: str) -> bool:
         """Switch the active central view non-destructively and update ribbon/dock."""
         view = self._module_manager.get_view(module_id)
@@ -222,14 +276,7 @@ class MainWindow(QMainWindow):
         view.on_activated()
 
         self.ribbon.set_actions(view.get_ribbon_actions())
-
-        dock_widget = view.get_dock_widget()
-        if dock_widget is not None:
-            self.properties_dock.setWidget(dock_widget)
-            self.properties_dock.show()
-        else:
-            self.properties_dock.setWidget(None)
-            self.properties_dock.hide()
+        self._update_module_dock(module_id, view)
 
         if module_id in self.nav_sidebar.module_ids:
             self.nav_sidebar.set_active_module(module_id)

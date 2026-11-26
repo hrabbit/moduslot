@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from PySide6.QtWidgets import QWidget
+
 from modules.track_designer.engine import TrackDesignerEngine
 from modules.track_designer.view import TrackDesignerView
 from slotforge.modules.base import BaseEngine, BaseModule, BaseView
@@ -20,3 +22,9 @@ class TrackDesignerModule(BaseModule):
             msg = f"Expected TrackDesignerEngine, got {type(engine).__name__}."
             raise TypeError(msg)
         return TrackDesignerView(engine=engine)
+
+    def get_dock_panel(self) -> tuple[str, QWidget | None]:
+        """Return the Track Properties panel for the shell side dock."""
+        if isinstance(self._view, TrackDesignerView):
+            return ("Track Properties", self._view.properties_panel)
+        return ("", None)

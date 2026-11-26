@@ -246,3 +246,58 @@ def test_base_module_lifecycle_wiring_and_teardown(
     assert module.engine is None
     assert module.view is None
     db_manager.close_all()
+
+
+def test_base_module_get_dock_panel_defaults_and_legacy_fallback(
+    qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """BaseModule.get_dock_panel supports default empty, legacy get_properties_pane, and view."""
+    assert qapp is not None
+    monkeypatch.setattr(paths, "get_data_dir", lambda: tmp_path / "data")
+
+    class _NoDockModule(BaseModule):
+        def create_engine(self) -> BaseEngine:
+            return BaseEngine()
+
+        def create_view(self, engine: BaseEngine) -> BaseView:
+            return BaseView(engine=engine)
+
+    class _LegacyPaneModule(BaseModule):
+        def __init__(self, metadata: ModuleMetadata) -> None:
+            super().__init__(metadata)
+            self._legacy_widget = QLabel("Legacy Pane")
+
+        def create_engine(self) -> BaseEngine:
+            return BaseEngine()
+
+        def create_view(self, engine: BaseEngine) -> BaseView:
+            return BaseView(engine=engine)
+
+        def get_properties_pane(self) -> QWidget:
+            return self._legacy_widget
+
+    bus = EventBus()
+    db_manager = DatabaseManager()
+    try:
+        # Uninitialized module returns ("", None)
+        no_dock = _NoDockModule(ModuleMetadata(id="no_dock", name="NoDock", version="1.0.0"))
+        assert no_dock.get_dock_panel() == ("", None)
+        no_dock.initialize(event_bus=bus, db_manager=db_manager)
+        assert no_dock.get_dock_panel() == ("", None)
+
+        # Legacy get_properties_pane() returns ("Properties", widget)
+        legacy = _LegacyPaneModule(ModuleMetadata(id="legacy", name="Legacy", version="1.0.0"))
+        title, widget = legacy.get_dock_panel()
+        assert title == "Properties"
+        assert widget is legacy._legacy_widget
+
+        # Legacy BaseView.get_dock_widget() falls back to ("Properties", view_widget)
+        sample = _SampleModule(ModuleMetadata(id="sample", name="Sample", version="1.0.0"))
+        sample.initialize(event_bus=bus, db_manager=db_manager)
+        s_title, s_widget = sample.get_dock_panel()
+        assert s_title == "Properties"
+        assert isinstance(s_widget, QLabel)
+    finally:
+        db_manager.close_all()

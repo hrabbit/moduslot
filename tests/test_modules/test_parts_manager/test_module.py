@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+from PySide6.QtWidgets import QDockWidget
 from pytestqt.qtbot import QtBot
 
 from modules.parts_manager.dock import PartsSpecificationsDock
@@ -40,6 +41,7 @@ def test_parts_manager_module_lifecycle(
     metadata = _load_manifest_metadata()
     module = PartsManagerModule(metadata)
     assert module.state == ModuleState.UNLOADED
+    assert module.get_dock_panel() == ("", None)
 
     bus = EventBus()
     db_mgr = DatabaseManager()
@@ -50,7 +52,9 @@ def test_parts_manager_module_lifecycle(
         assert module.get_engine() is module.engine
         assert isinstance(module.view, PartsManagerView)
         assert isinstance(module.dock, PartsSpecificationsDock)
+        assert not isinstance(module.dock, QDockWidget)
         assert module.view.get_dock_widget() is module.dock
+        assert module.get_dock_panel() == ("Technical Specifications", module.dock)
         qtbot.addWidget(module.view)
 
         # Catalog is populated on initialize and signal wiring drives view + dock

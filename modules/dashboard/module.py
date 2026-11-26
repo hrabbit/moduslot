@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PySide6.QtWidgets import QWidget
+
 from modules.dashboard.engine import DashboardEngine
 from modules.dashboard.view import DashboardView
 from slotforge.core.i18n import get_i18n
@@ -27,6 +29,10 @@ class DashboardModule(BaseModule):
             msg = f"Expected DashboardEngine, got {type(engine).__name__}."
             raise TypeError(msg)
         return DashboardView(engine=engine, event_bus=self._event_bus)
+
+    def get_dock_panel(self) -> tuple[str, QWidget | None]:
+        """Hide the shell side dock when Dashboard is active."""
+        return ("", None)
 
     def initialize(self, event_bus: EventBus, db_manager: DatabaseManager) -> None:
         """Register dashboard i18n dictionaries, wire engine and view, and seed summary."""

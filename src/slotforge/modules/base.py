@@ -205,6 +205,25 @@ class BaseModule(ABC):
         """Return an optional preferences widget contributed to the Module Settings tab."""
         return None
 
+    def get_dock_panel(self) -> tuple[str, QWidget | None]:
+        """Return ``(panel_title, panel_widget)`` to populate the single right-hand side dock.
+
+        If ``panel_widget`` is ``None``, the side dock is hidden for this module.
+        For backward compatibility during migration, if a legacy ``get_properties_pane()``
+        method or view-level ``get_dock_widget()`` returns a ``QWidget``, it is exposed
+        under the default ``"Properties"`` title.
+        """
+        legacy_getter = getattr(self, "get_properties_pane", None)
+        if callable(legacy_getter):
+            legacy_widget = legacy_getter()
+            if isinstance(legacy_widget, QWidget):
+                return ("Properties", legacy_widget)
+        if self._view is not None:
+            view_widget = self._view.get_dock_widget()
+            if view_widget is not None:
+                return ("Properties", view_widget)
+        return ("", None)
+
     def initialize(self, event_bus: EventBus, db_manager: DatabaseManager) -> None:
         """Wire the engine, isolated DB connection, EventBus, and view."""
         self._event_bus = event_bus

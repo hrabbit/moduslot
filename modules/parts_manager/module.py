@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PySide6.QtWidgets import QWidget
+
 from modules.parts_manager.dock import PartsSpecificationsDock
 from modules.parts_manager.engine import PartsManagerEngine
 from modules.parts_manager.view import PartsManagerView
@@ -24,8 +26,14 @@ class PartsManagerModule(BaseModule):
 
     @property
     def dock(self) -> PartsSpecificationsDock | None:
-        """Return the Four-Layer Specifications dock instance once initialized."""
+        """Return the Four-Layer Specifications panel instance once initialized."""
         return self._dock
+
+    def get_dock_panel(self) -> tuple[str, QWidget | None]:
+        """Return the Technical Specifications panel for the shell side dock."""
+        if self._dock is None:
+            return ("", None)
+        return ("Technical Specifications", self._dock)
 
     def create_engine(self) -> BaseEngine:
         """Instantiate the background ``PartsManagerEngine``."""
