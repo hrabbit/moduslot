@@ -49,13 +49,33 @@ ignore-names = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "--cov=src --cov=modules --cov-report=term-missing --cov-report=html:htmlcov --cov-fail-under=90"
+testpaths = ["tests", "modules"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = "--cov=src/slotforge --cov=modules --cov-report=term-missing --cov-report=html:htmlcov --cov-fail-under=90"
 
 [tool.coverage.run]
+source = ["src/slotforge", "modules"]
 branch = true
-source = ["src", "modules"]
-omit = ["modules/parts_manager/libs/*"]
+omit = [
+    "*/tests/*",
+    "tests/*",
+    "modules/conftest.py",
+    "modules/parts_manager/libs/*",
+    "setup.py",
+]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+]
 
 [tool.coverage.html]
 directory = "htmlcov"

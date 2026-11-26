@@ -16,7 +16,7 @@ from slotforge.modules.base import BaseEngine, ModuleMetadata, ModuleState
 from slotforge.services.db import DatabaseManager
 from slotforge.services.event_bus import EventBus
 
-_MANIFEST_PATH = Path(__file__).resolve().parents[3] / "modules" / "dashboard" / "module.json"
+_MANIFEST_PATH = Path(__file__).resolve().parents[1] / "module.json"
 
 
 def _load_manifest_metadata() -> ModuleMetadata:

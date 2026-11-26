@@ -15,7 +15,7 @@ from slotforge.services.db import DatabaseManager
 from slotforge.services.event_bus import EventBus
 from slotforge.services.mqtt_service import MqttService
 
-_EN_I18N_PATH = Path(__file__).resolve().parents[3] / "modules" / "dashboard" / "i18n" / "en.json"
+_EN_I18N_PATH = Path(__file__).resolve().parents[1] / "i18n" / "en.json"
 
 
 def test_dashboard_view_header_ribbon_and_system_status(

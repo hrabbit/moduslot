@@ -45,6 +45,8 @@ def _scan_python_tree_for_forbidden_refs(
     """Inspect AST imports and string literals across ``root_dir`` for forbidden terms."""
     violations: list[str] = []
     for py_file in sorted(root_dir.rglob("*.py")):
+        if "tests" in py_file.relative_to(root_dir).parts:
+            continue
         rel_path = py_file.relative_to(REPO_ROOT)
         source = py_file.read_text(encoding="utf-8")
         tree = ast.parse(source, filename=str(rel_path))

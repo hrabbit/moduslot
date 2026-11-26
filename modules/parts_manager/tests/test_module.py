@@ -28,8 +28,7 @@ from slotforge.ui.button_bar import SFButtonBar, SFSegmentedButtonGroup
 
 
 def _load_manifest_metadata() -> ModuleMetadata:
-    root = Path(__file__).resolve().parents[3]
-    manifest_path = root / "modules" / "parts_manager" / "module.json"
+    manifest_path = Path(__file__).resolve().parents[1] / "module.json"
     raw = json.loads(manifest_path.read_text(encoding="utf-8"))
     return ModuleMetadata(**raw)
 
