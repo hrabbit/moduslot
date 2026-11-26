@@ -468,6 +468,7 @@ class ModuleManager(QObject):
         engine: BaseEngine | None = None
         try:
             module = self._instantiate_module(entry)
+            module.set_module_manager(self)
             self._register_module_i18n(entry)
 
             module.initialize(event_bus=self._event_bus, db_manager=self._db_manager)

@@ -6,5 +6,7 @@
   "author": "SlotForge Team",
   "icon": "track_designer",
   "entry_point": "modules.track_designer.module:TrackDesignerModule",
-  "dependencies": []
+  "dependencies": [
+    "parts_manager>=1.0.0"
+  ]
 }

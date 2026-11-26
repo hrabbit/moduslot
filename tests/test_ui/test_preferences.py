@@ -83,7 +83,15 @@ def test_general_tab_languages_themes_and_roundtrip(
     assert "MidnightBlue" in style_items
 
     mode_items = [tab.color_mode_combo.itemText(i) for i in range(tab.color_mode_combo.count())]
-    assert mode_items == ["System", "Dark", "Light", "High Contrast", "Nord"]
+    assert mode_items == [
+        "System",
+        "Dark",
+        "Light",
+        "High Contrast",
+        "Nordic Frost",
+        "Cyberpunk Neon",
+        "Nord",
+    ]
 
     tab.load_from_config(
         {"units": "imperial", "language": "es"},
@@ -668,3 +676,49 @@ def test_preferences_ribbon_style_persistence_live_reactivity_and_cancel_rollbac
     assert dialog2.apply_changes() is True
     assert window.ribbon.button_style == "text_only"
     assert cfg_mgr.load_config()["ui"]["ribbon_style"] == "text_only"
+
+
+def test_preferences_dialog_light_theme_contrast_and_showcase_selection(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """Light theme applies high-contrast QSS on Preferences tabs and supports showcase themes."""
+    del isolated_runtime_root
+    bus = EventBus()
+    cfg_mgr = ConfigManager()
+    theme_mgr = ThemeManager()
+    i18n = I18nManager()
+    db_mgr = DatabaseManager()
+    mod_mgr = ModuleManager(event_bus=bus, db_manager=db_mgr, i18n=i18n)
+
+    dialog = PreferencesDialog(
+        config_manager=cfg_mgr,
+        theme_manager=theme_mgr,
+        i18n=i18n,
+        event_bus=bus,
+        module_manager=mod_mgr,
+    )
+    qtbot.addWidget(dialog)
+
+    # Apply Light theme and verify high-contrast stylesheet rules for dialog, tabs, inputs, lists
+    assert theme_mgr.apply_theme("Modern", "Light") is True
+    light_qss = theme_mgr.compile_qss("Modern", "Light")
+    assert "QDialog#SlotForgePreferencesDialog {" in light_qss
+    assert "QTabWidget::pane {" in light_qss
+    assert "QListWidget#modules_order_list {" in light_qss
+    assert "QFrame#module_summary_card {" in light_qss
+    assert "QComboBox QAbstractItemView {" in light_qss
+    assert "#F9FAFB" in light_qss
+    assert "#FFFFFF" in light_qss
+    assert "#111827" in light_qss
+    assert "#4B5563" in light_qss
+    assert "#D1D5DB" in light_qss
+
+    # Verify showcase themes appear in Color Scheme dropdown and apply live
+    combo = dialog.general_tab.color_mode_combo
+    assert combo.findText("Nordic Frost") >= 0
+    assert combo.findText("Cyberpunk Neon") >= 0
+    combo.setCurrentText("Nordic Frost")
+    assert theme_mgr.current_color_mode == "Nordic Frost"
+    combo.setCurrentText("Cyberpunk Neon")
+    assert theme_mgr.current_color_mode == "Cyberpunk Neon"

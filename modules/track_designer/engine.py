@@ -34,14 +34,25 @@ class TrackDesignerEngine(BaseEngine):
         self,
         brand: TrackBrand = TrackBrand.CARRERA,
         max_history: int = 100,
+        parts_engine: BaseEngine | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._brand = brand
         self._max_history = max_history
+        self._parts_engine = parts_engine
         self._graph = CircuitGraph()
         self._undo_stack: list[dict[str, Any]] = []
         self._redo_stack: list[dict[str, Any]] = []
+
+    @property
+    def parts_engine(self) -> BaseEngine | None:
+        """Return the wired ``parts_manager`` engine, if available."""
+        return self._parts_engine
+
+    def set_parts_engine(self, parts_engine: BaseEngine | None) -> None:
+        """Bind or update the ``parts_manager`` engine used for catalog lookups."""
+        self._parts_engine = parts_engine
 
     @property
     def brand(self) -> TrackBrand:
@@ -96,6 +107,10 @@ class TrackDesignerEngine(BaseEngine):
         """Return available track part definitions from ``parts_manager`` or built-in fallback."""
         criteria = dict(filter_criteria) if filter_criteria is not None else {}
         criteria.setdefault("brand", self._brand.value)
+        if self._parts_engine is not None and hasattr(self._parts_engine, "get_catalog"):
+            result = self._parts_engine.get_catalog(criteria)
+            if isinstance(result, list) and result:
+                return list(result)
         catalog = get_parts_manager_catalog(criteria)
         if catalog:
             return catalog

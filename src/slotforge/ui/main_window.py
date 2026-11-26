@@ -101,6 +101,7 @@ class MainWindow(QMainWindow):
 
     def _setup_menu_bar(self) -> None:
         menu_bar = self.menuBar()
+        menu_bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
         file_menu = menu_bar.addMenu("File")
         self.open_action = file_menu.addAction("Open")
@@ -156,6 +157,7 @@ class MainWindow(QMainWindow):
 
     def _setup_central_shell(self) -> None:
         central_root = QWidget(self)
+        central_root.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         root_layout = QVBoxLayout(central_root)
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(0)
@@ -165,6 +167,7 @@ class MainWindow(QMainWindow):
         root_layout.addWidget(self.ribbon)
 
         body_container = QWidget(central_root)
+        body_container.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         body_layout = QHBoxLayout(body_container)
         body_layout.setContentsMargins(0, 0, 0, 0)
         body_layout.setSpacing(0)

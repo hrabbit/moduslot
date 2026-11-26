@@ -7,37 +7,46 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QToolButton, QVBoxLayout, QWidget
 
+from slotforge.core.theme import ThemeManager, get_theme_manager
 from slotforge.ui.icons import IconManager, get_icon_manager
 
 SIDEBAR_WIDTH_PX = 56
 SIDEBAR_ICON_SIZE = QSize(22, 22)
 ACTIVE_STRIP_COLOR = "#38BDF8"
 
-_INACTIVE_BTN_STYLE = (
-    "QToolButton {"
-    "  border: none;"
-    "  border-left: 3px solid transparent;"
-    "  background-color: transparent;"
-    "  color: #9CA3AF;"
-    "  font-weight: 600;"
-    "  padding: 6px;"
-    "}"
-    "QToolButton:hover {"
-    "  background-color: #1F2937;"
-    "  color: #F9FAFB;"
-    "}"
-)
 
-_ACTIVE_BTN_STYLE = (
-    "QToolButton {"
-    "  border: none;"
-    f"  border-left: 3px solid {ACTIVE_STRIP_COLOR};"
-    "  background-color: #1F2937;"
-    "  color: #F9FAFB;"
-    "  font-weight: 600;"
-    "  padding: 6px;"
-    "}"
-)
+def _build_button_styles(tokens: dict[str, str]) -> tuple[str, str]:
+    """Build theme-aware ``(inactive_qss, active_qss)`` stylesheets for sidebar buttons."""
+    bg_card = tokens.get("bg_card", "#1F2937")
+    text_primary = tokens.get("text_primary", "#F9FAFB")
+    text_secondary = tokens.get("text_secondary", "#9CA3AF")
+    strip_color = tokens.get("border_focused", ACTIVE_STRIP_COLOR)
+
+    inactive = (
+        "QToolButton {"
+        "  border: none;"
+        "  border-left: 3px solid transparent;"
+        "  background-color: transparent;"
+        f"  color: {text_secondary};"
+        "  font-weight: 600;"
+        "  padding: 6px;"
+        "}"
+        "QToolButton:hover {"
+        f"  background-color: {bg_card};"
+        f"  color: {text_primary};"
+        "}"
+    )
+    active = (
+        "QToolButton {"
+        "  border: none;"
+        f"  border-left: 3px solid {strip_color};"
+        f"  background-color: {bg_card};"
+        f"  color: {text_primary};"
+        "  font-weight: 600;"
+        "  padding: 6px;"
+        "}"
+    )
+    return inactive, active
 
 
 class NavSidebar(QWidget):
@@ -50,12 +59,17 @@ class NavSidebar(QWidget):
         self,
         parent: QWidget | None = None,
         icon_manager: IconManager | None = None,
+        theme_manager: ThemeManager | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("NavSidebar")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setFixedWidth(SIDEBAR_WIDTH_PX)
         self._icon_manager = icon_manager if icon_manager is not None else get_icon_manager()
+        self._theme_manager = theme_manager if theme_manager is not None else get_theme_manager()
+        self._inactive_btn_style, self._active_btn_style = _build_button_styles(
+            self._theme_manager.get_tokens()
+        )
 
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 8, 0, 8)
@@ -68,7 +82,7 @@ class NavSidebar(QWidget):
         self.preferences_button.setFixedSize(SIDEBAR_WIDTH_PX, 44)
         self.preferences_button.setIconSize(SIDEBAR_ICON_SIZE)
         self.preferences_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.preferences_button.setStyleSheet(_INACTIVE_BTN_STYLE)
+        self.preferences_button.setStyleSheet(self._inactive_btn_style)
         self.preferences_button.clicked.connect(self.preferences_requested.emit)
         self._apply_preferences_icon()
         self._layout.addWidget(self.preferences_button)
@@ -79,6 +93,19 @@ class NavSidebar(QWidget):
         self._active_module_id: str | None = None
 
         self._icon_manager.icons_updated.connect(self._refresh_icons)
+        self._theme_manager.theme_changed.connect(self._on_theme_changed)
+
+    def _on_theme_changed(self, _style: str, _color_mode: str) -> None:
+        """Re-compute sidebar button stylesheets when the active theme palette changes."""
+        if not shiboken6.isValid(self):
+            return
+        self._inactive_btn_style, self._active_btn_style = _build_button_styles(
+            self._theme_manager.get_tokens()
+        )
+        self.preferences_button.setStyleSheet(self._inactive_btn_style)
+        for mid, button in self._buttons.items():
+            is_active = mid == self._active_module_id
+            button.setStyleSheet(self._active_btn_style if is_active else self._inactive_btn_style)
 
     def _apply_preferences_icon(self) -> None:
         pref_icon = self._icon_manager.get_icon(
@@ -187,7 +214,7 @@ class NavSidebar(QWidget):
 
         button.setProperty("active", False)
         button.setProperty("pinned", is_pinned)
-        button.setStyleSheet(_INACTIVE_BTN_STYLE)
+        button.setStyleSheet(self._inactive_btn_style)
         button.clicked.connect(lambda _checked=False, mid=cleaned_id: self._on_button_clicked(mid))
 
         if is_pinned:
@@ -247,7 +274,7 @@ class NavSidebar(QWidget):
         for mid, button in self._buttons.items():
             is_active = mid == module_id
             button.setProperty("active", is_active)
-            button.setStyleSheet(_ACTIVE_BTN_STYLE if is_active else _INACTIVE_BTN_STYLE)
+            button.setStyleSheet(self._active_btn_style if is_active else self._inactive_btn_style)
             icon_name = self._icon_names.get(mid, "")
             if icon_name and self._icon_manager.has_icon(icon_name):
                 token = "text-primary" if is_active else "text-secondary"

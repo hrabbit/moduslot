@@ -64,6 +64,7 @@ class ModulesTab(QWidget):
         # Right pane: metadata summary card
         self.summary_card = QFrame(self)
         self.summary_card.setObjectName("module_summary_card")
+        self.summary_card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.summary_card.setFrameShape(QFrame.Shape.StyledPanel)
         card_layout = QFormLayout(self.summary_card)
         card_layout.setContentsMargins(12, 12, 12, 12)

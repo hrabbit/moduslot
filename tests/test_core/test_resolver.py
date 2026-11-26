@@ -194,3 +194,17 @@ def test_malformed_manifests_reported_without_crashing() -> None:
 
     assert order == ["good"]
     assert len(failed) == 7
+
+
+def test_track_designer_depends_on_parts_manager_topological_order() -> None:
+    """track_designer requires parts_manager>=1.0.0 and sorts strictly after it."""
+    manifests = [
+        {"id": "track_designer", "version": "1.0.0", "dependencies": ["parts_manager>=1.0.0"]},
+        {"id": "parts_manager", "version": "1.0.0", "dependencies": []},
+        {"id": "dashboard", "version": "1.0.0", "dependencies": []},
+    ]
+    resolver = DependencyResolver()
+    order, failed = resolver.resolve_dependencies(manifests)
+
+    assert failed == []
+    assert order.index("parts_manager") < order.index("track_designer")

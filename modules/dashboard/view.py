@@ -1,4 +1,4 @@
-"""Responsive dark card workspace view for the default Dashboard module."""
+"""Responsive theme-aware card workspace view for the default Dashboard module."""
 
 from __future__ import annotations
 
@@ -23,43 +23,69 @@ from PySide6.QtWidgets import (
 
 from modules.dashboard.engine import DashboardEngine
 from slotforge.core.i18n import I18nManager, get_i18n
+from slotforge.core.theme import ThemeManager
 from slotforge.modules.base import BaseView
 from slotforge.services.event_bus import EventBus, get_event_bus
 from slotforge.ui.icons import get_icon_manager
 
-CANVAS_BG = "#0B0F19"
-SURFACE_BG = "#111827"
-CARD_BG = "#1F2937"
-BORDER_COLOR = "#374151"
-ACCENT_BLUE = "#0284C7"
-ACCENT_LIGHT = "#38BDF8"
 
-_VIEW_STYLESHEET = f"""
+def _build_dashboard_stylesheet(tokens: dict[str, str]) -> str:
+    """Compile a dynamic Dashboard QSS stylesheet from active ``ThemeManager`` tokens."""
+    bg_canvas = tokens["bg_canvas"]
+    bg_surface = tokens["bg_surface"]
+    bg_card = tokens["bg_card"]
+    border_subtle = tokens["border_subtle"]
+    border_focused = tokens["border_focused"]
+    text_primary = tokens["text_primary"]
+    text_secondary = tokens["text_secondary"]
+    accent_electric = tokens["accent_electric"]
+
+    return f"""
 QWidget#DashboardView, QScrollArea#DashboardScrollArea, QWidget#DashboardCanvas {{
-    background-color: {CANVAS_BG};
-    color: #F9FAFB;
+    background-color: {bg_canvas};
+    color: {text_primary};
 }}
-QFrame.dashboardCard {{
-    background-color: {CARD_BG};
-    border: 1px solid {BORDER_COLOR};
+QFrame[cardRole="dashboard_card"] {{
+    background-color: {bg_card};
+    border: 1px solid {border_subtle};
     border-radius: 8px;
 }}
-QLabel.cardTitle {{
-    color: {ACCENT_LIGHT};
+QLabel#dashboard_header_title {{
+    background-color: transparent;
+    color: {text_primary};
+    font-size: 22px;
+    font-weight: 700;
+}}
+QLabel#dashboard_header_subtitle {{
+    background-color: transparent;
+    color: {text_secondary};
+    font-size: 12px;
+}}
+QLabel[role="card_title"] {{
+    background-color: transparent;
+    color: {border_focused};
     font-size: 15px;
     font-weight: 700;
 }}
-QLabel.metricValue {{
-    color: #F9FAFB;
+QLabel[role="metric_value"] {{
+    background-color: transparent;
+    color: {text_primary};
     font-size: 16px;
     font-weight: 600;
 }}
-QLabel.mutedText {{
-    color: #9CA3AF;
+QLabel[role="muted"] {{
+    background-color: transparent;
+    color: {text_secondary};
     font-size: 12px;
 }}
-QPushButton.quickLaunchBtn {{
-    background-color: {ACCENT_BLUE};
+QLabel#dashboard_dock_title {{
+    background-color: transparent;
+    color: {border_focused};
+    font-size: 13px;
+    font-weight: 700;
+}}
+QPushButton[role="quick_launch"] {{
+    background-color: {accent_electric};
     color: #FFFFFF;
     border: none;
     border-radius: 6px;
@@ -67,23 +93,24 @@ QPushButton.quickLaunchBtn {{
     font-size: 13px;
     font-weight: 600;
 }}
-QPushButton.quickLaunchBtn:hover {{
-    background-color: {ACCENT_LIGHT};
-    color: #0B0F19;
+QPushButton[role="quick_launch"]:hover {{
+    background-color: {border_focused};
+    color: #FFFFFF;
 }}
-QListWidget {{
-    background-color: {SURFACE_BG};
-    border: 1px solid {BORDER_COLOR};
+QListWidget#list_recent_tracks, QListWidget#list_leaderboard {{
+    background-color: {bg_surface};
+    border: 1px solid {border_subtle};
     border-radius: 6px;
-    color: #F9FAFB;
+    color: {text_primary};
     padding: 4px;
 }}
-QListWidget::item {{
+QListWidget#list_recent_tracks::item, QListWidget#list_leaderboard::item {{
+    color: {text_primary};
     padding: 6px 8px;
     border-radius: 4px;
 }}
-QListWidget::item:hover {{
-    background-color: {CARD_BG};
+QListWidget#list_recent_tracks::item:hover, QListWidget#list_leaderboard::item:hover {{
+    background-color: {bg_card};
 }}
 """
 
@@ -94,7 +121,7 @@ def _format_lap_ms(lap_time_ms: int) -> str:
 
 
 class DashboardView(BaseView):
-    """Scrollable dark-card Dashboard workspace view connected to ``DashboardEngine``."""
+    """Scrollable theme-aware card Dashboard workspace view connected to ``DashboardEngine``."""
 
     track_open_requested = Signal(str)
 
@@ -103,39 +130,78 @@ class DashboardView(BaseView):
         engine: DashboardEngine,
         event_bus: EventBus | None = None,
         i18n: I18nManager | None = None,
+        theme_manager: ThemeManager | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(engine=engine, parent=parent)
         self.setObjectName("DashboardView")
-        self.setStyleSheet(_VIEW_STYLESHEET)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
         self._dashboard_engine = engine
         self._event_bus = event_bus if event_bus is not None else get_event_bus()
         self._i18n = i18n if i18n is not None else get_i18n()
+        self._theme_manager = (
+            theme_manager if theme_manager is not None else ThemeManager.get_theme_manager()
+        )
+        self._current_tokens: dict[str, str] = {}
+        self._last_mqtt_status: str = "disconnected"
 
         self._build_layout()
         self._build_ribbon_actions()
         self._build_dock_widget()
+        self._apply_theme()
 
+        self._theme_manager.theme_changed.connect(self._on_theme_changed)
         self._dashboard_engine.summary_updated.connect(self.update_summary)
 
         if self._dashboard_engine.last_summary:
             self.update_summary(self._dashboard_engine.last_summary)
 
+    @property
+    def current_palette_tokens(self) -> dict[str, str]:
+        """Return a copy of the ``ThemeManager`` palette tokens currently applied."""
+        return dict(self._current_tokens)
+
     def _t(self, key: str, default: str | None = None, **kwargs: Any) -> str:
         return self._i18n.t(key, default=default, **kwargs)
+
+    def _on_theme_changed(self, _style: str, _color_mode: str) -> None:
+        """Re-apply theme tokens whenever ``ThemeManager`` switches styles or palettes."""
+        if not shiboken6.isValid(self):
+            return
+        self._apply_theme()
+
+    def _apply_theme(self) -> None:
+        """Re-evaluate card, surface, border, and text colors from ``ThemeManager``."""
+        tokens = self._theme_manager.get_tokens()
+        self._current_tokens = dict(tokens)
+        self.setStyleSheet(_build_dashboard_stylesheet(tokens))
+        self._apply_mqtt_led_color(self._last_mqtt_status)
+
+    def _apply_mqtt_led_color(self, mqtt_status: str) -> None:
+        tokens = self._current_tokens or self._theme_manager.get_tokens()
+        if mqtt_status == "connected":
+            led_color = tokens["accent_success"]
+        elif mqtt_status == "connecting":
+            led_color = tokens["accent_warning"]
+        else:
+            led_color = tokens["accent_danger"]
+        self.mqtt_led_label.setStyleSheet(
+            f"background-color: transparent; color: {led_color}; font-size: 16px;"
+        )
 
     def _make_card(self, object_name: str, title_text: str) -> tuple[QFrame, QVBoxLayout]:
         card = QFrame(self)
         card.setObjectName(object_name)
-        card.setProperty("class", "dashboardCard")
+        card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        card.setProperty("cardRole", "dashboard_card")
         card.setFrameShape(QFrame.Shape.StyledPanel)
         layout = QVBoxLayout(card)
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(10)
 
         title = QLabel(title_text, card)
-        title.setProperty("class", "cardTitle")
+        title.setProperty("role", "card_title")
         layout.addWidget(title)
         return card, layout
 
@@ -151,13 +217,14 @@ class DashboardView(BaseView):
 
         canvas = QWidget(self.scroll_area)
         canvas.setObjectName("DashboardCanvas")
+        canvas.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         canvas_layout = QVBoxLayout(canvas)
         canvas_layout.setContentsMargins(24, 20, 24, 24)
         canvas_layout.setSpacing(16)
 
         # Header
         self.header_title = QLabel(self._t("dashboard.title", "Dashboard"), canvas)
-        self.header_title.setStyleSheet("font-size: 22px; font-weight: 700; color: #F9FAFB;")
+        self.header_title.setObjectName("dashboard_header_title")
         self.header_subtitle = QLabel(
             self._t(
                 "dashboard.subtitle",
@@ -165,7 +232,7 @@ class DashboardView(BaseView):
             ),
             canvas,
         )
-        self.header_subtitle.setProperty("class", "mutedText")
+        self.header_subtitle.setObjectName("dashboard_header_subtitle")
         canvas_layout.addWidget(self.header_title)
         canvas_layout.addWidget(self.header_subtitle)
 
@@ -185,7 +252,7 @@ class DashboardView(BaseView):
             quick_card,
         )
         self.new_track_button.setObjectName("btn_quick_new_track")
-        self.new_track_button.setProperty("class", "quickLaunchBtn")
+        self.new_track_button.setProperty("role", "quick_launch")
         self.new_track_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.new_track_button.clicked.connect(self._on_new_track_clicked)
 
@@ -194,7 +261,7 @@ class DashboardView(BaseView):
             quick_card,
         )
         self.start_race_button.setObjectName("btn_quick_start_race")
-        self.start_race_button.setProperty("class", "quickLaunchBtn")
+        self.start_race_button.setProperty("role", "quick_launch")
         self.start_race_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.start_race_button.clicked.connect(self._on_start_race_clicked)
 
@@ -252,7 +319,7 @@ class DashboardView(BaseView):
             self._t("dashboard.card.recent_tracks", "Recent Tracks"),
         )
         self.tracks_count_label = QLabel("0", tracks_card)
-        self.tracks_count_label.setProperty("class", "mutedText")
+        self.tracks_count_label.setProperty("role", "muted")
         tracks_layout.addWidget(self.tracks_count_label)
 
         self.recent_tracks_list = QListWidget(tracks_card)
@@ -271,7 +338,7 @@ class DashboardView(BaseView):
             records_card,
         )
         self.fastest_lap_badge.setObjectName("lbl_fastest_lap")
-        self.fastest_lap_badge.setProperty("class", "metricValue")
+        self.fastest_lap_badge.setProperty("role", "metric_value")
         records_layout.addWidget(self.fastest_lap_badge)
 
         stats_row = QHBoxLayout()
@@ -283,8 +350,8 @@ class DashboardView(BaseView):
             f"{self._t('dashboard.metric.total_laps', 'Recorded Laps')}: 0",
             records_card,
         )
-        self.total_heats_label.setProperty("class", "mutedText")
-        self.total_laps_label.setProperty("class", "mutedText")
+        self.total_heats_label.setProperty("role", "muted")
+        self.total_laps_label.setProperty("role", "muted")
         stats_row.addWidget(self.total_heats_label)
         stats_row.addWidget(self.total_laps_label)
         stats_row.addStretch(1)
@@ -336,7 +403,7 @@ class DashboardView(BaseView):
         dock_layout.setSpacing(8)
 
         title = QLabel(self._t("dashboard.dock.title", "System Info"), self._dock_widget)
-        title.setStyleSheet(f"font-weight: 700; color: {ACCENT_LIGHT}; font-size: 13px;")
+        title.setObjectName("dashboard_dock_title")
         dock_layout.addWidget(title)
 
         form = QFormLayout()
@@ -351,6 +418,8 @@ class DashboardView(BaseView):
         form.addRow("Laps:", self.dock_laps_value)
         dock_layout.addLayout(form)
         dock_layout.addStretch(1)
+        # Keep hidden unless explicitly mounted into a dock host so it never overlaps (0, 0)
+        self._dock_widget.hide()
 
     def get_ribbon_actions(self) -> list[QAction | QWidget]:
         """Return contextual actions for the 76px Ribbon."""
@@ -374,25 +443,22 @@ class DashboardView(BaseView):
 
         self.broker_endpoint_label.setText(endpoint)
         self.active_threads_label.setText(str(active_threads))
+        self._last_mqtt_status = mqtt_status
 
         if mqtt_status == "connected":
-            led_color = "#10B981"
             chip_text = self._t("dashboard.status.broker_active", "Broker Active")
             hw_text = self._t("dashboard.status.hardware_connected", "Hardware Connected")
         elif mqtt_status == "connecting":
-            led_color = "#F59E0B"
             chip_text = self._t("dashboard.status.broker_connecting", "Broker Connecting")
             hw_text = self._t("dashboard.status.hardware_disconnected", "Hardware Disconnected")
         elif mqtt_status == "error":
-            led_color = "#EF4444"
             chip_text = self._t("dashboard.status.broker_error", "Broker Error")
             hw_text = self._t("dashboard.status.hardware_disconnected", "Hardware Disconnected")
         else:
-            led_color = "#EF4444"
             chip_text = self._t("dashboard.status.broker_offline", "Broker Offline")
             hw_text = self._t("dashboard.status.hardware_disconnected", "Hardware Disconnected")
 
-        self.mqtt_led_label.setStyleSheet(f"color: {led_color}; font-size: 16px;")
+        self._apply_mqtt_led_color(mqtt_status)
         self.mqtt_status_chip.setText(chip_text)
         self.hardware_status_label.setText(hw_text)
 

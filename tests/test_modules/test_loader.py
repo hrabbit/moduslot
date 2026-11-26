@@ -501,3 +501,9 @@ def test_discover_all_workspace_modules_without_sys_path(
 
     assert errors == []
     assert discovered_ids == {"dashboard", "parts_manager", "race_manager", "track_designer"}
+
+    # Verify track_designer declares parts_manager dependency and resolves after it
+    td_meta = manager.get_discovered_modules()["track_designer"]
+    assert any(dep.startswith("parts_manager") for dep in td_meta.dependencies)
+    load_order = manager.resolve_load_order()
+    assert load_order.index("parts_manager") < load_order.index("track_designer")

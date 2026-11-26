@@ -29,6 +29,7 @@ _BUILTIN_COLOR_PALETTES: dict[str, dict[str, str]] = {
         "bg_surface": "#111827",
         "bg_card": "#1F2937",
         "border_subtle": "#1F2937",
+        "border_input": "#374151",
         "border_focused": "#38BDF8",
         "text_primary": "#F9FAFB",
         "text_secondary": "#9CA3AF",
@@ -39,12 +40,13 @@ _BUILTIN_COLOR_PALETTES: dict[str, dict[str, str]] = {
     },
     "Light": {
         "bg_canvas": "#F3F4F6",
-        "bg_surface": "#FFFFFF",
-        "bg_card": "#F9FAFB",
+        "bg_surface": "#F9FAFB",
+        "bg_card": "#FFFFFF",
         "border_subtle": "#E5E7EB",
+        "border_input": "#D1D5DB",
         "border_focused": "#0284C7",
         "text_primary": "#111827",
-        "text_secondary": "#6B7280",
+        "text_secondary": "#4B5563",
         "accent_electric": "#0284C7",
         "accent_success": "#059669",
         "accent_warning": "#D97706",
@@ -55,6 +57,7 @@ _BUILTIN_COLOR_PALETTES: dict[str, dict[str, str]] = {
         "bg_surface": "#000000",
         "bg_card": "#121212",
         "border_subtle": "#FFFFFF",
+        "border_input": "#FFFFFF",
         "border_focused": "#00FFFF",
         "text_primary": "#FFFFFF",
         "text_secondary": "#E0E0E0",
@@ -62,6 +65,34 @@ _BUILTIN_COLOR_PALETTES: dict[str, dict[str, str]] = {
         "accent_success": "#00FF00",
         "accent_warning": "#FFFF00",
         "accent_danger": "#FF0000",
+    },
+    "Nordic Frost": {
+        "bg_canvas": "#242933",
+        "bg_surface": "#2E3440",
+        "bg_card": "#3B4252",
+        "border_subtle": "#4C566A",
+        "border_input": "#4C566A",
+        "border_focused": "#88C0D0",
+        "text_primary": "#ECEFF4",
+        "text_secondary": "#D8DEE9",
+        "accent_electric": "#81A1C1",
+        "accent_success": "#A3BE8C",
+        "accent_warning": "#EBCB8B",
+        "accent_danger": "#BF616A",
+    },
+    "Cyberpunk Neon": {
+        "bg_canvas": "#0A0A12",
+        "bg_surface": "#121124",
+        "bg_card": "#1E1B38",
+        "border_subtle": "#2D2854",
+        "border_input": "#2D2854",
+        "border_focused": "#00F0FF",
+        "text_primary": "#F0F0FF",
+        "text_secondary": "#9D98D1",
+        "accent_electric": "#FF007F",
+        "accent_success": "#00FFA3",
+        "accent_warning": "#FFE600",
+        "accent_danger": "#FF2A6D",
     },
 }
 
@@ -76,6 +107,41 @@ _TOKEN_PATTERN = re.compile(r"\{\{\s*([a-zA-Z0-9_-]+)\s*\}\}")
 _MODERN_QSS_TEMPLATE = """/* SlotForge Theme: {{style}} ({{color_mode}}) */
 QMainWindow, QDialog {
     background-color: {{bg_canvas}};
+    color: {{text_primary}};
+}
+
+QDialog#SlotForgePreferencesDialog {
+    background-color: {{bg_surface}};
+    color: {{text_primary}};
+}
+
+QTabWidget::pane {
+    background-color: {{bg_surface}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 4px;
+    top: -1px;
+}
+
+QTabBar::tab {
+    background-color: {{bg_canvas}};
+    color: {{text_secondary}};
+    border: 1px solid {{border_subtle}};
+    border-bottom: none;
+    border-top-left-radius: 4px;
+    border-top-right-radius: 4px;
+    padding: 6px 14px;
+    margin-right: 2px;
+}
+
+QTabBar::tab:selected {
+    background-color: {{bg_surface}};
+    color: {{text_primary}};
+    border-color: {{border_subtle}};
+    font-weight: 600;
+}
+
+QTabBar::tab:hover:!selected {
+    background-color: {{bg_card}};
     color: {{text_primary}};
 }
 
@@ -156,6 +222,25 @@ QWidget#ContextualRibbon QWidget {
     background-color: transparent;
 }
 
+QWidget#ContextualRibbon QToolButton {
+    background-color: transparent;
+    color: {{text_primary}};
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 4px 8px;
+}
+
+QWidget#ContextualRibbon QToolButton:hover {
+    background-color: {{bg_card}};
+    border-color: {{border_focused}};
+}
+
+QWidget#ContextualRibbon QToolButton:checked {
+    background-color: {{accent_electric}};
+    border-color: {{border_focused}};
+    color: #FFFFFF;
+}
+
 QToolBar {
     background-color: {{bg_surface}};
     border-bottom: 1px solid {{border_subtle}};
@@ -217,21 +302,79 @@ QPushButton[accent="primary"] {
     color: #FFFFFF;
 }
 
+QCheckBox {
+    background-color: transparent;
+    color: {{text_primary}};
+    spacing: 8px;
+}
+
+QCheckBox:disabled {
+    color: {{text_secondary}};
+}
+
+QCheckBox::indicator, QGroupBox::indicator {
+    width: 15px;
+    height: 15px;
+    border: 1px solid {{border_input}};
+    border-radius: 3px;
+    background-color: {{bg_card}};
+}
+
+QCheckBox::indicator:checked, QGroupBox::indicator:checked {
+    background-color: {{accent_electric}};
+    border-color: {{accent_electric}};
+}
+
 QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QSpinBox {
     background-color: {{bg_card}};
     color: {{text_primary}};
-    border: 1px solid {{border_subtle}};
+    border: 1px solid {{border_input}};
     border-radius: 4px;
     padding: 4px 8px;
+}
+
+QComboBox QAbstractItemView {
+    background-color: {{bg_card}};
+    color: {{text_primary}};
+    border: 1px solid {{border_input}};
+    selection-background-color: {{accent_electric}};
+    selection-color: #FFFFFF;
 }
 
 QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QSpinBox:focus {
     border: 1px solid {{border_focused}};
 }
 
-QLineEdit:disabled {
-    background-color: {{bg_surface}};
+QLineEdit:disabled, QSpinBox:disabled, QComboBox:disabled {
+    background-color: {{bg_canvas}};
     color: {{text_secondary}};
+    border-color: {{border_subtle}};
+}
+
+QListWidget#modules_order_list {
+    background-color: {{bg_card}};
+    color: {{text_primary}};
+    border: 1px solid {{border_input}};
+    border-radius: 6px;
+    padding: 4px;
+}
+
+QListWidget#modules_order_list::item {
+    color: {{text_primary}};
+    padding: 6px 8px;
+    border-radius: 4px;
+}
+
+QListWidget#modules_order_list::item:selected {
+    background-color: {{accent_electric}};
+    color: #FFFFFF;
+}
+
+QFrame#module_summary_card {
+    background-color: {{bg_card}};
+    color: {{text_primary}};
+    border: 1px solid {{border_input}};
+    border-radius: 6px;
 }
 
 QStatusBar, QStatusBar#AppStatusBar {
@@ -279,6 +422,12 @@ QStatusBar QLabel#status_message_label {
 }
 
 QStatusBar QLabel#mqtt_led_dot {
+    border: none;
+    padding: 0px;
+}
+
+QStatusBar QLabel#mqtt_status_icon {
+    background-color: transparent;
     border: none;
     padding: 0px;
 }

@@ -46,6 +46,7 @@ class AppStatusBar(QStatusBar):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("AppStatusBar")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setFixedHeight(STATUS_BAR_HEIGHT_PX)
         self.setSizeGripEnabled(False)
 

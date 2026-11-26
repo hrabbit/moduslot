@@ -178,6 +178,16 @@ class BaseModule(ABC):
         self._view: BaseView | None = None
         self._event_bus: EventBus | None = None
         self._db_manager: DatabaseManager | None = None
+        self._module_manager: object | None = None
+
+    def set_module_manager(self, module_manager: object | None) -> None:
+        """Bind the owning ``ModuleManager`` instance for runtime dependency lookups."""
+        self._module_manager = module_manager
+
+    @property
+    def module_manager(self) -> object | None:
+        """Return the owning ``ModuleManager`` instance, if bound by the loader."""
+        return self._module_manager
 
     @property
     def engine(self) -> BaseEngine | None:

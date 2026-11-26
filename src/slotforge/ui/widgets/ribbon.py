@@ -41,6 +41,7 @@ class ContextualRibbon(QWidget):
         root_layout.setSpacing(10)
 
         self._actions_container = QWidget(self)
+        self._actions_container.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self._actions_layout = QHBoxLayout(self._actions_container)
         self._actions_layout.setContentsMargins(0, 0, 0, 0)
         self._actions_layout.setSpacing(8)

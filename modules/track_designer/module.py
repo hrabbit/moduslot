@@ -6,15 +6,44 @@ from PySide6.QtWidgets import QWidget
 
 from modules.track_designer.engine import TrackDesignerEngine
 from modules.track_designer.view import TrackDesignerView
-from slotforge.modules.base import BaseEngine, BaseModule, BaseView
+from slotforge.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata
+from slotforge.modules.loader import ModuleManager, get_module_manager
+from slotforge.services.db import DatabaseManager
+from slotforge.services.event_bus import EventBus
 
 
 class TrackDesignerModule(BaseModule):
     """Reference SlotForge module demonstrating Engine/View decoupling."""
 
+    def __init__(self, metadata: ModuleMetadata) -> None:
+        super().__init__(metadata)
+        self._parts_engine: BaseEngine | None = None
+
+    @property
+    def parts_engine(self) -> BaseEngine | None:
+        """Return the resolved ``parts_manager`` engine wired during initialization."""
+        return self._parts_engine
+
+    def _resolve_parts_engine(self) -> BaseEngine | None:
+        """Query the active ``ModuleManager`` for the ``parts_manager`` dependency engine."""
+        manager = (
+            self._module_manager
+            if isinstance(self._module_manager, ModuleManager)
+            else get_module_manager()
+        )
+        parts_module = manager.get_module("parts_manager")
+        if parts_module is None:
+            return None
+        return parts_module.get_engine()
+
+    def initialize(self, event_bus: EventBus, db_manager: DatabaseManager) -> None:
+        """Resolve ``parts_manager`` before initializing engine and view."""
+        self._parts_engine = self._resolve_parts_engine()
+        super().initialize(event_bus=event_bus, db_manager=db_manager)
+
     def create_engine(self) -> BaseEngine:
-        """Instantiate the background ``TrackDesignerEngine``."""
-        return TrackDesignerEngine()
+        """Instantiate the background ``TrackDesignerEngine`` wired to ``parts_manager``."""
+        return TrackDesignerEngine(parts_engine=self._parts_engine)
 
     def create_view(self, engine: BaseEngine) -> BaseView:
         """Instantiate the 2D ``TrackDesignerView`` wired to ``engine``."""

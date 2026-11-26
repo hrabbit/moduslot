@@ -28,7 +28,14 @@ def test_builtin_styles_palettes_and_decluttered_qss(isolated_runtime_root: Path
     manager = ThemeManager()
 
     assert manager.get_available_styles() == [DEFAULT_STYLE]
-    assert manager.get_available_color_modes() == ["System", "Dark", "Light", "High Contrast"]
+    assert manager.get_available_color_modes() == [
+        "System",
+        "Dark",
+        "Light",
+        "High Contrast",
+        "Nordic Frost",
+        "Cyberpunk Neon",
+    ]
     assert manager.current_style == DEFAULT_STYLE
     assert manager.current_color_mode == DEFAULT_COLOR_MODE
 
@@ -191,7 +198,16 @@ def test_custom_qss_and_palette_discovery_and_overrides(
     assert styles == ["Modern", "compact", "custom_neon"]
 
     color_modes = manager.get_available_color_modes()
-    assert color_modes == ["System", "Dark", "Light", "High Contrast", "Nord", "solarized"]
+    assert color_modes == [
+        "System",
+        "Dark",
+        "Light",
+        "High Contrast",
+        "Nordic Frost",
+        "Cyberpunk Neon",
+        "Nord",
+        "solarized",
+    ]
 
     # Custom style + custom palette interpolation
     nord_neon_qss = manager.compile_qss("custom_neon", "Nord")
@@ -275,3 +291,51 @@ def test_get_theme_manager_singleton_and_reset(qapp: QApplication) -> None:
     reset_theme_manager()
     third = get_theme_manager()
     assert third is not first
+
+
+def test_showcase_themes_nordic_frost_and_cyberpunk_neon(
+    qapp: QApplication,
+    isolated_runtime_root: Path,
+) -> None:
+    """Nordic Frost and Cyberpunk Neon are registered built-in palettes and apply cleanly."""
+    assert isolated_runtime_root.name == ".slotforge"
+    manager = ThemeManager()
+    modes = manager.get_available_color_modes()
+    assert "Nordic Frost" in modes
+    assert "Cyberpunk Neon" in modes
+
+    assert manager.apply_theme("Modern", "Nordic Frost", app=qapp) is True
+    assert manager.current_color_mode == "Nordic Frost"
+    nordic_qss = qapp.styleSheet()
+    for token in (
+        "#242933",
+        "#2E3440",
+        "#3B4252",
+        "#4C566A",
+        "#88C0D0",
+        "#ECEFF4",
+        "#D8DEE9",
+        "#81A1C1",
+        "#A3BE8C",
+        "#EBCB8B",
+        "#BF616A",
+    ):
+        assert token in nordic_qss
+
+    assert manager.apply_theme("Modern", "Cyberpunk Neon", app=qapp) is True
+    assert manager.current_color_mode == "Cyberpunk Neon"
+    cyber_qss = qapp.styleSheet()
+    for token in (
+        "#0A0A12",
+        "#121124",
+        "#1E1B38",
+        "#2D2854",
+        "#00F0FF",
+        "#F0F0FF",
+        "#9D98D1",
+        "#FF007F",
+        "#00FFA3",
+        "#FFE600",
+        "#FF2A6D",
+    ):
+        assert token in cyber_qss
