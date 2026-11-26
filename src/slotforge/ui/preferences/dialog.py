@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import copy
-from typing import Any
+from typing import Any, override
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -105,6 +106,12 @@ class PreferencesDialog(QDialog):
 
         self._initial_config: dict[str, Any] = {}
         self._load_initial_state()
+
+    @override
+    def showEvent(self, event: QShowEvent) -> None:
+        """Recalculate module list item layout against active dialog geometry and theme."""
+        super().showEvent(event)
+        self.modules_tab.module_list.doItemsLayout()
 
     def _collect_module_metadata(self) -> list[ModuleMetadata]:
         """Gather metadata from discovered and loaded modules without duplicates."""

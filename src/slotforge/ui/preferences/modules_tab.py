@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import override
 
-from PySide6.QtCore import QModelIndex, Qt, Signal
+from PySide6.QtCore import QModelIndex, QSize, Qt, Signal
 from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -55,6 +55,7 @@ class ModulesTab(QWidget):
 
         self.module_list = QListWidget(self)
         self.module_list.setObjectName("modules_order_list")
+        self.module_list.setUniformItemSizes(True)
         self.module_list.setSpacing(2)
         self.module_list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.module_list.setDefaultDropAction(Qt.DropAction.MoveAction)
@@ -99,10 +100,11 @@ class ModulesTab(QWidget):
 
     @override
     def showEvent(self, event: QShowEvent) -> None:
-        """Ensure the module registry is populated when the tab is displayed."""
+        """Ensure the module registry is populated and item geometry is recalculated."""
         super().showEvent(event)
         if self.module_list.count() == 0 and self._module_manager is not None:
             self.populate_modules()
+        self.module_list.doItemsLayout()
 
     def _collect_from_manager(self) -> list[ModuleMetadata]:
         if self._module_manager is None:
@@ -153,6 +155,7 @@ class ModulesTab(QWidget):
             for mod_id in ordered_ids:
                 meta = self._metadata_by_id[mod_id]
                 item = QListWidgetItem(f"{meta.name}  [v{meta.version}]")
+                item.setSizeHint(QSize(0, 34))
                 item.setData(Qt.ItemDataRole.UserRole, meta.id)
                 item.setFlags(
                     item.flags()

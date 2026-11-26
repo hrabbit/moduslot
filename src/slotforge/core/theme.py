@@ -476,11 +476,15 @@ QListWidget#modules_order_list {
 
 QListWidget#modules_order_list::item {
     color: {{text_primary}};
-    padding: 6px 8px 6px 6px;
+    min-height: 28px;
+    padding: 4px 8px;
     border-radius: 4px;
+    margin-bottom: 2px;
 }
 
 QListWidget#modules_order_list::indicator {
+    width: 16px;
+    height: 16px;
     margin-left: 2px;
     margin-right: 8px;
 }

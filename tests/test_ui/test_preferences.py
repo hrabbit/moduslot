@@ -728,3 +728,59 @@ def test_preferences_dialog_light_theme_contrast_and_showcase_selection(
     assert theme_mgr.current_color_mode == "Nordic Frost"
     combo.setCurrentText("Cyberpunk Neon")
     assert theme_mgr.current_color_mode == "Cyberpunk Neon"
+
+
+def test_modules_tab_item_geometry(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """ModulesTab list items have explicit vertical size hints and never overlap on initial show."""
+    del isolated_runtime_root
+    bus = EventBus()
+    cfg_mgr = ConfigManager()
+    theme_mgr = ThemeManager()
+    i18n = I18nManager()
+    db_mgr = DatabaseManager()
+    mod_mgr = ModuleManager(event_bus=bus, db_manager=db_mgr, i18n=i18n)
+
+    assert theme_mgr.apply_theme("Modern", "Dark") is True
+    qss = theme_mgr.compile_qss("Modern", "Dark")
+    assert "QListWidget#modules_order_list::item {" in qss
+    assert "min-height: 28px;" in qss
+    assert "QListWidget#modules_order_list::indicator {" in qss
+
+    dialog = PreferencesDialog(
+        config_manager=cfg_mgr,
+        theme_manager=theme_mgr,
+        i18n=i18n,
+        event_bus=bus,
+        module_manager=mod_mgr,
+    )
+    qtbot.addWidget(dialog)
+    dialog.tabs.setCurrentWidget(dialog.modules_tab)
+    dialog.show()
+    qtbot.waitExposed(dialog)
+
+    list_widget = dialog.modules_tab.module_list
+    assert list_widget.uniformItemSizes() is True
+    assert list_widget.spacing() == 2
+    assert list_widget.count() >= 2
+
+    for row in range(list_widget.count()):
+        item = list_widget.item(row)
+        assert item.sizeHint().height() >= 28
+
+    for row in range(list_widget.count() - 1):
+        rect_curr = list_widget.visualItemRect(list_widget.item(row))
+        rect_next = list_widget.visualItemRect(list_widget.item(row + 1))
+        assert rect_curr.height() >= 28
+        assert rect_next.top() >= rect_curr.bottom()
+        assert not rect_curr.intersects(rect_next)
+
+    # Explicit doItemsLayout() runs cleanly and maintains non-overlapping rects
+    list_widget.doItemsLayout()
+    rect0 = list_widget.visualItemRect(list_widget.item(0))
+    rect1 = list_widget.visualItemRect(list_widget.item(1))
+    assert rect1.top() >= rect0.bottom()
+    assert not rect0.intersects(rect1)
+    dialog.close()
