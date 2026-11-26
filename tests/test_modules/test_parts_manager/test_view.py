@@ -175,13 +175,25 @@ def test_view_central_scroll_area_layers_and_anchor_scrolling(
     ):
         assert view.central_scroll_content.isAncestorOf(section)
 
-    # Verify Layer 1 horizontal 7-column headers
+    # Verify Layer 1 horizontal 7-column headers (Friction precedes Material / Texture)
     assert view.layer1_table.columnCount() == 7
     actual_headers = [
         view.layer1_table.horizontalHeaderItem(c).text()
         for c in range(view.layer1_table.columnCount())
     ]
     assert actual_headers == LAYER1_TABLE_HEADERS
+    assert actual_headers == [
+        "Width",
+        "Length",
+        "Thickness",
+        "Sweep Angle",
+        "Boundary Vertices",
+        "Friction (μ)",
+        "Material / Texture",
+    ]
+    assert "Friction" in actual_headers[5]
+    assert "Material" in actual_headers[6]
+    assert view.layer1_table.horizontalHeader().stretchLastSection() is True
     assert view.layer1_table.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
 
     # Populate Carrera 20509 (Standard Straight 345mm) -> length=345.0 mm, sweep=—
@@ -196,8 +208,8 @@ def test_view_central_scroll_area_layers_and_anchor_scrolling(
         "8.0 mm",
         "—",
         "4 vertices",
-        "ABS-Polymer / textured_asphalt",
         "0.86",
+        "ABS-Polymer / textured_asphalt",
     ]
     single_row_height = view.layer1_table.height()
 
@@ -210,8 +222,8 @@ def test_view_central_scroll_area_layers_and_anchor_scrolling(
     assert curve_row[2] == "8.0 mm"
     assert curve_row[3] == "30.0°"
     assert curve_row[4] == "66 vertices"
-    assert "ABS-Polymer" in curve_row[5]
-    assert curve_row[6] == "0.86"
+    assert curve_row[5] == "0.86"
+    assert "ABS-Polymer" in curve_row[6]
 
     # Compound / variant geometry stacks additional rows under the same 7 headers
     compound_part = {

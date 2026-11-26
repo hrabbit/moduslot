@@ -63,8 +63,8 @@ LAYER1_TABLE_HEADERS: list[str] = [
     "Thickness",
     "Sweep Angle",
     "Boundary Vertices",
-    "Material / Texture",
     "Friction (μ)",
+    "Material / Texture",
 ]
 
 
@@ -1548,8 +1548,8 @@ class PartsManagerView(BaseView):
             f"{thickness_mm:.1f} mm",
             sweep_str,
             f"{vertex_count} vertices",
-            f"{material} / {texture}",
             f"{grip:.2f}",
+            f"{material} / {texture}",
         ]
 
     def _populate_layer1(self, part: dict[str, Any]) -> None:
