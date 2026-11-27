@@ -100,6 +100,7 @@ class MainWindow(QMainWindow):
         self._event_bus.preferences_updated.connect(self._on_preferences_updated)
         self._event_bus.toolbar_style_changed.connect(self.button_bar.set_button_style)
         self._event_bus.ribbon_style_changed.connect(self.button_bar.set_button_style)
+        self._event_bus.document_state_changed.connect(self.update_window_title)
 
     @property
     def active_module_id(self) -> str | None:
@@ -607,6 +608,42 @@ class MainWindow(QMainWindow):
         """Backward-compatible alias for ``_update_module_menus()``."""
         self._update_module_menus(module_id)
 
+    def _update_module_status_bar(self, module_id: str) -> None:
+        """Mount status bar widgets contributed by ``module_id`` into ``AppStatusBar``."""
+        module = self._module_manager.get_module(module_id)
+        if module is None:
+            self.app_status_bar.set_module_widgets([])
+            return
+        get_widgets = getattr(module, "get_status_bar_widgets", None)
+        widgets = list(get_widgets()) if callable(get_widgets) else []
+        self.app_status_bar.set_module_widgets(widgets)
+
+    def update_window_title(self) -> None:
+        """Update the desktop title bar and native modified flag for the active module."""
+        if not shiboken6.isValid(self):
+            return
+        module = (
+            self._module_manager.get_module(self._active_module_id)
+            if self._active_module_id is not None
+            else None
+        )
+        if module is None:
+            self.setWindowTitle("SlotForge")
+            self.setWindowModified(False)
+            return
+
+        module_name = getattr(module.metadata, "name", module.get_id())
+        get_doc_name = getattr(module, "get_document_name", None)
+        doc_name = get_doc_name() if callable(get_doc_name) else None
+        is_modified = bool(module.is_dirty())
+
+        if doc_name:
+            self.setWindowTitle(f"SlotForge — {module_name} — {doc_name}[*]")
+            self.setWindowModified(is_modified)
+        else:
+            self.setWindowTitle(f"SlotForge — {module_name}")
+            self.setWindowModified(False)
+
     def switch_to_module(self, module_id: str) -> bool:
         """Switch the active central view non-destructively and update ribbon/dock."""
         view = self._module_manager.get_view(module_id)
@@ -631,6 +668,8 @@ class MainWindow(QMainWindow):
         self.button_bar.refresh_icons()
         self._update_module_dock(module_id, view)
         self._update_module_menus(module_id)
+        self._update_module_status_bar(module_id)
+        self.update_window_title()
 
         if module_id in self.nav_sidebar.module_ids:
             self.nav_sidebar.set_active_module(module_id)

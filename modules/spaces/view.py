@@ -14,6 +14,7 @@ from modules.spaces.engine import DEFAULT_SPACES_CONFIG, SpacesEngine
 from modules.spaces.exporters.pdf_exporter import SpaceBlueprintPdfExporter
 from modules.spaces.models import SpaceDocument
 from modules.spaces.properties_dock import SpacePropertiesDock
+from modules.spaces.widgets.status_area_badge import SpacesAreaStatusWidget
 from slotforge.modules.base import BaseView
 from slotforge.services.event_bus import EventBus, get_event_bus
 
@@ -43,6 +44,10 @@ class SpacesView(BaseView):
             undo_stack=self.undo_stack,
             parent=self,
         )
+        self.area_status_widget = SpacesAreaStatusWidget(
+            config_manager=engine.config_manager,
+            event_bus=self._event_bus,
+        )
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -53,6 +58,7 @@ class SpacesView(BaseView):
         self._apply_engine_settings(engine.get_settings())
         self._wire_signals()
         self.refresh_recent_files_menu()
+        self.update_area_status()
 
     @property
     def current_file_path(self) -> Path | None:
@@ -137,6 +143,8 @@ class SpacesView(BaseView):
         self.canvas.segment_selected.connect(self._on_segment_selected)
         self.canvas.handle_selected.connect(self._on_handle_selected)
         self.canvas.selection_cleared.connect(self._on_selection_cleared)
+        self.undo_stack.cleanChanged.connect(self._on_clean_changed)
+        self.undo_stack.indexChanged.connect(self._on_undo_index_changed)
         self._spaces_engine.settings_changed.connect(self._apply_engine_settings)
         self._spaces_engine.recent_files_changed.connect(self.refresh_recent_files_menu)
 
@@ -172,8 +180,50 @@ class SpacesView(BaseView):
         self.canvas.set_snap_to_grid(checked)
         self._spaces_engine.update_settings({"snap_to_grid": checked})
 
+    def update_area_status(self) -> None:
+        """Recalculate space validity and net area and refresh ``area_status_widget``."""
+        loops = self.document.loops
+        if not loops:
+            self.area_status_widget.update_status(
+                is_valid=False,
+                net_area_mm2=0.0,
+                error_reason="incomplete",
+            )
+            return
+
+        if any(lp.is_self_intersecting for lp in loops):
+            self.area_status_widget.update_status(
+                is_valid=False,
+                net_area_mm2=0.0,
+                error_reason="invalid_boundary",
+            )
+            return
+
+        if any(not lp.is_closed or not lp.is_valid for lp in loops):
+            self.area_status_widget.update_status(
+                is_valid=False,
+                net_area_mm2=0.0,
+                error_reason="incomplete",
+            )
+            return
+
+        net_area_mm2 = self.document.calculate_net_area()
+        self.area_status_widget.update_status(
+            is_valid=True,
+            net_area_mm2=net_area_mm2,
+        )
+
+    def _on_clean_changed(self, _is_clean: bool) -> None:
+        self._event_bus.document_state_changed.emit()
+
+    def _on_undo_index_changed(self, _index: int) -> None:
+        self.update_area_status()
+        self._event_bus.document_state_changed.emit()
+
     def _on_document_changed(self) -> None:
         self._spaces_engine.compute_summary(self.document)
+        self.update_area_status()
+        self._event_bus.document_state_changed.emit()
         if (
             self._dock is not None
             and self.canvas.selected_segment_id in self.document.segments
@@ -249,6 +299,8 @@ class SpacesView(BaseView):
         self.canvas.set_document(self.document)
         self.canvas.zoom_to_fit()
         self._spaces_engine.compute_summary(self.document)
+        self.update_area_status()
+        self._event_bus.document_state_changed.emit()
 
     def open_space(self) -> None:
         """Open an existing space document via file dialog."""
@@ -351,6 +403,8 @@ class SpacesView(BaseView):
             self._spaces_engine.record_recent_file(path)
             self.canvas.viewport().update()
             self._spaces_engine.compute_summary(self.document)
+            self.update_area_status()
+            self._event_bus.document_state_changed.emit()
             self._event_bus.toast_requested.emit(
                 "Spaces",
                 f"Saved space: {path.name}",
@@ -385,4 +439,6 @@ class SpacesView(BaseView):
         self.canvas.zoom_to_fit()
         self._spaces_engine.record_recent_file(path)
         self._spaces_engine.compute_summary(loaded)
+        self.update_area_status()
+        self._event_bus.document_state_changed.emit()
         return True

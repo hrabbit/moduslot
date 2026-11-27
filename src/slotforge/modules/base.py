@@ -204,6 +204,24 @@ class BaseModule(ABC):
         """Return the module's view instance once initialized."""
         return self._view
 
+    def get_id(self) -> str:
+        """Return the module's unique identifier from metadata."""
+        return self.metadata.id
+
+    def get_document_name(self) -> str | None:
+        """Return the active document display name for the shell window title, or ``None``."""
+        return None
+
+    def is_dirty(self) -> bool:
+        """Return True if the module currently has unsaved document modifications."""
+        if self._view is not None:
+            return self._view.is_dirty()
+        return False
+
+    def get_status_bar_widgets(self) -> list[QWidget]:
+        """Return optional status bar widgets mounted while this module is active."""
+        return []
+
     @abstractmethod
     def create_engine(self) -> BaseEngine:
         """Instantiate and return the module's ``BaseEngine`` subclass."""

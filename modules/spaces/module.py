@@ -85,6 +85,37 @@ class SpacesModule(BaseModule):
         """Return the segmented toolbar button group for Select/Draw mode switching."""
         return self._tool_mode_group
 
+    @property
+    def area_status_widget(self) -> QWidget | None:
+        """Return the real-time area status bar widget once initialized."""
+        if isinstance(self._view, SpacesView) and shiboken6.isValid(self._view.area_status_widget):
+            return self._view.area_status_widget
+        return None
+
+    @override
+    def get_document_name(self) -> str | None:
+        """Return active saved filename, ``Untitled.json`` when modified/non-empty, or ``None``."""
+        if not isinstance(self._view, SpacesView):
+            return None
+        if self._view.current_file_path is not None:
+            return self._view.current_file_path.name
+        if self._view.is_dirty() or self._view.document.segments or self._view.document.handles:
+            return "Untitled.json"
+        return None
+
+    @override
+    def is_dirty(self) -> bool:
+        """Return True when the active Spaces document has unsaved modifications."""
+        if isinstance(self._view, SpacesView):
+            return self._view.is_dirty()
+        return False
+
+    @override
+    def get_status_bar_widgets(self) -> list[QWidget]:
+        """Return the real-time area status pill for mounting in ``AppStatusBar``."""
+        widget = self.area_status_widget
+        return [widget] if widget is not None else []
+
     @override
     def create_engine(self) -> BaseEngine:
         """Instantiate the background ``SpacesEngine``."""
@@ -224,6 +255,12 @@ class SpacesModule(BaseModule):
             if shiboken6.isValid(self._tool_mode_group) and self._tool_mode_group.parent() is None:
                 self._tool_mode_group.deleteLater()
         self._tool_mode_group = None
+        if (
+            isinstance(self._view, SpacesView)
+            and shiboken6.isValid(self._view.area_status_widget)
+            and self._view.area_status_widget.parent() is None
+        ):
+            self._view.area_status_widget.deleteLater()
         if self._dock is not None and shiboken6.isValid(self._dock) and self._dock.parent() is None:
             self._dock.deleteLater()
         self._dock = None

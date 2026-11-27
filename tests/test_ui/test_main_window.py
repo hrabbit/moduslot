@@ -615,3 +615,134 @@ def test_main_window_file_menu_contains_only_exit_without_document_module(
             assert action.shortcut() not in forbidden
     finally:
         window.close()
+
+
+def test_main_window_dynamic_title_and_document_dirty_state(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """MainWindow updates window title, native [*] modified flag, and module status widgets."""
+    modules_dir = isolated_runtime_root / "modules"
+    _create_test_module(modules_dir, "dashboard", "Dashboard", has_dock=False)
+
+    doc_dir = modules_dir / "doc_mod"
+    doc_dir.mkdir(parents=True, exist_ok=True)
+    (doc_dir / "module.json").write_text(
+        json.dumps(
+            {
+                "id": "doc_mod",
+                "name": "Document Editor",
+                "version": "1.0.0",
+                "entry_point": "plugin:DocModule",
+                "dependencies": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (doc_dir / "plugin.py").write_text(
+        """
+from PySide6.QtWidgets import QLabel
+from slotforge.modules.base import BaseEngine, BaseModule, BaseView
+
+
+class DocEngine(BaseEngine):
+    pass
+
+
+class DocView(BaseView):
+    def __init__(self, engine):
+        super().__init__(engine=engine)
+        self.dirty = False
+
+    def is_dirty(self) -> bool:
+        return self.dirty
+
+
+class DocModule(BaseModule):
+    def __init__(self, metadata):
+        super().__init__(metadata)
+        self.doc_name = "TestSpace.json"
+        self.status_chip = QLabel("Area: 12.00 m²")
+
+    def create_engine(self) -> BaseEngine:
+        return DocEngine()
+
+    def create_view(self, engine: BaseEngine) -> BaseView:
+        return DocView(engine=engine)
+
+    def get_document_name(self):
+        return self.doc_name
+
+    def get_status_bar_widgets(self):
+        return [self.status_chip]
+""",
+        encoding="utf-8",
+    )
+
+    bus = EventBus()
+    db_mgr = DatabaseManager()
+    mqtt_svc = MqttService(event_bus=bus)
+    mod_mgr = ModuleManager(
+        event_bus=bus,
+        db_manager=db_mgr,
+        search_dirs=[modules_dir],
+    )
+    mod_mgr.discover_modules()
+    assert mod_mgr.load_module("dashboard") is True
+    assert mod_mgr.load_module("doc_mod") is True
+
+    doc_mod = mod_mgr.get_module("doc_mod")
+    assert doc_mod is not None
+
+    window = MainWindow(
+        event_bus=bus,
+        db_manager=db_mgr,
+        mqtt_service=mqtt_svc,
+        module_manager=mod_mgr,
+    )
+    qtbot.addWidget(window)
+
+    # Before any module is active, update_window_title sets clean base title
+    window.update_window_title()
+    assert window.windowTitle() == "SlotForge"
+    assert window.isWindowModified() is False
+
+    window.register_loaded_modules()
+    window.show()
+    qtbot.waitExposed(window)
+
+    try:
+        # Non-document module (Dashboard)
+        assert window.active_module_id == "dashboard"
+        assert window.windowTitle() == "SlotForge — Dashboard"
+        assert window.isWindowModified() is False
+        assert window.app_status_bar.module_widgets == []
+
+        # Switch to document module with active clean document
+        assert window.switch_to_module("doc_mod") is True
+        assert window.windowTitle() == "SlotForge — Document Editor — TestSpace.json[*]"
+        assert window.isWindowModified() is False
+        assert window.app_status_bar.module_widgets == [doc_mod.status_chip]
+        assert doc_mod.status_chip.isVisible() is True
+
+        # Mutating dirty state and emitting document_state_changed toggles native modified flag
+        doc_view = doc_mod.view
+        assert doc_view is not None
+        doc_view.dirty = True
+        bus.document_state_changed.emit()
+        assert window.windowTitle() == "SlotForge — Document Editor — TestSpace.json[*]"
+        assert window.isWindowModified() is True
+
+        # Saving/clearing dirty state resets windowModified
+        doc_view.dirty = False
+        bus.document_state_changed.emit()
+        assert window.isWindowModified() is False
+
+        # Switching back to dashboard removes document suffix and hides module status widget
+        assert window.switch_to_module("dashboard") is True
+        assert window.windowTitle() == "SlotForge — Dashboard"
+        assert window.isWindowModified() is False
+        assert window.app_status_bar.module_widgets == []
+        assert doc_mod.status_chip.isVisible() is False
+    finally:
+        window.close()

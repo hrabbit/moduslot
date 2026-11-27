@@ -93,6 +93,16 @@ class AppStatusBar(QStatusBar):
         self._status_label.setObjectName("status_message_label")
         self.addWidget(self._status_label, 1)
 
+        # Dynamic active-module status bar widget container
+        self._module_widgets: list[QWidget] = []
+        self._module_widgets_container = QWidget(self)
+        self._module_widgets_container.setObjectName("module_status_widgets_container")
+        self._module_widgets_layout = QHBoxLayout(self._module_widgets_container)
+        self._module_widgets_layout.setContentsMargins(0, 0, 0, 0)
+        self._module_widgets_layout.setSpacing(6)
+        self._module_widgets_container.hide()
+        self.addPermanentWidget(self._module_widgets_container)
+
         # Right interactive MQTT indicator pill
         self.mqtt_status = _MqttStatusPill(self)
         mqtt_layout = QHBoxLayout(self.mqtt_status)
@@ -170,6 +180,28 @@ class AppStatusBar(QStatusBar):
     def flicker_active(self) -> bool:
         """Return True while the MQTT activity flicker highlight is active."""
         return self._flicker_active
+
+    @property
+    def module_widgets(self) -> list[QWidget]:
+        """Return the currently mounted active-module status bar widgets."""
+        return [w for w in self._module_widgets if shiboken6.isValid(w)]
+
+    def set_module_widgets(self, widgets: list[QWidget]) -> None:
+        """Mount ``widgets`` contributed by the active module, hiding any previous ones."""
+        for previous in self._module_widgets:
+            if shiboken6.isValid(previous):
+                self._module_widgets_layout.removeWidget(previous)
+                previous.hide()
+        self._module_widgets.clear()
+
+        valid_widgets = [w for w in widgets if shiboken6.isValid(w)]
+        for widget in valid_widgets:
+            widget.setParent(self._module_widgets_container)
+            self._module_widgets_layout.addWidget(widget)
+            widget.show()
+            self._module_widgets.append(widget)
+
+        self._module_widgets_container.setVisible(bool(self._module_widgets))
 
     def update_status_badge(self, badge_id: str, text: str) -> None:
         """Update the left status message from ``EventBus.status_badge_updated``."""
