@@ -17,15 +17,26 @@ from slotforge.modules.loader import ModuleManager
 from slotforge.services.db import DatabaseManager
 from slotforge.services.event_bus import EventBus
 from slotforge.services.mqtt_service import MqttService
+from slotforge.ui import preferences as preferences_pkg
 from slotforge.ui.main_window import MainWindow
 from slotforge.ui.preferences import (
     GeneralTab,
-    ModulePreferencesTab,
     ModulesTab,
     MqttTab,
     PreferencesDialog,
 )
 from slotforge.ui.widgets.nav_sidebar import NavSidebar
+
+
+class _SaveablePrefWidget(QLabel):
+    """Test preference widget exposing a ``save_settings()`` hook."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.save_calls = 0
+
+    def save_settings(self) -> None:
+        self.save_calls += 1
 
 
 class _StubModule(BaseModule):
@@ -34,6 +45,7 @@ class _StubModule(BaseModule):
     def __init__(self, metadata: ModuleMetadata, *, with_prefs: bool = False) -> None:
         super().__init__(metadata)
         self._with_prefs = with_prefs
+        self.pref_widget: _SaveablePrefWidget | None = None
 
     def create_engine(self) -> BaseEngine:
         return BaseEngine()
@@ -44,7 +56,9 @@ class _StubModule(BaseModule):
     def get_preference_widget(self) -> QWidget | None:
         if not self._with_prefs:
             return None
-        return QLabel(f"Settings for {self.metadata.name}")
+        if self.pref_widget is None:
+            self.pref_widget = _SaveablePrefWidget(f"Settings for {self.metadata.name}")
+        return self.pref_widget
 
 
 def test_general_tab_languages_themes_and_roundtrip(
@@ -349,33 +363,135 @@ def test_modules_tab_reordering_checkboxes_and_summary_card(qtbot: QtBot) -> Non
     assert tab.id_value.text() == "-"
 
 
-def test_dynamic_module_preferences_tab_ordering_and_empty_state(qtbot: QtBot) -> None:
-    """ModulePreferencesTab renders enabled module preference widgets in exact order."""
-    pane_tab = ModulePreferencesTab()
-    qtbot.addWidget(pane_tab)
+def test_preferences_vertical_sidebar_base_items_separator_and_removal(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """PreferencesDialog renders base nav items, non-selectable separator, without dynamic_tab."""
+    del isolated_runtime_root
 
-    assert pane_tab.active_module_ids == []
-    assert pane_tab.sub_tabs.isHidden()
-    assert not pane_tab.empty_label.isHidden()
+    # dynamic_tab.py and ModulePreferencesTab must be completely removed
+    dynamic_tab_path = (
+        Path(__file__).resolve().parents[2]
+        / "src"
+        / "slotforge"
+        / "ui"
+        / "preferences"
+        / "dynamic_tab.py"
+    )
+    assert not dynamic_tab_path.exists()
+    assert not hasattr(preferences_pkg, "ModulePreferencesTab")
+
+    bus = EventBus()
+    cfg_mgr = ConfigManager()
+    theme_mgr = ThemeManager()
+    i18n = I18nManager()
+    db_mgr = DatabaseManager()
+    mod_mgr = ModuleManager(event_bus=bus, db_manager=db_mgr, i18n=i18n)
+
+    qss = theme_mgr.compile_qss("Modern", "Dark")
+    assert "QListWidget#pref_nav_list {" in qss
+    assert "QListWidget#pref_nav_list::item {" in qss
+    assert "QListWidget#pref_nav_list::item:selected {" in qss
+    assert "QFrame#pref_nav_separator {" in qss
+
+    with (
+        patch.object(mod_mgr, "get_discovered_modules", return_value={}),
+        patch.object(mod_mgr, "get_all_modules", return_value={}),
+    ):
+        dialog = PreferencesDialog(
+            config_manager=cfg_mgr,
+            theme_manager=theme_mgr,
+            i18n=i18n,
+            event_bus=bus,
+            module_manager=mod_mgr,
+        )
+        qtbot.addWidget(dialog)
+
+        assert dialog.nav_list.count() == 4
+        assert dialog.nav_list.item(0).text() == "General"
+        assert dialog.nav_list.item(1).text() == "MQTT Service"
+        assert dialog.nav_list.item(2).text() == "Installed Modules"
+
+        # Separator at row 3 is non-selectable and does not alter the active stacked page
+        assert dialog.separator_row == 3
+        sep_item = dialog.nav_list.item(dialog.separator_row)
+        assert sep_item.flags() == Qt.ItemFlag.NoItemFlags
+        assert not (sep_item.flags() & Qt.ItemFlag.ItemIsSelectable)
+        assert dialog.nav_list.itemWidget(sep_item) is not None
+
+        assert dialog.stacked_widget.currentWidget() is dialog.general_tab
+        dialog.nav_list.setCurrentRow(1)
+        assert dialog.stacked_widget.currentWidget() is dialog.mqtt_tab
+        dialog._on_nav_changed(dialog.separator_row)
+        assert dialog.stacked_widget.currentWidget() is dialog.mqtt_tab
+        dialog.nav_list.setCurrentRow(2)
+        assert dialog.stacked_widget.currentWidget() is dialog.modules_tab
+        assert dialog.select_page(QWidget()) is False
+
+
+def test_preferences_dynamic_module_sidebar_entries_and_save_settings(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """Modules with preference widgets appear below the separator and invoke save_settings()."""
+    del isolated_runtime_root
+    bus = EventBus()
+    cfg_mgr = ConfigManager()
+    theme_mgr = ThemeManager()
+    i18n = I18nManager()
+    db_mgr = DatabaseManager()
+    mod_mgr = ModuleManager(event_bus=bus, db_manager=db_mgr, i18n=i18n)
 
     mod_a = _StubModule(ModuleMetadata(id="alpha", name="Alpha", version="1.0.0"), with_prefs=True)
     mod_b = _StubModule(ModuleMetadata(id="beta", name="Beta", version="1.0.0"), with_prefs=False)
     mod_c = _StubModule(ModuleMetadata(id="gamma", name="Gamma", version="1.0.0"), with_prefs=True)
     modules_map = {"alpha": mod_a, "beta": mod_b, "gamma": mod_c}
 
-    pane_tab.rebuild_panes(["gamma", "beta", "alpha", "missing"], modules_map)
-    assert pane_tab.active_module_ids == ["gamma", "alpha"]
-    assert pane_tab.sub_tabs.count() == 2
-    assert pane_tab.sub_tabs.tabText(0) == "Gamma"
-    assert pane_tab.sub_tabs.tabText(1) == "Alpha"
-    assert not pane_tab.sub_tabs.isHidden()
-    assert pane_tab.empty_label.isHidden()
+    with (
+        patch.object(mod_mgr, "get_discovered_modules", return_value={}),
+        patch.object(mod_mgr, "get_all_modules", return_value=modules_map),
+    ):
+        dialog = PreferencesDialog(
+            config_manager=cfg_mgr,
+            theme_manager=theme_mgr,
+            i18n=i18n,
+            event_bus=bus,
+            module_manager=mod_mgr,
+        )
+        qtbot.addWidget(dialog)
 
-    # Reordering keeps cached widgets in new order
-    pane_tab.rebuild_panes(["alpha", "gamma"], modules_map)
-    assert pane_tab.active_module_ids == ["alpha", "gamma"]
-    assert pane_tab.sub_tabs.tabText(0) == "Alpha"
-    assert pane_tab.sub_tabs.tabText(1) == "Gamma"
+        # Only alpha and gamma provide preference widgets; beta is omitted
+        assert dialog.active_module_ids == ["alpha", "gamma"]
+        assert dialog.nav_list.count() == 6
+        assert dialog.nav_list.item(4).text() == "Alpha"
+        assert dialog.nav_list.item(5).text() == "Gamma"
+
+        # Selecting dynamic module entries switches stacked_widget to their widgets
+        dialog.nav_list.setCurrentRow(4)
+        assert dialog.stacked_widget.currentWidget() is mod_a.pref_widget
+        dialog.nav_list.setCurrentRow(5)
+        assert dialog.stacked_widget.currentWidget() is mod_c.pref_widget
+
+        # Reordering modules keeps selection on Gamma in its new row
+        assert dialog.modules_tab.move_module(2, 0) is True
+        assert dialog.active_module_ids == ["gamma", "alpha"]
+        assert dialog.nav_list.item(4).text() == "Gamma"
+        assert dialog.nav_list.item(5).text() == "Alpha"
+        assert dialog.stacked_widget.currentWidget() is mod_c.pref_widget
+
+        # Disabling the currently selected module falls back to General (row 0)
+        dialog.modules_tab.module_list.item(0).setCheckState(Qt.CheckState.Unchecked)
+        assert dialog.active_module_ids == ["alpha"]
+        assert dialog.nav_list.currentRow() == 0
+        assert dialog.stacked_widget.currentWidget() is dialog.general_tab
+
+        # Apply invokes save_settings() on active module preference widgets
+        assert dialog.apply_changes() is True
+        assert mod_a.pref_widget is not None
+        assert mod_a.pref_widget.save_calls == 1
+        assert mod_c.pref_widget is not None
+        assert mod_c.pref_widget.save_calls == 0
 
 
 def test_preferences_dialog_apply_ok_cancel_and_live_propagation(
@@ -414,8 +530,8 @@ def test_preferences_dialog_apply_ok_cancel_and_live_propagation(
         )
         qtbot.addWidget(dialog)
 
-        assert dialog.tabs.count() == 4
-        assert dialog.module_preferences_tab.active_module_ids == ["alpha", "beta"]
+        assert dialog.nav_list.count() == 6
+        assert dialog.active_module_ids == ["alpha", "beta"]
 
         units_events: list[str] = []
         lang_events: list[str] = []
@@ -435,7 +551,7 @@ def test_preferences_dialog_apply_ok_cancel_and_live_propagation(
         dialog.mqtt_tab.host_combo.setCurrentIndex(dialog.mqtt_tab.host_combo.findData("custom"))
         dialog.mqtt_tab.custom_ip_edit.setText("bad.ip")
         assert dialog.apply_changes() is False
-        assert dialog.tabs.currentWidget() is dialog.mqtt_tab
+        assert dialog.stacked_widget.currentWidget() is dialog.mqtt_tab
         assert toast_events[-1][2] == "warning"
 
         # Fix custom IP and change general + appearance + module order settings
@@ -452,7 +568,7 @@ def test_preferences_dialog_apply_ok_cancel_and_live_propagation(
             dialog.general_tab.color_mode_combo.findText("Light")
         )
         assert dialog.modules_tab.move_module(1, 0) is True
-        assert dialog.module_preferences_tab.active_module_ids == ["beta", "alpha"]
+        assert dialog.active_module_ids == ["beta", "alpha"]
 
         # Click Apply -> persists and propagates without closing
         qtbot.mouseClick(dialog.apply_button, Qt.MouseButton.LeftButton)
@@ -757,7 +873,7 @@ def test_modules_tab_item_geometry(
         module_manager=mod_mgr,
     )
     qtbot.addWidget(dialog)
-    dialog.tabs.setCurrentWidget(dialog.modules_tab)
+    dialog.select_page(dialog.modules_tab)
     dialog.show()
     qtbot.waitExposed(dialog)
 

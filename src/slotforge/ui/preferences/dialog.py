@@ -1,16 +1,20 @@
-"""Modal multi-tab Preferences dialog with live EventBus and subsystem propagation."""
+"""Modal vertical-sidebar Preferences dialog with live EventBus and subsystem propagation."""
 
 from __future__ import annotations
 
 import copy
 from typing import Any, override
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
-    QTabWidget,
+    QFrame,
+    QHBoxLayout,
+    QListWidget,
+    QListWidgetItem,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -21,15 +25,20 @@ from slotforge.core.theme import ThemeManager, get_theme_manager
 from slotforge.modules.base import BaseModule, ModuleMetadata
 from slotforge.modules.loader import ModuleManager, get_module_manager
 from slotforge.services.event_bus import EventBus, get_event_bus
-from slotforge.ui.preferences.dynamic_tab import ModulePreferencesTab
+from slotforge.ui.icons import IconManager
 from slotforge.ui.preferences.general_tab import GeneralTab
 from slotforge.ui.preferences.modules_tab import ModulesTab
 from slotforge.ui.preferences.mqtt_tab import MqttTab
 from slotforge.ui.widgets.nav_sidebar import NavSidebar
 
+_ROLE_MODULE_ID = Qt.ItemDataRole.UserRole
+_ROLE_STACK_INDEX = Qt.ItemDataRole.UserRole + 1
+_NAV_ICON_SIZE = QSize(16, 16)
+_NAV_SIDEBAR_WIDTH = 190
+
 
 class PreferencesDialog(QDialog):
-    """Modal tabbed preferences dialog for SlotForge global and module settings."""
+    """Modal vertical-sidebar preferences dialog for SlotForge global and module settings."""
 
     def __init__(
         self,
@@ -46,7 +55,7 @@ class PreferencesDialog(QDialog):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setWindowTitle("Preferences")
         self.setModal(True)
-        self.setMinimumSize(720, 500)
+        self.setMinimumSize(760, 520)
 
         self._config_manager = (
             config_manager if config_manager is not None else get_config_manager()
@@ -59,33 +68,55 @@ class PreferencesDialog(QDialog):
         )
         self._nav_sidebar = nav_sidebar
 
+        self._cached_module_widgets: dict[str, QWidget] = {}
+        self._active_module_prefs: list[tuple[str, QWidget]] = []
+
         root_layout = QVBoxLayout(self)
-        root_layout.setContentsMargins(12, 12, 12, 12)
+        root_layout.setContentsMargins(0, 0, 0, 12)
         root_layout.setSpacing(12)
 
-        self.tabs = QTabWidget(self)
-        self.tabs.setObjectName("preferences_tab_widget")
+        body_layout = QHBoxLayout()
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.setSpacing(0)
+
+        # Left vertical navigation sidebar
+        self.nav_list = QListWidget(self)
+        self.nav_list.setObjectName("pref_nav_list")
+        self.nav_list.setFixedWidth(_NAV_SIDEBAR_WIDTH)
+        self.nav_list.setIconSize(_NAV_ICON_SIZE)
+        self.nav_list.setSpacing(2)
+        self.nav_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.nav_list.setSelectionMode(QListWidget.SelectionMode.SingleSelection)
+
+        # Right stacked content area
+        self.stacked_widget = QStackedWidget(self)
+        self.stacked_widget.setObjectName("preferences_stacked_widget")
 
         self.general_tab = GeneralTab(
             theme_manager=self._theme_manager,
             config_manager=self._config_manager,
             event_bus=self._event_bus,
-            parent=self.tabs,
+            parent=self.stacked_widget,
         )
-        self.mqtt_tab = MqttTab(i18n=self._i18n, parent=self.tabs)
+        self.mqtt_tab = MqttTab(i18n=self._i18n, parent=self.stacked_widget)
         self.modules_tab = ModulesTab(
             module_manager=self._module_manager,
             config_manager=self._config_manager,
-            parent=self.tabs,
+            parent=self.stacked_widget,
         )
-        self.module_preferences_tab = ModulePreferencesTab(parent=self.tabs)
 
-        self.tabs.addTab(self.general_tab, "General")
-        self.tabs.addTab(self.mqtt_tab, "MQTT Service")
-        self.tabs.addTab(self.modules_tab, "Modules")
-        self.tabs.addTab(self.module_preferences_tab, "Module Settings")
-        root_layout.addWidget(self.tabs, 1)
+        self._add_core_nav_entry("General", "preferences", self.general_tab)
+        self._add_core_nav_entry("MQTT Service", "mqtt_online", self.mqtt_tab)
+        self._add_core_nav_entry("Installed Modules", "dashboard", self.modules_tab)
+        self._separator_row = self._add_nav_separator()
 
+        body_layout.addWidget(self.nav_list)
+        body_layout.addWidget(self.stacked_widget, 1)
+        root_layout.addLayout(body_layout, 1)
+
+        # Bottom dialog action strip
+        footer_layout = QHBoxLayout()
+        footer_layout.setContentsMargins(12, 0, 12, 0)
         self.button_box = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Apply
             | QDialogButtonBox.StandardButton.Ok
@@ -100,12 +131,76 @@ class PreferencesDialog(QDialog):
         self.apply_button.clicked.connect(self.apply_changes)
         self.ok_button.clicked.connect(self._on_ok_clicked)
         self.cancel_button.clicked.connect(self.reject)
-        root_layout.addWidget(self.button_box)
+        footer_layout.addWidget(self.button_box)
+        root_layout.addLayout(footer_layout)
 
-        self.modules_tab.module_order_changed.connect(self._refresh_dynamic_panes)
+        self.nav_list.currentRowChanged.connect(self._on_nav_changed)
+        self.modules_tab.module_order_changed.connect(self._refresh_module_nav_items)
 
         self._initial_config: dict[str, Any] = {}
         self._load_initial_state()
+        self.nav_list.setCurrentRow(0)
+
+    @property
+    def separator_row(self) -> int:
+        """Return the row index of the non-selectable core/module separator item."""
+        return self._separator_row
+
+    @property
+    def active_module_ids(self) -> list[str]:
+        """Return the ordered list of module IDs currently mounted as preference pages."""
+        return [mod_id for mod_id, _widget in self._active_module_prefs]
+
+    def _add_core_nav_entry(self, label: str, icon_name: str, widget: QWidget) -> int:
+        """Add a core navigation entry and bind it to ``widget`` in ``stacked_widget``."""
+        stack_index = self.stacked_widget.addWidget(widget)
+        icon = IconManager.get_icon(icon_name, color_token="text-secondary", size=_NAV_ICON_SIZE)
+        item = QListWidgetItem(icon, label)
+        item.setData(_ROLE_STACK_INDEX, stack_index)
+        self.nav_list.addItem(item)
+        return stack_index
+
+    def _add_nav_separator(self) -> int:
+        """Insert a non-selectable visual horizontal separator item into ``nav_list``."""
+        separator = QListWidgetItem()
+        separator.setFlags(Qt.ItemFlag.NoItemFlags)
+        separator.setSizeHint(QSize(0, 18))
+        self.nav_list.addItem(separator)
+
+        sep_widget = QWidget(self.nav_list)
+        sep_widget.setObjectName("pref_nav_separator_container")
+        sep_layout = QHBoxLayout(sep_widget)
+        sep_layout.setContentsMargins(12, 8, 12, 8)
+        line = QFrame(sep_widget)
+        line.setFrameShape(QFrame.Shape.HLine)
+        line.setFrameShadow(QFrame.Shadow.Sunken)
+        line.setObjectName("pref_nav_separator")
+        sep_layout.addWidget(line)
+        self.nav_list.setItemWidget(separator, sep_widget)
+        return self.nav_list.row(separator)
+
+    def _on_nav_changed(self, row: int) -> None:
+        """Switch ``stacked_widget`` to the page bound to ``row``, ignoring separator items."""
+        if row < 0:
+            return
+        item = self.nav_list.item(row)
+        if item is None or not (item.flags() & Qt.ItemFlag.ItemIsSelectable):
+            return
+        stack_index = item.data(_ROLE_STACK_INDEX)
+        if isinstance(stack_index, int) and 0 <= stack_index < self.stacked_widget.count():
+            self.stacked_widget.setCurrentIndex(stack_index)
+
+    def select_page(self, widget: QWidget) -> bool:
+        """Select the navigation entry corresponding to ``widget``."""
+        target_index = self.stacked_widget.indexOf(widget)
+        if target_index < 0:
+            return False
+        for row in range(self.nav_list.count()):
+            item = self.nav_list.item(row)
+            if item is not None and item.data(_ROLE_STACK_INDEX) == target_index:
+                self.nav_list.setCurrentRow(row)
+                return True
+        return False
 
     @override
     def showEvent(self, event: QShowEvent) -> None:
@@ -142,11 +237,70 @@ class PreferencesDialog(QDialog):
             enabled_order=enabled_order,
             disabled=disabled,
         )
-        self._refresh_dynamic_panes(self.modules_tab.get_enabled_order())
+        self._refresh_module_nav_items(self.modules_tab.get_enabled_order())
 
-    def _refresh_dynamic_panes(self, ordered_enabled_ids: list[str]) -> None:
+    @staticmethod
+    def _resolve_module_preference_widget(module: BaseModule) -> QWidget | None:
+        """Query a module's preference widget, supporting both method name variants."""
+        alt_getter = getattr(module, "get_preferences_widget", None)
+        if callable(alt_getter):
+            widget = alt_getter()
+            if isinstance(widget, QWidget):
+                return widget
+        return module.get_preference_widget()
+
+    def _refresh_module_nav_items(self, ordered_enabled_ids: list[str]) -> None:
+        """Rebuild dynamic module entries below the separator in ``nav_list``."""
+        current_item = self.nav_list.currentItem()
+        selected_mod_id = current_item.data(_ROLE_MODULE_ID) if current_item is not None else None
+
+        # Remove existing dynamic nav rows below the separator
+        while self.nav_list.count() > self._separator_row + 1:
+            self.nav_list.takeItem(self.nav_list.count() - 1)
+
+        # Detach dynamic module widgets from stacked_widget while keeping cached instances alive
+        for _mod_id, widget in self._active_module_prefs:
+            self.stacked_widget.removeWidget(widget)
+            widget.setParent(self.stacked_widget)
+            widget.hide()
+        self._active_module_prefs.clear()
+
         loaded_modules: dict[str, BaseModule] = self._module_manager.get_all_modules()
-        self.module_preferences_tab.rebuild_panes(ordered_enabled_ids, loaded_modules)
+        disabled_ids = set(self.modules_tab.get_disabled_ids())
+
+        candidate_ids: list[str] = list(ordered_enabled_ids)
+        for mod_id in loaded_modules:
+            if mod_id not in candidate_ids and mod_id not in disabled_ids:
+                candidate_ids.append(mod_id)
+
+        restored_row: int | None = None
+        for mod_id in candidate_ids:
+            module = loaded_modules.get(mod_id)
+            if module is None:
+                continue
+
+            pref_widget = self._cached_module_widgets.get(mod_id)
+            if pref_widget is None:
+                pref_widget = self._resolve_module_preference_widget(module)
+                if pref_widget is not None:
+                    self._cached_module_widgets[mod_id] = pref_widget
+
+            if pref_widget is None:
+                continue
+
+            stack_index = self.stacked_widget.addWidget(pref_widget)
+            item = QListWidgetItem(module.metadata.name)
+            item.setData(_ROLE_MODULE_ID, mod_id)
+            item.setData(_ROLE_STACK_INDEX, stack_index)
+            self.nav_list.addItem(item)
+            self._active_module_prefs.append((mod_id, pref_widget))
+            if mod_id == selected_mod_id:
+                restored_row = self.nav_list.row(item)
+
+        if restored_row is not None:
+            self.nav_list.setCurrentRow(restored_row)
+        elif isinstance(selected_mod_id, str):
+            self.nav_list.setCurrentRow(0)
 
     def _build_config_payload(self) -> dict[str, Any]:
         return {
@@ -161,13 +315,18 @@ class PreferencesDialog(QDialog):
     def apply_changes(self) -> bool:
         """Validate, persist preferences, and propagate live subsystem updates."""
         if not self.mqtt_tab.is_valid():
-            self.tabs.setCurrentWidget(self.mqtt_tab)
+            self.select_page(self.mqtt_tab)
             self._event_bus.toast_requested.emit(
                 "Preferences",
                 "Invalid custom IPv4 address in MQTT settings.",
                 "warning",
             )
             return False
+
+        for _mod_id, pref_widget in self._active_module_prefs:
+            save_fn = getattr(pref_widget, "save_settings", None)
+            if callable(save_fn):
+                save_fn()
 
         new_config = self._build_config_payload()
         if not self._config_manager.save_config(new_config):

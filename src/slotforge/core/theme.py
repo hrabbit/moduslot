@@ -118,6 +118,42 @@ QDialog#SlotForgePreferencesDialog {
     color: {{text_primary}};
 }
 
+QListWidget#pref_nav_list {
+    background-color: {{bg_canvas}};
+    border: none;
+    border-right: 1px solid {{border_subtle}};
+    outline: none;
+    padding: 8px 4px;
+}
+
+QListWidget#pref_nav_list::item {
+    padding: 8px 12px;
+    border-radius: 6px;
+    color: {{text_secondary}};
+    font-weight: 500;
+}
+
+QListWidget#pref_nav_list::item:hover {
+    background-color: {{bg_card}};
+    color: {{text_primary}};
+}
+
+QListWidget#pref_nav_list::item:selected {
+    background-color: {{accent_electric}};
+    color: #FFFFFF;
+}
+
+QWidget#pref_nav_separator_container {
+    background-color: transparent;
+}
+
+QFrame#pref_nav_separator {
+    background-color: {{border_subtle}};
+    color: {{border_subtle}};
+    max-height: 1px;
+    border: none;
+}
+
 QTabWidget::pane {
     background-color: {{bg_surface}};
     border: 1px solid {{border_subtle}};
