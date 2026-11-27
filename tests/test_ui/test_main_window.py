@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from PySide6.QtCore import QPoint
+from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QDockWidget, QMessageBox
 from pytestqt.qtbot import QtBot
 
@@ -569,3 +570,48 @@ def test_main_window_view_menu_toggles_and_config_persistence(
         assert reloaded_view_actions["Technical Specifications"].isChecked() is False
     finally:
         window2.close()
+
+
+def test_main_window_file_menu_contains_only_exit_without_document_module(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """Host File menu contains only Exit and claims no Ctrl+N/Ctrl+O/Ctrl+S shortcuts."""
+    assert isolated_runtime_root.name == ".slotforge"
+    bus = EventBus()
+    db_mgr = DatabaseManager()
+    mqtt_svc = MqttService(event_bus=bus)
+    mod_mgr = ModuleManager(event_bus=bus, db_manager=db_mgr)
+    mod_mgr.discover_modules()
+    assert mod_mgr.load_module("dashboard") is True
+
+    window = MainWindow(
+        event_bus=bus,
+        db_manager=db_mgr,
+        mqtt_service=mqtt_svc,
+        module_manager=mod_mgr,
+    )
+    qtbot.addWidget(window)
+    window.register_loaded_modules()
+    window.show()
+    qtbot.waitExposed(window)
+
+    try:
+        assert not hasattr(window, "new_action")
+        assert not hasattr(window, "open_action")
+        assert not hasattr(window, "save_action")
+
+        file_actions = window.file_menu.actions()
+        assert len(file_actions) == 1
+        assert file_actions[0] is window.exit_action
+        assert file_actions[0].text() == "Exit"
+
+        forbidden = {
+            QKeySequence("Ctrl+N"),
+            QKeySequence("Ctrl+O"),
+            QKeySequence("Ctrl+S"),
+        }
+        for action in [*window.actions(), *file_actions]:
+            assert action.shortcut() not in forbidden
+    finally:
+        window.close()

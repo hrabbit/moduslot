@@ -87,12 +87,12 @@ class SpacesView(BaseView):
 
         # File menu actions
         self.action_new_space = QAction("New Space", self)
-        self.action_new_space.setShortcut(QKeySequence("Ctrl+Shift+N"))
+        self.action_new_space.setShortcut(QKeySequence(QKeySequence.StandardKey.New))
         self.action_new_space.setProperty("sf_icon_name", "file_new")
         self.action_new_space.triggered.connect(self._on_new_space)
 
         self.action_open_space = QAction("Open Space...", self)
-        self.action_open_space.setShortcut(QKeySequence("Ctrl+Shift+O"))
+        self.action_open_space.setShortcut(QKeySequence(QKeySequence.StandardKey.Open))
         self.action_open_space.setProperty("sf_icon_name", "file_open")
         self.action_open_space.triggered.connect(self._on_open_space_dialog)
 
@@ -101,12 +101,15 @@ class SpacesView(BaseView):
         self.action_open_recent.setText("Open Recent")
 
         self.action_save_space = QAction("Save Space", self)
-        self.action_save_space.setShortcut(QKeySequence("Ctrl+S"))
+        self.action_save_space.setShortcut(QKeySequence(QKeySequence.StandardKey.Save))
         self.action_save_space.setProperty("sf_icon_name", "file_save")
         self.action_save_space.triggered.connect(self._on_save_space)
 
         self.action_save_space_as = QAction("Save Space As...", self)
-        self.action_save_space_as.setShortcut(QKeySequence("Ctrl+Shift+S"))
+        save_as_seq = QKeySequence(QKeySequence.StandardKey.SaveAs)
+        if save_as_seq.isEmpty():
+            save_as_seq = QKeySequence("Ctrl+Shift+S")
+        self.action_save_space_as.setShortcut(save_as_seq)
         self.action_save_space_as.setProperty("sf_icon_name", "file_save")
         self.action_save_space_as.triggered.connect(self._on_save_space_as_dialog)
 
@@ -247,10 +250,8 @@ class SpacesView(BaseView):
         self.canvas.zoom_to_fit()
         self._spaces_engine.compute_summary(self.document)
 
-    def _on_new_space(self) -> None:
-        self.new_space()
-
-    def _on_open_space_dialog(self) -> None:
+    def open_space(self) -> None:
+        """Open an existing space document via file dialog."""
         start_dir = str(self._spaces_engine.get_spaces_dir())
         file_path, _ = QFileDialog.getOpenFileName(
             self,
@@ -261,13 +262,15 @@ class SpacesView(BaseView):
         if file_path:
             self.load_document(Path(file_path))
 
-    def _on_save_space(self) -> None:
+    def save_space(self) -> None:
+        """Save the active space document, prompting for a path if unsaved."""
         if self._current_file_path is not None:
             self.save_document(self._current_file_path)
         else:
-            self._on_save_space_as_dialog()
+            self.save_space_as()
 
-    def _on_save_space_as_dialog(self) -> None:
+    def save_space_as(self) -> None:
+        """Prompt for a destination path and save the active space document."""
         start_dir = str(self._spaces_engine.get_spaces_dir() / f"{self.document.name}.json")
         file_path, _ = QFileDialog.getSaveFileName(
             self,
@@ -280,6 +283,18 @@ class SpacesView(BaseView):
             if target.suffix.lower() != ".json":
                 target = target.with_suffix(".json")
             self.save_document(target)
+
+    def _on_new_space(self) -> None:
+        self.new_space()
+
+    def _on_open_space_dialog(self) -> None:
+        self.open_space()
+
+    def _on_save_space(self) -> None:
+        self.save_space()
+
+    def _on_save_space_as_dialog(self) -> None:
+        self.save_space_as()
 
     def _on_export_pdf_dialog(self) -> None:
         start_dir = str(self._spaces_engine.get_spaces_dir() / f"{self.document.name}.pdf")

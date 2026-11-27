@@ -51,10 +51,11 @@ def test_global_shell_shortcuts_registered_with_application_context(
         window_actions = window.actions()
         assert window.quit_action is window.exit_action
 
+        assert not hasattr(window, "new_action")
+        assert not hasattr(window, "open_action")
+        assert not hasattr(window, "save_action")
+
         expected_actions: list[tuple[QAction, str]] = [
-            (window.new_action, "Ctrl+N"),
-            (window.open_action, "Ctrl+O"),
-            (window.save_action, "Ctrl+S"),
             (window.exit_action, "Ctrl+Q"),
             (window.preferences_action, "Ctrl+,"),
             (window.toggle_toolbar_action, "Ctrl+Alt+T"),
@@ -69,6 +70,16 @@ def test_global_shell_shortcuts_registered_with_application_context(
                 QKeySequence.SequenceMatch.ExactMatch,
                 QKeySequence.SequenceMatch.PartialMatch,
             )
+
+        # Host window must not claim document shortcuts Ctrl+N, Ctrl+O, or Ctrl+S
+        forbidden_sequences = {
+            QKeySequence("Ctrl+N"),
+            QKeySequence("Ctrl+O"),
+            QKeySequence("Ctrl+S"),
+        }
+        host_actions = [*window_actions, *window.file_menu.actions()]
+        for action in host_actions:
+            assert action.shortcut() not in forbidden_sequences
 
         # Verify fallback path when QKeySequence(shortcut) is empty
         fallback_action = QAction("Fallback Test", window)

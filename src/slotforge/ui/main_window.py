@@ -145,27 +145,8 @@ class MainWindow(QMainWindow):
         menu_bar = self.menuBar()
         menu_bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
-        file_menu = menu_bar.addMenu("File")
-        self.new_action = file_menu.addAction("New")
-        self._register_global_shortcut(
-            self.new_action,
-            QKeySequence.StandardKey.New,
-            fallback="Ctrl+N",
-        )
-        self.open_action = file_menu.addAction("Open")
-        self._register_global_shortcut(
-            self.open_action,
-            QKeySequence.StandardKey.Open,
-            fallback="Ctrl+O",
-        )
-        self.save_action = file_menu.addAction("Save")
-        self._register_global_shortcut(
-            self.save_action,
-            QKeySequence.StandardKey.Save,
-            fallback="Ctrl+S",
-        )
-        self._file_exit_separator = file_menu.addSeparator()
-        self.exit_action = file_menu.addAction("Exit")
+        self.file_menu = menu_bar.addMenu("File")
+        self.exit_action = self.file_menu.addAction("Exit")
         self._register_global_shortcut(
             self.exit_action,
             QKeySequence.StandardKey.Quit,
@@ -216,7 +197,7 @@ class MainWindow(QMainWindow):
         self.about_action.triggered.connect(self._show_about_dialog)
 
         self._menus = {
-            "File": file_menu,
+            "File": self.file_menu,
             "Edit": edit_menu,
             "View": self.view_menu,
             "Tools": tools_menu,
@@ -229,9 +210,6 @@ class MainWindow(QMainWindow):
             return
         icon_size = QSize(16, 16)
         menu_icons = (
-            (self.new_action, "file_new"),
-            (self.open_action, "file_open"),
-            (self.save_action, "file_save"),
             (self.exit_action, "close"),
             (self.preferences_action, "preferences"),
             (self.toggle_inspector_action, "log_drawer"),
@@ -570,6 +548,8 @@ class MainWindow(QMainWindow):
         for menu, action in self._injected_menu_actions:
             if shiboken6.isValid(menu) and shiboken6.isValid(action):
                 menu.removeAction(action)
+            if shiboken6.isValid(action) and action in self.actions():
+                self.removeAction(action)
         self._injected_menu_actions.clear()
 
     def _update_module_menus(self, module_id: str) -> None:
@@ -584,12 +564,12 @@ class MainWindow(QMainWindow):
                 target_menu = self._menus.get(menu_name)
                 if target_menu is None or not actions:
                     continue
-                if menu_name == "File" and shiboken6.isValid(self._file_exit_separator):
-                    separator = target_menu.insertSeparator(self._file_exit_separator)
-                    self._injected_menu_actions.append((target_menu, separator))
+                if menu_name == "File" and shiboken6.isValid(self.exit_action):
                     for action in actions:
-                        target_menu.insertAction(self._file_exit_separator, action)
+                        target_menu.insertAction(self.exit_action, action)
                         self._injected_menu_actions.append((target_menu, action))
+                    separator = target_menu.insertSeparator(self.exit_action)
+                    self._injected_menu_actions.append((target_menu, separator))
                     continue
 
                 separator = target_menu.addSeparator()
@@ -669,11 +649,9 @@ class MainWindow(QMainWindow):
             (
                 f"SlotForge v{__version__}\n\n"
                 "Global Shortcuts:\n"
-                "  Ctrl+N — New\n"
-                "  Ctrl+O — Open\n"
-                "  Ctrl+S — Save\n"
                 "  Ctrl+Q — Exit\n"
                 "  Ctrl+, — Preferences\n"
+                "  Ctrl+Alt+T — Toggle Toolbar\n"
                 "  F11 — Toggle Fullscreen\n"
                 "  F1 — Documentation"
             ),
