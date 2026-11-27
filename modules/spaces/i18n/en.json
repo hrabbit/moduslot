@@ -14,6 +14,8 @@
   "spaces.menu.open": "Open Space...",
   "spaces.menu.open_recent": "Open Recent",
   "spaces.menu.no_recent": "(No Recent Spaces)",
+  "menu.open_spaces_folder": "Open Spaces Folder",
+  "menu.open_spaces_folder_tip": "Open the default spaces document directory in your system file manager",
   "spaces.menu.save": "Save Space",
   "spaces.menu.save_as": "Save Space As...",
   "spaces.menu.export_pdf": "Export as PDF...",

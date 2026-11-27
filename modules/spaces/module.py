@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import Any, override
 
 import shiboken6
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QAction, QDesktopServices
 from PySide6.QtWidgets import QDockWidget, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from modules.spaces.canvas import TOOL_DRAW, TOOL_SELECT
@@ -15,6 +15,7 @@ from modules.spaces.engine import DEFAULT_SPACES_CONFIG, SpacesEngine
 from modules.spaces.preferences_widget import SpacesPreferencesWidget
 from modules.spaces.properties_dock import SpacePropertiesDock
 from modules.spaces.view import SpacesView
+from slotforge.core import paths
 from slotforge.core.i18n import get_i18n
 from slotforge.modules.base import BaseEngine, BaseModule, BaseView
 from slotforge.services.db import DatabaseManager
@@ -74,6 +75,9 @@ class SpacesModule(BaseModule):
         super().__init__(metadata)
         self._dock: SpacePropertiesDock | None = None
         self._tool_mode_group: SFSegmentedButtonGroup | None = None
+        self._action_open_spaces_folder: QAction | None = None
+        self._sep_after_open: QAction | None = None
+        self._sep_after_save: QAction | None = None
 
     @property
     def dock(self) -> SpacePropertiesDock | None:
@@ -182,18 +186,76 @@ class SpacesModule(BaseModule):
             self._view.action_center,
         ]
 
+    def open_spaces_folder(self) -> None:
+        """Reveal the default spaces document directory in the OS file manager."""
+        spaces_dir = paths.get_spaces_dir()
+        url = QUrl.fromLocalFile(str(spaces_dir.resolve()))
+        event_bus = self._event_bus if self._event_bus is not None else get_event_bus()
+        success = QDesktopServices.openUrl(url)
+        if success:
+            event_bus.toast_requested.emit(
+                "Spaces",
+                f"Opened spaces folder: {spaces_dir}",
+                "info",
+            )
+        else:
+            event_bus.toast_requested.emit(
+                "File System Error",
+                f"Failed to open folder: {spaces_dir}",
+                "error",
+            )
+
+    def _ensure_file_menu_extras(self, view: SpacesView) -> tuple[QAction, QAction, QAction]:
+        i18n = get_i18n()
+        label = i18n.tr("menu.open_spaces_folder", default="Open Spaces Folder")
+        tip = i18n.tr(
+            "menu.open_spaces_folder_tip",
+            default="Open the default spaces document directory in your system file manager",
+        )
+        if self._action_open_spaces_folder is None or not shiboken6.isValid(
+            self._action_open_spaces_folder
+        ):
+            action = QAction(label, view)
+            action.setStatusTip(tip)
+            action.setToolTip(tip)
+            action.setProperty("sf_icon_name", "file_open")
+            action.triggered.connect(self.open_spaces_folder)
+            self._action_open_spaces_folder = action
+        else:
+            self._action_open_spaces_folder.setText(label)
+            self._action_open_spaces_folder.setStatusTip(tip)
+            self._action_open_spaces_folder.setToolTip(tip)
+
+        if self._sep_after_open is None or not shiboken6.isValid(self._sep_after_open):
+            sep_open = QAction(view)
+            sep_open.setSeparator(True)
+            self._sep_after_open = sep_open
+
+        if self._sep_after_save is None or not shiboken6.isValid(self._sep_after_save):
+            sep_save = QAction(view)
+            sep_save.setSeparator(True)
+            self._sep_after_save = sep_save
+
+        return self._action_open_spaces_folder, self._sep_after_open, self._sep_after_save
+
     @override
     def get_menu_actions(self) -> dict[str, list[QAction]]:
         """Contribute ``File`` and ``Edit`` menu actions to the host shell."""
         if not isinstance(self._view, SpacesView):
             return {}
+        open_folder_action, sep_after_open, sep_after_save = self._ensure_file_menu_extras(
+            self._view
+        )
         return {
             "File": [
                 self._view.action_new_space,
                 self._view.action_open_space,
                 self._view.action_open_recent,
+                open_folder_action,
+                sep_after_open,
                 self._view.action_save_space,
                 self._view.action_save_space_as,
+                sep_after_save,
                 self._view.action_export_pdf,
             ],
             "Edit": [
@@ -264,4 +326,7 @@ class SpacesModule(BaseModule):
         if self._dock is not None and shiboken6.isValid(self._dock) and self._dock.parent() is None:
             self._dock.deleteLater()
         self._dock = None
+        self._action_open_spaces_folder = None
+        self._sep_after_open = None
+        self._sep_after_save = None
         super().teardown()

@@ -5,12 +5,14 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import patch
 
-from PySide6.QtCore import Qt, qInstallMessageHandler
-from PySide6.QtGui import QKeySequence
+from PySide6.QtCore import Qt, QUrl, qInstallMessageHandler
+from PySide6.QtGui import QDesktopServices, QKeySequence
 from PySide6.QtWidgets import QFileDialog
 from pytestqt.qtbot import QtBot
 
+from modules.spaces.module import SpacesModule
 from modules.spaces.view import SpacesView
+from slotforge.core import paths
 from slotforge.modules.loader import ModuleManager
 from slotforge.services.db import DatabaseManager
 from slotforge.services.event_bus import EventBus
@@ -67,18 +69,37 @@ def test_spaces_menu_actions_shortcuts_and_layout(
             "New Space",
             "Open Space...",
             "Open Recent",
+            "Open Spaces Folder",
             "Save Space",
             "Save Space As...",
             "Export as PDF...",
             "Exit",
         ]
-        # Separator sits immediately before Exit
+        # Verify separator placement: after Open Spaces Folder, Save Space As..., and before Exit
+        structured = ["---" if a.isSeparator() else a.text() for a in file_actions]
+        assert structured == [
+            "New Space",
+            "Open Space...",
+            "Open Recent",
+            "Open Spaces Folder",
+            "---",
+            "Save Space",
+            "Save Space As...",
+            "---",
+            "Export as PDF...",
+            "---",
+            "Exit",
+        ]
         assert file_actions[-2].isSeparator() is True
         assert file_actions[-1] is window.exit_action
 
         by_label = {a.text(): a for a in non_sep}
         assert by_label["New Space"].shortcut() == QKeySequence("Ctrl+N")
         assert by_label["Open Space..."].shortcut() == QKeySequence("Ctrl+O")
+        assert (
+            by_label["Open Spaces Folder"].statusTip()
+            == "Open the default spaces document directory in your system file manager"
+        )
         assert by_label["Save Space"].shortcut() == QKeySequence("Ctrl+S")
         assert by_label["Save Space As..."].shortcut() == QKeySequence("Ctrl+Shift+S")
         assert by_label["Export as PDF..."].shortcut() == QKeySequence("Ctrl+Shift+P")
@@ -190,5 +211,64 @@ def test_switching_away_from_spaces_cleans_file_menu_and_shortcuts(
             qtbot.keyClick(window, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
             qtbot.wait(20)
             mock_save.assert_not_called()
+    finally:
+        window.close()
+
+
+def test_open_spaces_folder_action_success_and_failure_paths(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """Open Spaces Folder invokes QDesktopServices.openUrl and emits appropriate toasts."""
+    window, mod_mgr = _build_shell_with_modules(
+        qtbot,
+        isolated_runtime_root,
+        ("dashboard", "spaces"),
+    )
+    try:
+        assert window.switch_to_module("spaces") is True
+        module = mod_mgr.get_module("spaces")
+        assert isinstance(module, SpacesModule)
+
+        menu_actions = module.get_menu_actions()
+        file_actions = menu_actions["File"]
+        open_folder_action = next(
+            (a for a in file_actions if not a.isSeparator() and a.text() == "Open Spaces Folder"),
+            None,
+        )
+        assert open_folder_action is not None
+
+        toasts: list[tuple[str, str, str]] = []
+        window._event_bus.toast_requested.connect(
+            lambda title, message, level: toasts.append((title, message, level))
+        )
+
+        expected_dir = isolated_runtime_root / "documents" / "spaces"
+        expected_url = QUrl.fromLocalFile(str(expected_dir.resolve()))
+
+        # Success path
+        with patch.object(QDesktopServices, "openUrl", return_value=True) as mock_open_url:
+            open_folder_action.trigger()
+            mock_open_url.assert_called_once_with(expected_url)
+
+        assert paths.get_spaces_dir() == expected_dir
+        assert expected_dir.is_dir()
+        assert len(toasts) == 1
+        assert toasts[0][0] == "Spaces"
+        assert str(expected_dir) in toasts[0][1]
+        assert toasts[0][2] == "info"
+
+        # Failure path
+        toasts.clear()
+        with patch.object(QDesktopServices, "openUrl", return_value=False) as mock_open_url:
+            open_folder_action.trigger()
+            mock_open_url.assert_called_once_with(expected_url)
+
+        assert len(toasts) == 1
+        assert toasts[0] == (
+            "File System Error",
+            f"Failed to open folder: {expected_dir}",
+            "error",
+        )
     finally:
         window.close()

@@ -47,9 +47,7 @@ class SpacesEngine(BaseEngine):
 
     def get_spaces_dir(self) -> Path:
         """Return ``~/.slotforge/documents/spaces/``, creating it if needed."""
-        spaces_dir = paths.get_documents_dir() / "spaces"
-        spaces_dir.mkdir(parents=True, exist_ok=True)
-        return spaces_dir
+        return paths.get_spaces_dir()
 
     def list_saved_spaces(self) -> list[Path]:
         """Return sorted ``.json`` space files in ``~/.slotforge/documents/spaces/``."""

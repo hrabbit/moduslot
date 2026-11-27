@@ -20,6 +20,7 @@ from slotforge.core.paths import (
     get_module_db_path,
     get_modules_dir,
     get_runtime_root,
+    get_spaces_dir,
     get_themes_dir,
     set_runtime_root,
 )
@@ -58,6 +59,16 @@ def test_helper_path_accessors(isolated_runtime_root: Path) -> None:
     assert get_themes_dir() == isolated_runtime_root / "themes"
     assert get_logs_dir() == isolated_runtime_root / "logs"
     assert get_module_db_path("dashboard") == isolated_runtime_root / "data" / "dashboard.db"
+
+
+def test_get_spaces_dir_resolves_and_creates_directory(isolated_runtime_root: Path) -> None:
+    """get_spaces_dir resolves ~/.slotforge/documents/spaces/ and creates it if missing."""
+    expected = isolated_runtime_root / "documents" / "spaces"
+    assert not expected.exists()
+
+    resolved = get_spaces_dir()
+    assert resolved == expected
+    assert resolved.is_dir()
 
 
 @pytest.mark.parametrize("bad_id", ["", "   ", ".", "..", "../escape", "a/b", "a\\b"])
