@@ -123,11 +123,13 @@ QListWidget#pref_nav_list {
     border: none;
     border-right: 1px solid {{border_subtle}};
     outline: none;
-    padding: 8px 4px;
+    padding: 12px 8px;
 }
 
 QListWidget#pref_nav_list::item {
+    height: 38px;
     padding: 8px 12px;
+    margin: 2px 4px;
     border-radius: 6px;
     color: {{text_secondary}};
     font-weight: 500;

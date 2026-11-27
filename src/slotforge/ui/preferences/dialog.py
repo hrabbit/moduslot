@@ -35,6 +35,8 @@ _ROLE_MODULE_ID = Qt.ItemDataRole.UserRole
 _ROLE_STACK_INDEX = Qt.ItemDataRole.UserRole + 1
 _NAV_ICON_SIZE = QSize(16, 16)
 _NAV_SIDEBAR_WIDTH = 190
+_NAV_ITEM_HEIGHT = 38
+_NAV_SEPARATOR_HEIGHT = 24
 
 
 class PreferencesDialog(QDialog):
@@ -84,7 +86,8 @@ class PreferencesDialog(QDialog):
         self.nav_list.setObjectName("pref_nav_list")
         self.nav_list.setFixedWidth(_NAV_SIDEBAR_WIDTH)
         self.nav_list.setIconSize(_NAV_ICON_SIZE)
-        self.nav_list.setSpacing(2)
+        self.nav_list.setSpacing(4)
+        self.nav_list.setContentsMargins(8, 12, 8, 12)
         self.nav_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.nav_list.setSelectionMode(QListWidget.SelectionMode.SingleSelection)
 
@@ -127,6 +130,9 @@ class PreferencesDialog(QDialog):
         self.apply_button = self.button_box.button(QDialogButtonBox.StandardButton.Apply)
         self.ok_button = self.button_box.button(QDialogButtonBox.StandardButton.Ok)
         self.cancel_button = self.button_box.button(QDialogButtonBox.StandardButton.Cancel)
+        self.apply_button.setText("Apply")
+        self.ok_button.setText("OK")
+        self.cancel_button.setText("Cancel")
 
         self.apply_button.clicked.connect(self.apply_changes)
         self.ok_button.clicked.connect(self._on_ok_clicked)
@@ -156,6 +162,7 @@ class PreferencesDialog(QDialog):
         stack_index = self.stacked_widget.addWidget(widget)
         icon = IconManager.get_icon(icon_name, color_token="text-secondary", size=_NAV_ICON_SIZE)
         item = QListWidgetItem(icon, label)
+        item.setSizeHint(QSize(0, _NAV_ITEM_HEIGHT))
         item.setData(_ROLE_STACK_INDEX, stack_index)
         self.nav_list.addItem(item)
         return stack_index
@@ -164,7 +171,7 @@ class PreferencesDialog(QDialog):
         """Insert a non-selectable visual horizontal separator item into ``nav_list``."""
         separator = QListWidgetItem()
         separator.setFlags(Qt.ItemFlag.NoItemFlags)
-        separator.setSizeHint(QSize(0, 18))
+        separator.setSizeHint(QSize(0, _NAV_SEPARATOR_HEIGHT))
         self.nav_list.addItem(separator)
 
         sep_widget = QWidget(self.nav_list)
@@ -204,8 +211,9 @@ class PreferencesDialog(QDialog):
 
     @override
     def showEvent(self, event: QShowEvent) -> None:
-        """Recalculate module list item layout against active dialog geometry and theme."""
+        """Recalculate list item layouts against active dialog geometry and theme."""
         super().showEvent(event)
+        self.nav_list.doItemsLayout()
         self.modules_tab.module_list.doItemsLayout()
 
     def _collect_module_metadata(self) -> list[ModuleMetadata]:
@@ -290,6 +298,7 @@ class PreferencesDialog(QDialog):
 
             stack_index = self.stacked_widget.addWidget(pref_widget)
             item = QListWidgetItem(module.metadata.name)
+            item.setSizeHint(QSize(0, _NAV_ITEM_HEIGHT))
             item.setData(_ROLE_MODULE_ID, mod_id)
             item.setData(_ROLE_STACK_INDEX, stack_index)
             self.nav_list.addItem(item)

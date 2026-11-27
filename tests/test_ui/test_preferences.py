@@ -915,3 +915,62 @@ def test_modules_tab_item_geometry(
     assert rect1.top() >= rect0.bottom()
     assert not rect0.intersects(rect1)
     dialog.close()
+
+
+def test_preferences_nav_sidebar_spacing_sizing_and_button_labels(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """Nav sidebar has >=4px spacing, >=36px item heights, inset margins, and clean button text."""
+    del isolated_runtime_root
+    bus = EventBus()
+    cfg_mgr = ConfigManager()
+    theme_mgr = ThemeManager()
+    i18n = I18nManager()
+    db_mgr = DatabaseManager()
+    mod_mgr = ModuleManager(event_bus=bus, db_manager=db_mgr, i18n=i18n)
+
+    for mode in ("Dark", "Light"):
+        qss = theme_mgr.compile_qss("Modern", mode)
+        assert "QListWidget#pref_nav_list {" in qss
+        assert "padding: 12px 8px;" in qss
+        assert "QListWidget#pref_nav_list::item {" in qss
+        assert "height: 38px;" in qss
+        assert "margin: 2px 4px;" in qss
+
+    mod_a = _StubModule(ModuleMetadata(id="alpha", name="Alpha", version="1.0.0"), with_prefs=True)
+
+    with (
+        patch.object(mod_mgr, "get_discovered_modules", return_value={}),
+        patch.object(mod_mgr, "get_all_modules", return_value={"alpha": mod_a}),
+    ):
+        dialog = PreferencesDialog(
+            config_manager=cfg_mgr,
+            theme_manager=theme_mgr,
+            i18n=i18n,
+            event_bus=bus,
+            module_manager=mod_mgr,
+        )
+        qtbot.addWidget(dialog)
+
+        # Navigation list spacing and container padding margins
+        assert dialog.nav_list.spacing() >= 4
+        margins = dialog.nav_list.contentsMargins()
+        assert margins.left() == 8
+        assert margins.top() == 12
+        assert margins.right() == 8
+        assert margins.bottom() == 12
+
+        # Core and dynamic navigation items have >= 36px height; separator has 24px height
+        for row in range(dialog.nav_list.count()):
+            item = dialog.nav_list.item(row)
+            if row == dialog.separator_row:
+                assert item.sizeHint().height() == 24
+            else:
+                assert item.sizeHint().height() >= 36
+
+        # Button labels render cleanly without raw GTK mnemonic underscores
+        assert "Cancel" in dialog.cancel_button.text()
+        assert "_Cancel" not in dialog.cancel_button.text()
+        assert dialog.ok_button.text() == "OK"
+        assert dialog.apply_button.text() == "Apply"
