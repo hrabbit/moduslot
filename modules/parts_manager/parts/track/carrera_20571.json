@@ -3,8 +3,14 @@
   "part_number": "20571",
   "name": "Curve 1/60\u00b0",
   "brand": "Carrera",
-  "scale": "1:24",
-  "system_type": "Analogue",
+  "scales": [
+    "1:24",
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Curve",
   "description": "Carrera Curve 1 60-degree turn (R_in=250, R_out=349 mm; edges 200..398 mm).",
   "surface": {

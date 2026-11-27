@@ -3,8 +3,12 @@
   "part_number": "C7014 (CA)",
   "name": "Digital Pit Lane Diverge Left (1:2 Split)",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Digital",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "digital"
+  ],
   "category": "Digital Pit",
   "description": "Scalextric Digital 1:32 left-hand 1:2 pit entry diverger (725.0 mm, 78->156 mm smoothly contoured roadbed) with IR sensor and solenoid flipper.",
   "catalog_sku": "C7014",

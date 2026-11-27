@@ -189,11 +189,11 @@ def test_catalog_filtering_facets_and_selection(isolated_runtime_root: Path) -> 
     carrera_curves = engine.get_catalog({"brand": "carrera", "scale": "1:24", "category": "curve"})
     assert carrera_curves
     assert all(p["brand"].lower() == "carrera" for p in carrera_curves)
-    assert all(p["scale"] == "1:24" for p in carrera_curves)
+    assert all("1:24" in p["scales"] for p in carrera_curves)
 
     digital_parts = engine.get_catalog({"system": "digital"})
     assert digital_parts
-    assert all(p["system_type"].lower() == "digital" for p in digital_parts)
+    assert all("digital" in [s.lower() for s in p["system_types"]] for p in digital_parts)
 
     search_hits = engine.get_catalog({"search": "20577"})
     assert len(search_hits) == 1

@@ -3,8 +3,13 @@
   "part_number": "C8246 (H)",
   "name": "Side-Swipe Squeeze Out (Divergence)",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Analogue",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Chicane",
   "description": "Scalextric Sport 1:32 full-length chicane exit straight (350.0 mm x 156.0 mm). Lane 0 runs straight at x=39.0 mm while Lane 1 expands from x=67.0 mm back out to x=117.0 mm (78.0 mm standard gap) with left-side hazard chevron striping.",
   "catalog_sku": "C8246",

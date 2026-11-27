@@ -277,18 +277,12 @@ def test_all_core_modules_contribute_valid_toolbar_actions(
         bar.set_actions(dash_items)
         assert bar.action_count == 3
 
-        # 2. Parts Manager: Segmented [2D | 3D | Split] | Validate Schema, Reload Catalog, Export
+        # 2. Parts Manager: Segmented [2D | 3D | Split] on toolbar (catalog actions in File/Tools)
         parts_mod = mod_mgr.get_module("parts_manager")
         assert parts_mod is not None
         parts_items = parts_mod.get_toolbar_actions()
+        assert len(parts_items) == 1
         assert isinstance(parts_items[0], SFSegmentedButtonGroup)
-        assert isinstance(parts_items[1], QAction) and parts_items[1].isSeparator()
-        parts_actions = [a for a in parts_items if isinstance(a, QAction) and not a.isSeparator()]
-        assert [a.text() for a in parts_actions] == [
-            "Validate Schema",
-            "Reload Catalog",
-            "Export Sheet",
-        ]
         # Exclusive segmented button group check
         seg_group = parts_items[0]
         btn_2d = seg_group.button("2d")
@@ -302,10 +296,11 @@ def test_all_core_modules_contribute_valid_toolbar_actions(
         btn_3d.click()
         assert btn_3d.isChecked() and not btn_2d.isChecked() and not btn_split.isChecked()
 
-        # Exercise Export Sheet action
-        parts_actions[2].trigger()
+        # Exercise relocated Export as SlotForge part action via get_menu_actions()
+        file_actions = parts_mod.get_menu_actions()["File"]
+        file_actions[1].trigger()
         bar.set_actions(parts_items)
-        assert bar.action_count == 4
+        assert bar.action_count == 1
     finally:
         mod_mgr.teardown_all()
         db_mgr.close_all()

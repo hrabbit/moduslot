@@ -3,8 +3,13 @@
   "part_number": "C8228 (BD)",
   "name": "Outer Curve Border R2 45\u00b0",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Analogue",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Border",
   "description": "Scalextric Sport 1:32 Radius 2 45-degree outer track drift border (R_in=448.0, R_out=493.0 mm, 45.0 mm shoulder width, stamped 'BD').",
   "catalog_sku": "C8228",

@@ -3,8 +3,14 @@
   "part_number": "20573",
   "name": "Curve 3/30\u00b0",
   "brand": "Carrera",
-  "scale": "1:24",
-  "system_type": "Analogue",
+  "scales": [
+    "1:24",
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Curve",
   "description": "Carrera Curve 3 30-degree turn (R_in=646, R_out=745 mm; edges 596..794 mm).",
   "surface": {

@@ -405,7 +405,7 @@ def test_main_window_single_dynamic_dock_below_ribbon_with_bundled_modules(
         assert dock_top_left.y() >= toolbar_bottom_y
         # Button bar spans full horizontal width across workspace and dock
         assert window.button_bar.width() >= dock_top_left.x() + window.module_dock.width()
-        assert window.button_bar.action_count == 4
+        assert window.button_bar.action_count == 1
 
         # Switch to dashboard -> hidden
         assert window.set_active_module("dashboard") is True

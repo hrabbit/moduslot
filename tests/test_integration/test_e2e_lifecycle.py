@@ -82,7 +82,7 @@ def test_e2e_non_destructive_sidebar_navigation(
             assert window.workspace_stack.currentWidget() is parts_view
             assert window.module_dock.isVisible() is True
             assert window.module_dock.windowTitle() == "Technical Specifications"
-            assert window.button_bar.action_count == 4
+            assert window.button_bar.action_count == 1
 
             # Click Dashboard tile again — same view instances, never re-instantiated
             dash_btn = window.nav_sidebar._buttons["dashboard"]

@@ -3,8 +3,13 @@
   "part_number": "C8236 (T)",
   "name": "Short Straight 78mm",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Analogue",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Straight",
   "description": "Scalextric Sport 1:32 short straight (78.0 mm = exact lane pitch, stamped 'T').",
   "catalog_sku": "C8236",

@@ -3,8 +3,12 @@
   "part_number": "AFX-70605",
   "name": "15\" Power Terminal Track (381.0 mm)",
   "brand": "Tomy AFX",
-  "scale": "1:64",
-  "system_type": "Analogue",
+  "scales": [
+    "1:64"
+  ],
+  "system_types": [
+    "analogue"
+  ],
   "category": "Terminal Track",
   "description": "Tomy AFX 1:64 HO 15\" (381.0 mm) power terminal track with dual power taps and controller jacks.",
   "surface": {

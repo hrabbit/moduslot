@@ -3,8 +3,13 @@
   "part_number": "30373-A",
   "name": "Chicane Entry Squeeze (30373-A)",
   "brand": "Carrera",
-  "scale": "1:24",
-  "system_type": "Digital",
+  "scales": [
+    "1:24",
+    "1:32"
+  ],
+  "system_types": [
+    "digital"
+  ],
   "category": "Assembly Sub-Component",
   "description": "Section A of Carrera 30373 chicane set (345.0 mm, 99->45 mm lane squeeze).",
   "catalog_sku": "30373",

@@ -3,8 +3,12 @@
   "part_number": "42004",
   "name": "Digital 143 Lane Changer Right 342mm",
   "brand": "Carrera GO!!!",
-  "scale": "1:43",
-  "system_type": "Digital",
+  "scales": [
+    "1:43"
+  ],
+  "system_types": [
+    "digital"
+  ],
   "category": "Digital Lane Changer",
   "description": "Carrera Digital 143 1:43 right lane changer (342.0 mm) with IR sensor at y=65 mm and solenoid flipper at y=110 mm.",
   "surface": {

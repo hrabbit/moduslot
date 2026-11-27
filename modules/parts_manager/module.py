@@ -21,7 +21,7 @@ from slotforge.core.i18n import get_i18n
 from slotforge.modules.base import BaseEngine, BaseModule, BaseView
 from slotforge.services.db import DatabaseManager
 from slotforge.services.event_bus import EventBus, get_event_bus
-from slotforge.ui.button_bar import SFSegmentedButtonGroup, make_toolbar_separator
+from slotforge.ui.button_bar import SFSegmentedButtonGroup
 
 _I18N_DIR = Path(__file__).resolve().parent / "i18n"
 
@@ -111,15 +111,29 @@ class PartsManagerModule(BaseModule):
             event_bus=self._event_bus,
         )
 
+    def get_menu_actions(self) -> dict[str, list[QAction]]:
+        """Contribute module actions to the host ``File``, ``Tools``, and ``View`` menus."""
+        menus: dict[str, list[QAction]] = {}
+        if isinstance(self._view, PartsManagerView):
+            menus["File"] = [
+                self._view.action_reload_catalog,
+                self._view.action_export_part,
+                self._view.action_export_pdf,
+            ]
+            menus["Tools"] = [
+                self._view.action_validate_part,
+            ]
+        if self._dock is not None:
+            if self._dock_toggle_action is None:
+                self._dock_toggle_action = QAction("Technical Specifications", self._dock)
+                self._dock_toggle_action.setCheckable(True)
+                self._dock_toggle_action.setProperty("slotforge_dock_toggle", True)
+            menus["View"] = [self._dock_toggle_action]
+        return menus
+
     def get_menu_items(self) -> dict[str, list[QAction]]:
-        """Register the module's side dock toggle action under the ``View`` menu."""
-        if self._dock is None:
-            return {}
-        if self._dock_toggle_action is None:
-            self._dock_toggle_action = QAction("Technical Specifications", self._dock)
-            self._dock_toggle_action.setCheckable(True)
-            self._dock_toggle_action.setProperty("slotforge_dock_toggle", True)
-        return {"View": [self._dock_toggle_action]}
+        """Backward-compatible alias for ``get_menu_actions()``."""
+        return self.get_menu_actions()
 
     def _ensure_view_mode_group(self, view: PartsManagerView) -> SFSegmentedButtonGroup:
         """Create and wire the mutually exclusive segmented button group for view modes."""
@@ -155,17 +169,11 @@ class PartsManagerModule(BaseModule):
         return group
 
     def get_toolbar_actions(self) -> list[QAction | QWidget]:
-        """Return segmented view-mode group and catalog utility actions for the button bar."""
+        """Return the segmented view-mode group for the top button bar."""
         if not isinstance(self._view, PartsManagerView):
             return []
         view_mode_group = self._ensure_view_mode_group(self._view)
-        return [
-            view_mode_group,
-            make_toolbar_separator(self._view),
-            self._view.action_validate_part,
-            self._view.action_reload_catalog,
-            self._view.action_export_sheet,
-        ]
+        return [view_mode_group]
 
     def create_engine(self) -> BaseEngine:
         """Instantiate the background ``PartsManagerEngine``."""

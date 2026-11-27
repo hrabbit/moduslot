@@ -3,8 +3,13 @@
   "part_number": "C8210",
   "name": "90\u00b0 Crossover Intersection (Asymmetric)",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Analogue",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Crossover",
   "description": "Scalextric Sport 1:32 asymmetric 90-degree crossover (409 mm x 409 mm: South arm 253.0 mm, North arm 156.0 mm, West/East arms 204.5 mm) with 4 isolated planar crossing nodes.",
   "catalog_sku": "C8210",

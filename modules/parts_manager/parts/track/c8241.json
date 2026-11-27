@@ -3,8 +3,13 @@
   "part_number": "C8241",
   "name": "Start / Finish Grid Straight 350mm",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Analogue",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Start/Finish",
   "description": "Scalextric Sport 1:32 start/finish grid straight (350.0 mm) with chequered grid markings.",
   "surface": {

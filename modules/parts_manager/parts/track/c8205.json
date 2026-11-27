@@ -3,8 +3,13 @@
   "part_number": "C8205",
   "name": "Standard Straight 350mm",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Analogue",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Straight",
   "description": "Scalextric Sport 1:32 standard dual-lane straight (350.0 mm).",
   "surface": {

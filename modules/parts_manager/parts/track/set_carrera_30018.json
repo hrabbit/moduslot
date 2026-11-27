@@ -4,8 +4,13 @@
   "set_number": "30018",
   "name": "Digital 132 DTM Bull and Horses Set",
   "brand": "Carrera",
-  "scale": "1:24",
-  "system_type": "Digital",
+  "scales": [
+    "1:24",
+    "1:32"
+  ],
+  "system_types": [
+    "digital"
+  ],
   "description": "Carrera Digital 132 DTM boxed race set built on 1:24 wide-track (198.0 mm) geometry with Control Unit powerbase and 690.0 mm double lane changer.",
   "packaging": {
     "box_length_mm": 740.0,

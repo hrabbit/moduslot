@@ -3,8 +3,13 @@
   "part_number": "C8278 (V)",
   "name": "Radius 1 Curve 22.5\u00b0",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Analogue",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Curve",
   "description": "Scalextric Sport 1:32 R1 22.5-degree half-curve (R_in=175.0, R_out=253.0 mm, stamped 'V').",
   "catalog_sku": "C8278",

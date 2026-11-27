@@ -3,8 +3,13 @@
   "part_number": "C8505 (SA)",
   "name": "Extra Long Straight 584mm",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Analogue",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Straight",
   "description": "Scalextric Sport 1:32 extra-long straight (584.0 mm = C8205 + 3x C8236, stamped 'SA').",
   "catalog_sku": "C8505",

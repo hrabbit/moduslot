@@ -3,8 +3,14 @@
   "part_number": "20574",
   "name": "High-Banked Curve 1/30\u00b0",
   "brand": "Carrera",
-  "scale": "1:24",
-  "system_type": "Analogue",
+  "scales": [
+    "1:24",
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Banked Curve",
   "description": "Carrera High-Banked Curve 1 30-degree turn.",
   "surface": {

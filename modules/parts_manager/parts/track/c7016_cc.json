@@ -3,8 +3,12 @@
   "part_number": "C7016 (CC)",
   "name": "Single-Lane Half Straight 175mm",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Digital",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "digital"
+  ],
   "category": "Single-Lane Straight",
   "description": "Scalextric Sport Digital 1:32 single-lane half straight (175.0 mm x 78.0 mm, stamped 'CC').",
   "catalog_sku": "C7016",

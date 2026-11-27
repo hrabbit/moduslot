@@ -3,8 +3,12 @@
   "part_number": "AFX-70604",
   "name": "3\" Straight (76.2 mm)",
   "brand": "Tomy AFX",
-  "scale": "1:64",
-  "system_type": "Analogue",
+  "scales": [
+    "1:64"
+  ],
+  "system_types": [
+    "analogue"
+  ],
   "category": "Straight",
   "description": "Tomy AFX 1:64 HO 3\" (76.2 mm) filler straight.",
   "surface": {

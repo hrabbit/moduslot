@@ -3,8 +3,13 @@
   "part_number": "C8201 (J)",
   "name": "Hairpin Curve 90\u00b0 (R1)",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Analogue",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Hairpin",
   "description": "Scalextric Sport 1:32 hairpin 90-degree R1 curve (R_in=175.0, R_out=253.0 mm, stamped 'J') with rumble strip borders.",
   "catalog_sku": "C8201",

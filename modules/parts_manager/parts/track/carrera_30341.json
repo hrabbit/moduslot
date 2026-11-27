@@ -3,8 +3,13 @@
   "part_number": "30341",
   "name": "Single-Lane Pit Straight 345mm",
   "brand": "Carrera",
-  "scale": "1:24",
-  "system_type": "Digital",
+  "scales": [
+    "1:24",
+    "1:32"
+  ],
+  "system_types": [
+    "digital"
+  ],
   "category": "Digital Pit",
   "description": "Carrera Digital 124/132 single-lane pit straight extension (99.0 mm x 345.0 mm).",
   "surface": {

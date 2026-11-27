@@ -231,6 +231,13 @@ class BaseModule(ABC):
         """
         return {}
 
+    def get_menu_actions(self) -> dict[str, list[QAction]]:
+        """Return dynamic menu actions keyed by top-level menu name (e.g. ``'File'``, ``'Tools'``).
+
+        Defaults to ``get_menu_items()`` for backward compatibility with existing modules.
+        """
+        return self.get_menu_items()
+
     def get_toolbar_actions(self) -> list[QAction | QWidget]:
         """Return ordered actions, widgets, or separators to populate the top button bar.
 

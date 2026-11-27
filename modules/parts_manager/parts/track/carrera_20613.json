@@ -3,8 +3,14 @@
   "part_number": "20613",
   "name": "Hairpin Curve 180\u00b0 (C1)",
   "brand": "Carrera",
-  "scale": "1:24",
-  "system_type": "Analogue",
+  "scales": [
+    "1:24",
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Hairpin",
   "description": "Carrera 1:24 180-degree Curve 1 hairpin turn section.",
   "surface": {

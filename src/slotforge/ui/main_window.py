@@ -164,7 +164,7 @@ class MainWindow(QMainWindow):
             QKeySequence.StandardKey.Save,
             fallback="Ctrl+S",
         )
-        file_menu.addSeparator()
+        self._file_exit_separator = file_menu.addSeparator()
         self.exit_action = file_menu.addAction("Exit")
         self._register_global_shortcut(
             self.exit_action,
@@ -572,18 +572,26 @@ class MainWindow(QMainWindow):
                 menu.removeAction(action)
         self._injected_menu_actions.clear()
 
-    def _inject_module_menu_items(self, module_id: str) -> None:
-        """Query the active module's ``get_menu_items()`` and inject actions into shell menus."""
+    def _update_module_menus(self, module_id: str) -> None:
+        """Query the active module's ``get_menu_actions()`` and inject actions into shell menus."""
         self._clear_injected_menu_actions()
         module = self._module_manager.get_module(module_id)
         injected_view_separator = False
 
         if module is not None:
-            menu_items = module.get_menu_items()
+            menu_items = module.get_menu_actions()
             for menu_name, actions in menu_items.items():
                 target_menu = self._menus.get(menu_name)
                 if target_menu is None or not actions:
                     continue
+                if menu_name == "File" and shiboken6.isValid(self._file_exit_separator):
+                    separator = target_menu.insertSeparator(self._file_exit_separator)
+                    self._injected_menu_actions.append((target_menu, separator))
+                    for action in actions:
+                        target_menu.insertAction(self._file_exit_separator, action)
+                        self._injected_menu_actions.append((target_menu, action))
+                    continue
+
                 separator = target_menu.addSeparator()
                 self._injected_menu_actions.append((target_menu, separator))
                 if target_menu is self.view_menu:
@@ -615,6 +623,10 @@ class MainWindow(QMainWindow):
             self._injected_menu_actions.append((self.view_menu, dock_action))
             self._active_dock_toggle_action = dock_action
 
+    def _inject_module_menu_items(self, module_id: str) -> None:
+        """Backward-compatible alias for ``_update_module_menus()``."""
+        self._update_module_menus(module_id)
+
     def switch_to_module(self, module_id: str) -> bool:
         """Switch the active central view non-destructively and update ribbon/dock."""
         view = self._module_manager.get_view(module_id)
@@ -638,7 +650,7 @@ class MainWindow(QMainWindow):
         self._apply_configured_toolbar_style()
         self.button_bar.refresh_icons()
         self._update_module_dock(module_id, view)
-        self._inject_module_menu_items(module_id)
+        self._update_module_menus(module_id)
 
         if module_id in self.nav_sidebar.module_ids:
             self.nav_sidebar.set_active_module(module_id)

@@ -3,8 +3,14 @@
   "part_number": "20572",
   "name": "Curve 2/30\u00b0",
   "brand": "Carrera",
-  "scale": "1:24",
-  "system_type": "Analogue",
+  "scales": [
+    "1:24",
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Curve",
   "description": "Carrera Curve 2 30-degree turn (R_in=448, R_out=547 mm; edges 398..596 mm).",
   "surface": {

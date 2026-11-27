@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from modules.parts_manager.validator import format_scales, format_system_types
 from slotforge.core.theme import ThemeManager, get_theme_manager
 from slotforge.ui.icons import IconManager, get_icon_manager
 
@@ -80,7 +81,7 @@ class PartsSpecificationsDock(QWidget):
         header_layout.addWidget(self.qualified_id_label)
 
         self.metadata_label = QLabel(
-            "Part #: — | Brand: — | Scale: — | Category: — | System: —",
+            "Part #: — | Brand: — | Scales: — | Category: — | System: —",
             self.header_card,
         )
         self.metadata_label.setWordWrap(True)
@@ -254,7 +255,7 @@ class PartsSpecificationsDock(QWidget):
         self._current_part = None
         self.part_title_label.setText("No Part Selected")
         self.qualified_id_label.setText("Qualified ID: —")
-        self.metadata_label.setText("Part #: — | Brand: — | Scale: — | Category: — | System: —")
+        self.metadata_label.setText("Part #: — | Brand: — | Scales: — | Category: — | System: —")
 
     def set_part(self, part: dict[str, Any] | None) -> None:
         """Populate the part metadata card from ``part``."""
@@ -269,14 +270,14 @@ class PartsSpecificationsDock(QWidget):
         brand = str(part.get("brand", "Unknown"))
         part_num = str(part.get("part_number", part.get("id", "")))
         name = str(part.get("name", part_num))
-        scale = str(part.get("scale", "—"))
+        scales = format_scales(part)
         category = str(part.get("category", "—"))
-        system = str(part.get("system_type", "Analogue"))
+        system = format_system_types(part)
         qualified_id = str(part.get("qualified_id", part.get("id", "—")))
 
         self.part_title_label.setText(f"{brand} {part_num} — {name}")
         self.qualified_id_label.setText(f"Qualified ID: {qualified_id}")
         self.metadata_label.setText(
-            f"Part #: {part_num} | Brand: {brand} | Scale: {scale} | "
+            f"Part #: {part_num} | Brand: {brand} | Scales: {scales} | "
             f"Category: {category} | System: {system}"
         )

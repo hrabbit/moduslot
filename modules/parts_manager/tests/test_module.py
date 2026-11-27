@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QButtonGroup, QDockWidget, QPushButton, QToolButton
 from pytestqt.qtbot import QtBot
 
@@ -123,11 +122,10 @@ def test_parts_manager_toolbar_segmented_view_mode_group(
         assert module.view.schematics_section.findChildren(QToolButton) == []
 
         items = module.get_toolbar_actions()
-        assert len(items) == 5
+        assert len(items) == 1
         segmented = items[0]
         assert isinstance(segmented, SFSegmentedButtonGroup)
         assert module.view_mode_group is segmented
-        assert isinstance(items[1], QAction) and items[1].isSeparator()
 
         # Mount in SFButtonBar and verify button group exclusivity & segment positions
         bar = SFButtonBar()

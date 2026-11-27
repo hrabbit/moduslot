@@ -3,8 +3,12 @@
   "part_number": "61618",
   "name": "Mechanical Crossover 342mm",
   "brand": "Carrera GO!!!",
-  "scale": "1:43",
-  "system_type": "Analogue",
+  "scales": [
+    "1:43"
+  ],
+  "system_types": [
+    "analogue"
+  ],
   "category": "Crossover",
   "description": "Carrera GO!!! 1:43 mechanical crossover straight (342.0 mm) swapping Lane 0 and Lane 1.",
   "surface": {

@@ -3,8 +3,13 @@
   "part_number": "C7018 (D)",
   "name": "Grid Start Line Half Straight 175mm",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Analogue",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Start/Finish",
   "description": "Scalextric Sport 1:32 grid start line half straight (175.0 mm x 156.0 mm, stamped 'D').",
   "catalog_sku": "C7018",

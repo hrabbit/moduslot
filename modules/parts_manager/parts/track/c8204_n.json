@@ -3,8 +3,13 @@
   "part_number": "C8204 (N)",
   "name": "Radius 3 Curve 22.5\u00b0",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Analogue",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Curve",
   "description": "Scalextric Sport 1:32 R3 22.5-degree curve (R_in=487.0, R_out=565.0 mm, stamped 'N').",
   "catalog_sku": "C8204",

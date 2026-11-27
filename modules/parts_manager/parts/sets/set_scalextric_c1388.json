@@ -4,8 +4,12 @@
   "set_number": "C1388",
   "name": "ARC PRO Sunset Speedway Race Set",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Digital",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "digital"
+  ],
   "description": "Scalextric 1:32 Digital ARC PRO Sunset Speedway boxed set featuring 3 wireless controllers, 3 digital supercars, digital pit lane diverge/merge units, and a 6.81 m extended road course.",
   "packaging": {
     "box_length_mm": 838.2,

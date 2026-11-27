@@ -3,8 +3,13 @@
   "part_number": "C8235 (S)",
   "name": "Radius 4 Curve 22.5\u00b0",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Analogue",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Curve",
   "description": "Scalextric Sport 1:32 R4 22.5-degree outer curve (R_in=643.0, R_out=721.0 mm, stamped 'S').",
   "catalog_sku": "C8235",

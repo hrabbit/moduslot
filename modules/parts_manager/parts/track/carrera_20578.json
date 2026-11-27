@@ -3,8 +3,14 @@
   "part_number": "20578",
   "name": "Curve 4/15\u00b0",
   "brand": "Carrera",
-  "scale": "1:24",
-  "system_type": "Analogue",
+  "scales": [
+    "1:24",
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Curve",
   "description": "Carrera Curve 4 15-degree turn (R_in=844, R_out=943 mm; edges 794..992 mm).",
   "surface": {

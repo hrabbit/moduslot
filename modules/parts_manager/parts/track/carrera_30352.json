@@ -3,8 +3,13 @@
   "part_number": "30352",
   "name": "Digital Control Unit Powerbase 345mm",
   "brand": "Carrera",
-  "scale": "1:24",
-  "system_type": "Digital",
+  "scales": [
+    "1:24",
+    "1:32"
+  ],
+  "system_types": [
+    "digital"
+  ],
   "category": "Powerbase",
   "description": "Carrera Digital 124/132 Control Unit powerbase straight (345.0 mm x 198.0 mm) with dual IR start/finish sensors.",
   "surface": {

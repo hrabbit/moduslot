@@ -3,8 +3,13 @@
   "part_number": "30373",
   "name": "Chicane Set (3-Piece Assembly, 1035mm)",
   "brand": "Carrera",
-  "scale": "1:24",
-  "system_type": "Digital",
+  "scales": [
+    "1:24",
+    "1:32"
+  ],
+  "system_types": [
+    "digital"
+  ],
   "category": "Chicane",
   "description": "Carrera Digital 124/132 3-piece compound chicane assembly (1035.0 mm total): 30373-A entry squeeze (99->45 mm gap), 30373-B mid bottleneck (45 mm gap), and 30373-C exit expansion (45->99 mm gap).",
   "assembly_info": {

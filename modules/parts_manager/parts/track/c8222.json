@@ -3,8 +3,13 @@
   "part_number": "C8222",
   "name": "Analogue Powerbase Straight 350mm",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Analogue",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Powerbase",
   "description": "Scalextric Sport 1:32 analogue powerbase straight (350.0 mm) with twin 3.5mm controller jacks and DC power socket.",
   "surface": {

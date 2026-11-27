@@ -4,8 +4,12 @@
   "set_number": "C1374",
   "name": "ARC PRO Platinum GT Set",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Digital",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "digital"
+  ],
   "description": "Scalextric 1:32 Digital ARC PRO Platinum GT boxed set featuring wireless app-based race management, twin double lane changers, and a 9.18 m flowing GT circuit.",
   "packaging": {
     "box_length_mm": 710.0,

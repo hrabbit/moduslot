@@ -3,8 +3,13 @@
   "part_number": "30356-OUT",
   "name": "Digital Pit Exit Merger (2:1 Merge)",
   "brand": "Carrera",
-  "scale": "1:24",
-  "system_type": "Digital",
+  "scales": [
+    "1:24",
+    "1:32"
+  ],
+  "system_types": [
+    "digital"
+  ],
   "category": "Digital Pit",
   "description": "Carrera Digital 124/132 pit exit merger (345.0 mm, 297->198 mm) with passive trailing flipper at y=205 mm.",
   "surface": {

@@ -3,8 +3,13 @@
   "part_number": "C8203 (E)",
   "name": "Radius 2 Curve 22.5\u00b0",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Analogue",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Curve",
   "description": "Scalextric Sport 1:32 R2 22.5-degree half-curve (R_in=331.0, R_out=409.0 mm, stamped 'E').",
   "catalog_sku": "C8203",

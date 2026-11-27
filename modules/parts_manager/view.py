@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import shiboken6
@@ -15,6 +16,7 @@ from PySide6.QtGui import (
     QColor,
     QDesktopServices,
     QFont,
+    QKeySequence,
     QPainter,
     QPainterPath,
     QPaintEvent,
@@ -24,6 +26,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -41,6 +44,7 @@ from PySide6.QtWidgets import (
 
 from modules.parts_manager.dock import PartsSpecificationsDock
 from modules.parts_manager.engine import PartsManagerEngine
+from modules.parts_manager.exporters.pdf_exporter import export_part_to_pdf
 from modules.parts_manager.geometry import geometry_from_dict
 from slotforge.core.theme import ThemeManager, get_theme_manager
 from slotforge.modules.base import BaseView
@@ -1058,10 +1062,19 @@ class PartsManagerView(BaseView):
         self.category_filter.addItem("All Categories")
         self.category_filter.currentTextChanged.connect(self._apply_filters)
 
+        self.system_filter = QComboBox(nav_panel)
+        self.system_filter.addItem("All Systems")
+        self.system_filter.currentTextChanged.connect(self._apply_filters)
+
         filter_row.addWidget(self.brand_filter)
         filter_row.addWidget(self.scale_filter)
         nav_layout.addLayout(filter_row)
-        nav_layout.addWidget(self.category_filter)
+
+        filter_row_2 = QHBoxLayout()
+        filter_row_2.setSpacing(4)
+        filter_row_2.addWidget(self.category_filter)
+        filter_row_2.addWidget(self.system_filter)
+        nav_layout.addLayout(filter_row_2)
 
         self.catalog_tree = QTreeWidget(nav_panel)
         self.catalog_tree.setObjectName("CatalogTree")
@@ -1271,6 +1284,7 @@ class PartsManagerView(BaseView):
         self.view_mode_action_group.addAction(self.action_view_split)
 
         self.action_reload_catalog = QAction("Reload Catalog", self)
+        self.action_reload_catalog.setShortcut(QKeySequence("Ctrl+R"))
         self.action_reload_catalog.setProperty("sf_icon_name", "reload_catalog")
         self.action_reload_catalog.triggered.connect(self.reload_catalog)
 
@@ -1278,9 +1292,14 @@ class PartsManagerView(BaseView):
         self.action_validate_part.setProperty("sf_icon_name", "validate_schema")
         self.action_validate_part.triggered.connect(self.validate_selected_part)
 
-        self.action_export_sheet = QAction("Export Sheet", self)
-        self.action_export_sheet.setProperty("sf_icon_name", "file_export")
-        self.action_export_sheet.triggered.connect(self.export_selected_part_sheet)
+        self.action_export_part = QAction("Export as SlotForge part...", self)
+        self.action_export_part.setProperty("sf_icon_name", "file_export")
+        self.action_export_part.triggered.connect(self.export_selected_part_sheet)
+        self.action_export_sheet = self.action_export_part
+
+        self.action_export_pdf = QAction("Export as PDF...", self)
+        self.action_export_pdf.setProperty("sf_icon_name", "file_export")
+        self.action_export_pdf.triggered.connect(lambda: self.export_selected_part_pdf())
 
         self.action_open_user_folder = QAction("Open User Parts Folder", self)
         self.action_open_user_folder.setProperty("sf_icon_name", "file_open")
@@ -1297,7 +1316,8 @@ class PartsManagerView(BaseView):
         self.action_view_split.setIcon(icon_mgr.get_icon("view_split"))
         self.action_reload_catalog.setIcon(icon_mgr.get_icon("reload_catalog"))
         self.action_validate_part.setIcon(icon_mgr.get_icon("validate_schema"))
-        self.action_export_sheet.setIcon(icon_mgr.get_icon("file_export"))
+        self.action_export_part.setIcon(icon_mgr.get_icon("file_export"))
+        self.action_export_pdf.setIcon(icon_mgr.get_icon("file_export"))
         self.action_open_user_folder.setIcon(icon_mgr.get_icon("file_open"))
 
     def get_ribbon_groups(self) -> list[dict[str, Any]]:
@@ -1361,6 +1381,7 @@ class PartsManagerView(BaseView):
         self._sync_combo(self.brand_filter, "All Brands", facets["brands"])
         self._sync_combo(self.scale_filter, "All Scales", facets["scales"])
         self._sync_combo(self.category_filter, "All Categories", facets["categories"])
+        self._sync_combo(self.system_filter, "All Systems", facets["systems"])
         self._apply_filters()
 
     def _sync_combo(self, combo: QComboBox, all_label: str, values: list[str]) -> None:
@@ -1392,6 +1413,10 @@ class PartsManagerView(BaseView):
         if category and category != "All Categories":
             criteria["category"] = category
 
+        system = self.system_filter.currentText()
+        if system and system != "All Systems":
+            criteria["system"] = system
+
         parts = self._parts_engine.get_catalog(criteria or None)
         self._populate_tree(parts)
 
@@ -1399,14 +1424,26 @@ class PartsManagerView(BaseView):
         self.catalog_tree.blockSignals(True)
         self.catalog_tree.clear()
 
+        active_scale_filter = self.scale_filter.currentText()
+        filter_single_scale = active_scale_filter if active_scale_filter != "All Scales" else None
+
         hierarchy: dict[str, dict[str, dict[str, list[dict[str, Any]]]]] = {}
         for part in parts:
             brand = str(part.get("brand", "Unknown"))
-            scale = str(part.get("scale", "Unknown"))
             category = str(part.get("category", "Uncategorized"))
-            hierarchy.setdefault(brand, {}).setdefault(scale, {}).setdefault(category, []).append(
-                part
-            )
+            raw_scales = part.get("scales")
+            if isinstance(raw_scales, list) and raw_scales:
+                scales = [str(s).strip() for s in raw_scales if str(s).strip()]
+            else:
+                legacy_scale = str(part.get("scale", "Unknown")).strip()
+                scales = [legacy_scale or "Unknown"]
+
+            for scale in scales:
+                if filter_single_scale is not None and scale.lower() != filter_single_scale.lower():
+                    continue
+                hierarchy.setdefault(brand, {}).setdefault(scale, {}).setdefault(
+                    category, []
+                ).append(part)
 
         first_leaf: QTreeWidgetItem | None = None
         for brand in sorted(hierarchy.keys()):
@@ -1775,6 +1812,62 @@ class PartsManagerView(BaseView):
             self._event_bus.toast_requested.emit(
                 "Export Sheet",
                 f"Exported specification sheet to {target.name}.",
+                "success",
+            )
+        return str(target)
+
+    def export_selected_part_pdf(self, output_path: Path | str | None = None) -> str | None:
+        """Export the currently selected part to a single-page vector PDF datasheet."""
+        if self._selected_part is None:
+            if self._event_bus is not None:
+                self._event_bus.toast_requested.emit(
+                    "Export PDF",
+                    "Select a part before exporting to PDF.",
+                    "warning",
+                )
+            return None
+
+        target: Path
+        if output_path is not None:
+            target = Path(output_path)
+        else:
+            sku = str(
+                self._selected_part.get("catalog_sku")
+                or self._selected_part.get("part_number")
+                or self._selected_part.get("id", "part")
+            ).replace(":", "_")
+            safe_name = "".join(
+                ch if ch.isalnum() or ch in {"-", "_"} else "_"
+                for ch in str(self._selected_part.get("name", "part"))
+            ).strip("_")
+            default_name = f"{sku}_{safe_name}.pdf" if safe_name else f"{sku}.pdf"
+            selected_file, _ = QFileDialog.getSaveFileName(
+                self,
+                "Export Part as PDF",
+                default_name,
+                "PDF Files (*.pdf)",
+            )
+            if not selected_file:
+                return None
+            target = Path(selected_file)
+
+        if target.suffix.lower() != ".pdf":
+            target = target.with_suffix(".pdf")
+
+        ok = export_part_to_pdf(self._selected_part, target)
+        if not ok:
+            if self._event_bus is not None:
+                self._event_bus.toast_requested.emit(
+                    "Export PDF",
+                    f"Failed to export PDF to {target.name}.",
+                    "error",
+                )
+            return None
+
+        if self._event_bus is not None:
+            self._event_bus.toast_requested.emit(
+                "Export PDF",
+                f"Exported part datasheet to {target.name}.",
                 "success",
             )
         return str(target)

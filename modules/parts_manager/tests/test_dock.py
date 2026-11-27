@@ -32,7 +32,8 @@ def test_dock_metadata_card_without_bundled_badge_and_clear(
     assert "20577" in dock.part_title_label.text()
     assert "20577" in dock.qualified_id_label.text()
     assert "Part #: 20577" in dock.metadata_label.text()
-    assert "1:24" in dock.metadata_label.text()
+    assert "Scales: 1:24, 1:32" in dock.metadata_label.text()
+    assert "System: analogue, digital" in dock.metadata_label.text()
 
     # The "Bundled" badge/box must not exist anywhere in the dock
     assert not hasattr(dock, "origin_badge")

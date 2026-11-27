@@ -3,8 +3,13 @@
   "part_number": "30362",
   "name": "Curved Lane Changer C1/60\u00b0 Out-to-In Left",
   "brand": "Carrera",
-  "scale": "1:24",
-  "system_type": "Digital",
+  "scales": [
+    "1:24",
+    "1:32"
+  ],
+  "system_types": [
+    "digital"
+  ],
   "category": "Digital Curved Lane Changer",
   "description": "Carrera Digital 124/132 2-piece compound Curved Lane Changer C1/60\u00b0 Out-to-In Left: 30362-A (345.0 mm straight with IR sensor at y=80 mm & flipper at y=140 mm) + 30362-B (Curve 1 60-degree crossover exit) joined at y=345.0 mm.",
   "assembly_info": {

@@ -3,8 +3,13 @@
   "part_number": "30365-B",
   "name": "Curved Lane Changer Exit Curve 1/60\u00b0 (30365-B)",
   "brand": "Carrera",
-  "scale": "1:24",
-  "system_type": "Digital",
+  "scales": [
+    "1:24",
+    "1:32"
+  ],
+  "system_types": [
+    "digital"
+  ],
   "category": "Assembly Sub-Component",
   "description": "Modular Section B of Carrera 30365: Curve 1 60-degree crossover exit section.",
   "catalog_sku": "30365",

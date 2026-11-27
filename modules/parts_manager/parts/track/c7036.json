@@ -3,8 +3,12 @@
   "part_number": "C7036",
   "name": "Digital Double Lane Changer (X-Changer)",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Digital",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "digital"
+  ],
   "category": "Digital Lane Changer",
   "description": "Scalextric Digital 1:32 double lane changer (525.0 mm) with 2 IR sensors (y=80) and 2 bi-stable solenoid flippers (y=150).",
   "surface": {

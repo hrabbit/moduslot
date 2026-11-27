@@ -3,8 +3,13 @@
   "part_number": "30373-B",
   "name": "Chicane Mid Bottleneck (30373-B)",
   "brand": "Carrera",
-  "scale": "1:24",
-  "system_type": "Digital",
+  "scales": [
+    "1:24",
+    "1:32"
+  ],
+  "system_types": [
+    "digital"
+  ],
   "category": "Assembly Sub-Component",
   "description": "Section B of Carrera 30373 chicane set (345.0 mm straight bottleneck, 45 mm gap).",
   "catalog_sku": "30373",

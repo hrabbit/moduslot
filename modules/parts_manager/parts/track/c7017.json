@@ -3,8 +3,12 @@
   "part_number": "C7017",
   "name": "Single-Lane Curve R3 22.5\u00b0",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Digital",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "digital"
+  ],
   "category": "Single-Lane Curve",
   "description": "Scalextric Sport Digital 1:32 single-lane 22.5-degree curve (R=565.0 mm, width 78.0 mm).",
   "surface": {

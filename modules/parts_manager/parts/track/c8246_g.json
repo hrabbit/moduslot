@@ -3,8 +3,13 @@
   "part_number": "C8246 (G)",
   "name": "Side-Swipe Squeeze In (Convergence)",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Analogue",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Chicane",
   "description": "Scalextric Sport 1:32 full-length chicane entry straight (350.0 mm x 156.0 mm). Lane 0 runs straight at x=39.0 mm while Lane 1 converges from x=117.0 mm to x=67.0 mm (28.0 mm bottleneck) with right-side hazard chevron striping.",
   "catalog_sku": "C8246",

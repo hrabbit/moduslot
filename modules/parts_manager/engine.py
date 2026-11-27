@@ -12,9 +12,11 @@ from typing import Any
 from PySide6.QtCore import QObject, Signal
 
 from modules.parts_manager.geometry import (
-    Point2D,
-    Vector2D,
     geometry_from_dict,
+)
+from modules.parts_manager.validator import (
+    normalize_part_metadata,
+    validate_track_part,
 )
 from slotforge.core import paths
 from slotforge.core.logger import get_logger
@@ -56,9 +58,28 @@ def _compute_slot_lengths(part: dict[str, Any]) -> None:
             slot["arc_length_mm"] = 0.0
 
 
+def _item_scales(item: dict[str, Any]) -> list[str]:
+    """Return normalized scale strings declared on ``item``."""
+    raw = item.get("scales")
+    if isinstance(raw, list) and raw:
+        return [str(s).strip() for s in raw if str(s).strip()]
+    legacy = str(item.get("scale", "")).strip()
+    return [legacy] if legacy else ["1:32"]
+
+
+def _item_systems(item: dict[str, Any]) -> list[str]:
+    """Return normalized lowercase system_type strings declared on ``item``."""
+    raw = item.get("system_types")
+    if isinstance(raw, list) and raw:
+        return [str(s).strip().lower() for s in raw if str(s).strip()]
+    legacy = str(item.get("system_type", item.get("system", ""))).strip().lower()
+    return [legacy] if legacy else ["analogue", "digital"]
+
+
 def _build_qualified_id(data: dict[str, Any], base_id: str) -> str:
     brand = _slugify(str(data.get("brand", "generic")))
-    scale = _slugify(str(data.get("scale", "universal")))
+    scales = _item_scales(data)
+    scale = _slugify(scales[0] if scales else "universal")
     return f"{brand}/{scale}/{base_id}"
 
 
@@ -72,17 +93,26 @@ def _matches_filter(item: dict[str, Any], criteria: dict[str, Any]) -> bool:
             continue
 
         if key == "search":
-            haystack = " ".join(
+            parts = [
                 str(item.get(field, ""))
                 for field in ("id", "part_number", "set_number", "name", "brand", "category")
-            ).lower()
+            ]
+            parts.extend(_item_scales(item))
+            parts.extend(_item_systems(item))
+            haystack = " ".join(parts).lower()
             if expected_str not in haystack:
                 return False
             continue
 
-        if key in {"system", "system_type"}:
-            actual = str(item.get("system_type", item.get("system", ""))).strip().lower()
-            if actual != expected_str:
+        if key in {"scale", "scales"}:
+            scales_lower = [s.lower() for s in _item_scales(item)]
+            if expected_str not in scales_lower:
+                return False
+            continue
+
+        if key in {"system", "system_type", "system_types"}:
+            systems_lower = _item_systems(item)
+            if expected_str not in systems_lower:
                 return False
             continue
 
@@ -203,7 +233,7 @@ class PartsManagerEngine(BaseEngine):
                 self._register_part(raw, json_path=json_path, origin=origin)
 
     def _register_part(self, raw: dict[str, Any], *, json_path: Path, origin: str) -> None:
-        part = copy.deepcopy(raw)
+        part = normalize_part_metadata(raw)
         raw_id = str(part.get("id") or part.get("part_number") or json_path.stem).strip()
         if not raw_id:
             raw_id = json_path.stem
@@ -228,8 +258,6 @@ class PartsManagerEngine(BaseEngine):
         part.setdefault("part_number", raw_id)
         part.setdefault("name", part_id)
         part.setdefault("brand", "Unknown")
-        part.setdefault("scale", "Unknown")
-        part.setdefault("system_type", "Analogue")
         part.setdefault("category", "Uncategorized")
         part["origin"] = origin
         part["source_path"] = str(json_path)
@@ -239,7 +267,7 @@ class PartsManagerEngine(BaseEngine):
         self._parts[part_id] = part
 
     def _register_set(self, raw: dict[str, Any], *, json_path: Path, origin: str) -> None:
-        track_set = copy.deepcopy(raw)
+        track_set = normalize_part_metadata(raw)
         raw_id = str(track_set.get("id") or track_set.get("set_number") or json_path.stem).strip()
         if not raw_id:
             raw_id = json_path.stem
@@ -261,14 +289,14 @@ class PartsManagerEngine(BaseEngine):
     def _rebuild_indexes(self) -> None:
         for part_id, part in self._parts.items():
             brand = str(part.get("brand", "Unknown")).strip()
-            scale = str(part.get("scale", "Unknown")).strip()
-            system = str(part.get("system_type", "Analogue")).strip()
             category = str(part.get("category", "Uncategorized")).strip()
 
             self._by_brand.setdefault(brand, []).append(part_id)
-            self._by_scale.setdefault(scale, []).append(part_id)
-            self._by_system.setdefault(system, []).append(part_id)
             self._by_category.setdefault(category, []).append(part_id)
+            for scale in _item_scales(part):
+                self._by_scale.setdefault(scale, []).append(part_id)
+            for system in _item_systems(part):
+                self._by_system.setdefault(system, []).append(part_id)
 
     def get_index_facets(self) -> dict[str, list[str]]:
         """Return sorted unique values for Brand, Scale, System, and Category."""
@@ -289,7 +317,7 @@ class PartsManagerEngine(BaseEngine):
             parts.sort(
                 key=lambda p: (
                     str(p.get("brand", "")).lower(),
-                    str(p.get("scale", "")).lower(),
+                    ",".join(_item_scales(p)).lower(),
                     str(p.get("category", "")).lower(),
                     str(p.get("part_number", p.get("id", ""))).lower(),
                 )
@@ -343,259 +371,8 @@ class PartsManagerEngine(BaseEngine):
         return self._selected_part_id
 
     def validate_part(self, data: dict[str, Any]) -> list[str]:
-        """Validate a part JSON dictionary across Layers 1–4.
+        """Validate a part JSON dictionary against Specification v2.3 and Layers 1–4.
 
         Returns an empty list when compliant, or a list of descriptive error strings.
         """
-        if not isinstance(data, dict):
-            return ["Part definition must be a JSON object."]
-
-        errors: list[str] = []
-        errors.extend(self._validate_layer_1(data))
-        layer2_errors, terminal_ids = self._validate_layer_2(data)
-        errors.extend(layer2_errors)
-        layer3_errors, slot_ids = self._validate_layer_3(data, terminal_ids)
-        errors.extend(layer3_errors)
-        errors.extend(self._validate_layer_4(data, slot_ids))
-        return errors
-
-    def _validate_layer_1(self, data: dict[str, Any]) -> list[str]:
-        errors: list[str] = []
-        surface = data.get("surface")
-        if not isinstance(surface, dict):
-            return ["Layer 1: missing or invalid 'surface' object."]
-
-        polygon = surface.get("boundary_polygon")
-        if not isinstance(polygon, list) or len(polygon) < 3:
-            count = len(polygon) if isinstance(polygon, list) else 0
-            errors.append(f"Layer 1: boundary_polygon must have >= 3 vertices (got {count}).")
-        else:
-            for idx, vertex in enumerate(polygon):
-                try:
-                    Point2D.from_dict(vertex)
-                except (KeyError, TypeError, ValueError) as exc:
-                    errors.append(f"Layer 1: invalid boundary vertex[{idx}]: {exc}")
-
-        width_raw = surface.get("width_mm", surface.get("track_width_mm"))
-        if width_raw is None:
-            errors.append("Layer 1: missing or non-numeric width_mm / track_width_mm.")
-        else:
-            try:
-                width_mm = float(width_raw)
-                if width_mm <= 0.0:
-                    errors.append(f"Layer 1: track width must be > 0 mm (got {width_mm}).")
-            except (TypeError, ValueError):
-                errors.append("Layer 1: missing or non-numeric width_mm / track_width_mm.")
-
-        length_raw = surface.get("length_mm")
-        if length_raw is not None:
-            try:
-                if float(length_raw) <= 0.0:
-                    errors.append(f"Layer 1: length_mm must be > 0 mm (got {length_raw}).")
-            except (TypeError, ValueError):
-                errors.append("Layer 1: length_mm must be numeric.")
-
-        thickness_raw = surface.get("thickness_mm", 8.0)
-        try:
-            if float(thickness_raw) <= 0.0:
-                errors.append(f"Layer 1: thickness_mm must be > 0 mm (got {thickness_raw}).")
-        except (TypeError, ValueError):
-            errors.append("Layer 1: thickness_mm must be numeric.")
-
-        return errors
-
-    def _validate_layer_2(self, data: dict[str, Any]) -> tuple[list[str], set[str]]:
-        errors: list[str] = []
-        terminal_ids: set[str] = set()
-        ports = data.get("ports")
-        if not isinstance(ports, list) or not ports:
-            return ["Layer 2: 'ports' must be a non-empty list."], terminal_ids
-
-        seen_ports: set[str] = set()
-        for idx, port in enumerate(ports):
-            if not isinstance(port, dict):
-                errors.append(f"Layer 2: ports[{idx}] must be an object.")
-                continue
-
-            port_id = str(port.get("port_id", "")).strip()
-            if not port_id:
-                errors.append(f"Layer 2: ports[{idx}] missing non-empty port_id.")
-            elif port_id in seen_ports:
-                errors.append(f"Layer 2: duplicate port_id {port_id!r}.")
-            else:
-                seen_ports.add(port_id)
-
-            try:
-                normal = Vector2D.from_dict(port.get("normal", {}))
-                mag = normal.magnitude()
-                if abs(mag - 1.0) > 1e-3:
-                    errors.append(
-                        f"Layer 2: port {port_id!r} normal must be unit length (mag={mag:.4f})."
-                    )
-            except (KeyError, TypeError, ValueError) as exc:
-                errors.append(f"Layer 2: port {port_id!r} invalid outward normal: {exc}")
-
-            terminals = port.get("terminals")
-            if not isinstance(terminals, list) or not terminals:
-                errors.append(f"Layer 2: port {port_id!r} must declare at least one terminal.")
-                continue
-
-            for t_idx, term in enumerate(terminals):
-                if not isinstance(term, dict):
-                    errors.append(f"Layer 2: port {port_id!r} terminal[{t_idx}] must be an object.")
-                    continue
-                term_id = str(term.get("terminal_id", "")).strip()
-                if not term_id:
-                    errors.append(f"Layer 2: port {port_id!r} terminal[{t_idx}] missing ID.")
-                elif term_id in terminal_ids:
-                    errors.append(f"Layer 2: duplicate terminal_id {term_id!r}.")
-                else:
-                    terminal_ids.add(term_id)
-
-                try:
-                    Point2D.from_dict(term.get("position", {}))
-                except (KeyError, TypeError, ValueError) as exc:
-                    errors.append(
-                        f"Layer 2: terminal {term_id!r} invalid position coordinates: {exc}"
-                    )
-
-        return errors, terminal_ids
-
-    def _validate_layer_3(
-        self,
-        data: dict[str, Any],
-        terminal_ids: set[str],
-    ) -> tuple[list[str], set[str]]:
-        errors: list[str] = []
-        slot_ids: set[str] = set()
-        slots = data.get("slots")
-        if not isinstance(slots, list) or not slots:
-            return ["Layer 3: 'slots' must be a non-empty list."], slot_ids
-
-        for idx, slot in enumerate(slots):
-            if not isinstance(slot, dict):
-                errors.append(f"Layer 3: slots[{idx}] must be an object.")
-                continue
-
-            slot_id = str(slot.get("slot_id", "")).strip()
-            if not slot_id:
-                errors.append(f"Layer 3: slots[{idx}] missing non-empty slot_id.")
-            elif slot_id in slot_ids:
-                errors.append(f"Layer 3: duplicate slot_id {slot_id!r}.")
-            else:
-                slot_ids.add(slot_id)
-
-            start_tid = str(slot.get("start_terminal_id", "")).strip()
-            end_tid = str(slot.get("end_terminal_id", "")).strip()
-            if start_tid not in terminal_ids:
-                errors.append(
-                    f"Layer 3: slot {slot_id!r} start_terminal_id {start_tid!r} "
-                    "does not resolve to a Layer 2 terminal."
-                )
-            if end_tid not in terminal_ids:
-                errors.append(
-                    f"Layer 3: slot {slot_id!r} end_terminal_id {end_tid!r} "
-                    "does not resolve to a Layer 2 terminal."
-                )
-
-            geom_raw = slot.get("geometry")
-            try:
-                geometry_from_dict(geom_raw if isinstance(geom_raw, dict) else {})
-            except (KeyError, TypeError, ValueError) as exc:
-                errors.append(f"Layer 3: slot {slot_id!r} invalid geometry: {exc}")
-
-        return errors, slot_ids
-
-    def _validate_layer_4(self, data: dict[str, Any], slot_ids: set[str]) -> list[str]:
-        errors: list[str] = []
-        interaction = data.get("interaction")
-        if interaction is None:
-            return errors
-        if not isinstance(interaction, dict):
-            return ["Layer 4: 'interaction' must be an object."]
-
-        sensors = interaction.get("sensors", [])
-        switches = interaction.get("switches", [])
-        if not isinstance(sensors, list):
-            errors.append("Layer 4: 'interaction.sensors' must be a list.")
-            sensors = []
-        if not isinstance(switches, list):
-            errors.append("Layer 4: 'interaction.switches' must be a list.")
-            switches = []
-
-        sensor_ids: set[str] = set()
-        for idx, sensor in enumerate(sensors):
-            if not isinstance(sensor, dict):
-                errors.append(f"Layer 4: sensors[{idx}] must be an object.")
-                continue
-            sensor_id = str(sensor.get("sensor_id", "")).strip()
-            if not sensor_id:
-                errors.append(f"Layer 4: sensors[{idx}] missing sensor_id.")
-            elif sensor_id in sensor_ids:
-                errors.append(f"Layer 4: duplicate sensor_id {sensor_id!r}.")
-            else:
-                sensor_ids.add(sensor_id)
-
-            monitored = str(sensor.get("monitored_slot_id", "")).strip()
-            if monitored not in slot_ids:
-                errors.append(
-                    f"Layer 4: sensor {sensor_id!r} references unknown monitored_slot_id "
-                    f"{monitored!r}."
-                )
-
-        switch_ids: set[str] = set()
-        for idx, switch in enumerate(switches):
-            if not isinstance(switch, dict):
-                errors.append(f"Layer 4: switches[{idx}] must be an object.")
-                continue
-            switch_id = str(switch.get("switch_id", "")).strip()
-            if not switch_id:
-                errors.append(f"Layer 4: switches[{idx}] missing switch_id.")
-            elif switch_id in switch_ids:
-                errors.append(f"Layer 4: duplicate switch_id {switch_id!r}.")
-            else:
-                switch_ids.add(switch_id)
-
-            default_slot = str(switch.get("default_slot_id", "")).strip()
-            if not default_slot:
-                errors.append(f"Layer 4: switch {switch_id!r} must declare a default_slot_id.")
-            elif default_slot not in slot_ids:
-                errors.append(
-                    f"Layer 4: switch {switch_id!r} default_slot_id {default_slot!r} "
-                    "does not resolve to a Layer 3 slot."
-                )
-
-            branches = switch.get("branches")
-            branch_slot_ids: set[str] = set()
-            if not isinstance(branches, list) or not branches:
-                errors.append(f"Layer 4: switch {switch_id!r} must declare routing branches.")
-            else:
-                for b_idx, branch in enumerate(branches):
-                    if not isinstance(branch, dict):
-                        errors.append(
-                            f"Layer 4: switch {switch_id!r} branch[{b_idx}] must be an object."
-                        )
-                        continue
-                    active_slot = str(branch.get("active_slot_id", "")).strip()
-                    if active_slot not in slot_ids:
-                        errors.append(
-                            f"Layer 4: switch {switch_id!r} branch[{b_idx}] references unknown "
-                            f"active_slot_id {active_slot!r}."
-                        )
-                    else:
-                        branch_slot_ids.add(active_slot)
-
-                if default_slot and default_slot not in branch_slot_ids:
-                    errors.append(
-                        f"Layer 4: switch {switch_id!r} default_slot_id {default_slot!r} "
-                        "is not listed among its routing branches."
-                    )
-
-            trigger_sensor = switch.get("trigger_sensor_id")
-            if trigger_sensor is not None and str(trigger_sensor) not in sensor_ids:
-                errors.append(
-                    f"Layer 4: switch {switch_id!r} references unknown trigger_sensor_id "
-                    f"{trigger_sensor!r}."
-                )
-
-        return errors
+        return validate_track_part(data, allow_legacy=True)

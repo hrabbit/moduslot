@@ -3,8 +3,13 @@
   "part_number": "C8209",
   "name": "Analogue Crossover Straight 350mm",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Analogue",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Crossover",
   "description": "Scalextric Sport 1:32 analogue crossover straight (350.0 mm) swapping Lane 0 and Lane 1 at (0, 175.0 mm).",
   "surface": {

@@ -3,8 +3,12 @@
   "part_number": "C7007",
   "name": "Digital Curved Lane Changer (R2 90\u00b0)",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Digital",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "digital"
+  ],
   "category": "Digital Lane Changer",
   "description": "Scalextric Digital 1:32 R2 90-degree curved lane changer bridging inner (R=331) to outer (R=409) lane.",
   "surface": {

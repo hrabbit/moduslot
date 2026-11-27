@@ -3,8 +3,12 @@
   "part_number": "61658",
   "name": "Short Straight 100mm",
   "brand": "Carrera GO!!!",
-  "scale": "1:43",
-  "system_type": "Analogue",
+  "scales": [
+    "1:43"
+  ],
+  "system_types": [
+    "analogue"
+  ],
   "category": "Straight",
   "description": "Carrera GO!!! 1:43 short straight (100.0 mm x 114.0 mm).",
   "surface": {

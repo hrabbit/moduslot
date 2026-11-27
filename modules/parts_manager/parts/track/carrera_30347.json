@@ -3,8 +3,13 @@
   "part_number": "30347",
   "name": "Digital Double Lane Changer 690mm",
   "brand": "Carrera",
-  "scale": "1:24",
-  "system_type": "Digital",
+  "scales": [
+    "1:24",
+    "1:32"
+  ],
+  "system_types": [
+    "digital"
+  ],
   "category": "Digital Lane Changer",
   "description": "Carrera Digital 124/132 Digital Double Lane Changer 690mm (690.0 mm) with IR sensor(s) at y=100 mm and solenoid flipper(s) at y=180 mm.",
   "surface": {

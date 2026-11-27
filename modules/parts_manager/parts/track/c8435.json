@@ -3,8 +3,12 @@
   "part_number": "C8435",
   "name": "ARC PRO Digital Powerbase Straight 350mm",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Digital",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "digital"
+  ],
   "category": "Powerbase",
   "description": "Scalextric Digital 1:32 ARC PRO wireless app-based powerbase straight (350.0 mm) with twin optical start/finish sensors.",
   "surface": {

@@ -3,8 +3,13 @@
   "part_number": "30365-A",
   "name": "Curved Lane Changer Entry Straight (30365-A)",
   "brand": "Carrera",
-  "scale": "1:24",
-  "system_type": "Digital",
+  "scales": [
+    "1:24",
+    "1:32"
+  ],
+  "system_types": [
+    "digital"
+  ],
   "category": "Assembly Sub-Component",
   "description": "Modular Section A of Carrera 30365: 345.0 mm straight with IR sensor at y=80 mm and flipper pivot at y=140 mm.",
   "catalog_sku": "30365",

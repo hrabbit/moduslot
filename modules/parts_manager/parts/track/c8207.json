@@ -3,8 +3,13 @@
   "part_number": "C8207",
   "name": "Half Straight 175mm",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Analogue",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Straight",
   "description": "Scalextric Sport 1:32 half-module straight (175.0 mm).",
   "surface": {

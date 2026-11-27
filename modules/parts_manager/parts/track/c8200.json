@@ -3,8 +3,13 @@
   "part_number": "C8200",
   "name": "Quarter Straight 87.5mm",
   "brand": "Scalextric",
-  "scale": "1:32",
-  "system_type": "Analogue",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Straight",
   "description": "Scalextric Sport 1:32 quarter-module straight (87.5 mm).",
   "surface": {

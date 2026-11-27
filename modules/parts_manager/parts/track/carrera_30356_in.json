@@ -3,8 +3,13 @@
   "part_number": "30356-IN",
   "name": "Digital Pit Entry Diverger (1:2 Split)",
   "brand": "Carrera",
-  "scale": "1:24",
-  "system_type": "Digital",
+  "scales": [
+    "1:24",
+    "1:32"
+  ],
+  "system_types": [
+    "digital"
+  ],
   "category": "Digital Pit",
   "description": "Carrera Digital 124/132 pit entry diverger (345.0 mm, 198->297 mm) enforcing y_sensor (80) < y_flipper (140) <= y_diverge (140).",
   "surface": {

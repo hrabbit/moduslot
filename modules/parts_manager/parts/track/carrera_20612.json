@@ -3,8 +3,14 @@
   "part_number": "20612",
   "name": "1/4 Straight 86mm",
   "brand": "Carrera",
-  "scale": "1:24",
-  "system_type": "Analogue",
+  "scales": [
+    "1:24",
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
   "category": "Straight",
   "description": "Carrera 1:24 / 1:32 quarter straight (86.0 mm x 198.0 mm).",
   "surface": {
