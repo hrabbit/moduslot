@@ -1,0 +1,11 @@
+{
+  "id": "spaces",
+  "name": "Spaces & Boundaries",
+  "version": "1.0.0",
+  "description": "Room footprint, table perimeters, pillars, and physical boundary designer.",
+  "author": "SlotForge Team",
+  "icon": "vector-polygon",
+  "entry_point": "modules.spaces.module:SpacesModule",
+  "dependencies": [],
+  "python_dependencies": []
+}

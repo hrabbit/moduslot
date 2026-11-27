@@ -34,14 +34,14 @@ def test_e2e_boot_and_mount_all_reference_modules(
     try:
         module_manager = get_module_manager()
         loaded_ids = set(module_manager.get_all_modules().keys())
-        assert loaded_ids == {"dashboard", "parts_manager"}
+        assert loaded_ids == {"dashboard", "parts_manager", "spaces"}
 
         assert app.applicationName() == "SlotForge"
         assert app.applicationVersion() == "1.2.0"
 
         # Dashboard is anchored first and selected as the initial active view
         assert window.nav_sidebar.module_ids[0] == "dashboard"
-        assert set(window.nav_sidebar.module_ids) == {"dashboard", "parts_manager"}
+        assert set(window.nav_sidebar.module_ids) == {"dashboard", "parts_manager", "spaces"}
         assert window.active_module_id == "dashboard"
         assert isinstance(window.active_view, DashboardView)
         assert window.workspace_stack.currentWidget() is window.active_view
@@ -169,7 +169,7 @@ def test_e2e_worker_thread_db_and_log_cleanup(
     db_manager = get_db_manager()
 
     worker_threads = module_manager.get_worker_threads()
-    assert set(worker_threads.keys()) == {"dashboard", "parts_manager"}
+    assert set(worker_threads.keys()) == {"dashboard", "parts_manager", "spaces"}
 
     for thread in worker_threads.values():
         qtbot.waitUntil(thread.isRunning, timeout=2000)

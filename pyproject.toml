@@ -43,8 +43,14 @@ ignore-names = [
     "closeEvent",
     "resizeEvent",
     "drawBackground",
+    "drawForeground",
     "wheelEvent",
+    "mousePressEvent",
+    "mouseMoveEvent",
     "mouseReleaseEvent",
+    "mouseDoubleClickEvent",
+    "keyPressEvent",
+    "keyReleaseEvent",
     "paintEvent",
 ]
 
