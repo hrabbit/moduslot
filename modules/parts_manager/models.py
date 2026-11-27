@@ -1,0 +1,347 @@
+"""Universal Track Part Specification v2.4 relational data models.
+
+Implements the Five-Tier Relational Hierarchy:
+- Tier -1: Corporate Brand Identity (`Brand`)
+- Tier 0: Manufacturing System Standards (`TrackSystem`)
+- Tier 1: Atomic Track Parts (`TrackPart`) with optional Layer 4 `ElectricalLayer`
+- Tier 2: Compound Assemblies (`TrackPart` with `is_assembly=True`)
+- Tier 3: Packaged Commercial Sets (handled as dict manifests by the catalog engine)
+"""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, field
+from typing import Any
+
+SPEC_VERSION = "2.4"
+
+
+def _dedupe_strings(values: list[str]) -> list[str]:
+    seen: set[str] = set()
+    result: list[str] = []
+    for item in values:
+        if item not in seen:
+            seen.add(item)
+            result.append(item)
+    return result
+
+
+@dataclass
+class Brand:
+    """Tier -1 Corporate Brand Identity entity."""
+
+    schema_version: str
+    brand_id: str
+    name: str
+    company_name: str | None = None
+    headquarters: str | None = None
+    website: str | None = None
+    ui_presentation: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def primary_color(self) -> str:
+        """Return the primary brand hex color token, or a neutral electric blue fallback."""
+        color = self.ui_presentation.get("brand_color_primary")
+        return str(color) if isinstance(color, str) and color.strip() else "#0284C7"
+
+    @property
+    def secondary_color(self) -> str:
+        """Return the secondary brand hex color token, or white fallback."""
+        color = self.ui_presentation.get("brand_color_secondary")
+        return str(color) if isinstance(color, str) and color.strip() else "#FFFFFF"
+
+    @property
+    def logo_asset_path(self) -> str | None:
+        """Return the optional logo asset path."""
+        val = self.ui_presentation.get("logo_asset_path")
+        return str(val) if isinstance(val, str) and val.strip() else None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Brand:
+        """Deserialize a ``Brand`` instance from a v2.4 JSON dictionary."""
+        ui_pres = data.get("ui_presentation")
+        return cls(
+            schema_version=str(data.get("schema_version", SPEC_VERSION)),
+            brand_id=str(data.get("brand_id", "")).strip(),
+            name=str(data.get("name", "")).strip(),
+            company_name=(
+                str(data["company_name"]).strip() if data.get("company_name") is not None else None
+            ),
+            headquarters=(
+                str(data["headquarters"]).strip() if data.get("headquarters") is not None else None
+            ),
+            website=(str(data["website"]).strip() if data.get("website") is not None else None),
+            ui_presentation=copy.deepcopy(ui_pres) if isinstance(ui_pres, dict) else {},
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this ``Brand`` instance into a v2.4 JSON dictionary."""
+        payload: dict[str, Any] = {
+            "schema_version": self.schema_version,
+            "brand_id": self.brand_id,
+            "name": self.name,
+            "ui_presentation": copy.deepcopy(self.ui_presentation),
+        }
+        if self.company_name is not None:
+            payload["company_name"] = self.company_name
+        if self.headquarters is not None:
+            payload["headquarters"] = self.headquarters
+        if self.website is not None:
+            payload["website"] = self.website
+        return payload
+
+
+@dataclass
+class TrackSystem:
+    """Tier 0 Manufacturing System Standard with tooling defaults and electrical baselines."""
+
+    schema_version: str
+    system_id: str
+    brand_id: str
+    name: str
+    scales: list[str]
+    system_types: list[str]
+    geometry_defaults: dict[str, Any]
+    electrical_baseline: dict[str, Any]
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> TrackSystem:
+        """Deserialize a ``TrackSystem`` instance from a v2.4 JSON dictionary."""
+        raw_scales = data.get("scales", [])
+        scales = (
+            _dedupe_strings([str(s).strip() for s in raw_scales if str(s).strip()])
+            if isinstance(raw_scales, list)
+            else []
+        )
+        raw_types = data.get("system_types", [])
+        system_types = (
+            _dedupe_strings([str(s).strip().lower() for s in raw_types if str(s).strip()])
+            if isinstance(raw_types, list)
+            else []
+        )
+        geom = data.get("geometry_defaults")
+        elec = data.get("electrical_baseline")
+        return cls(
+            schema_version=str(data.get("schema_version", SPEC_VERSION)),
+            system_id=str(data.get("system_id", "")).strip(),
+            brand_id=str(data.get("brand_id", "")).strip(),
+            name=str(data.get("name", "")).strip(),
+            scales=scales,
+            system_types=system_types,
+            geometry_defaults=copy.deepcopy(geom) if isinstance(geom, dict) else {},
+            electrical_baseline=copy.deepcopy(elec) if isinstance(elec, dict) else {},
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this ``TrackSystem`` instance into a v2.4 JSON dictionary."""
+        return {
+            "schema_version": self.schema_version,
+            "system_id": self.system_id,
+            "brand_id": self.brand_id,
+            "name": self.name,
+            "scales": list(self.scales),
+            "system_types": list(self.system_types),
+            "geometry_defaults": copy.deepcopy(self.geometry_defaults),
+            "electrical_baseline": copy.deepcopy(self.electrical_baseline),
+        }
+
+
+@dataclass
+class ElectricalLayer:
+    """Optional Layer 4 electrical powerbase injection and telemetry specification."""
+
+    is_power_feed: bool = False
+    feed_type: str | None = None
+    supply_voltage_v: float | None = None
+    max_current_a: float | None = None
+    internal_resistance_ohms: float | None = None
+    telemetry_support: list[str] = field(default_factory=list)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ElectricalLayer:
+        """Deserialize an ``ElectricalLayer`` from a Layer 4 ``electrical`` dict."""
+        raw_telemetry = data.get("telemetry_support", [])
+        telemetry = (
+            _dedupe_strings([str(t).strip() for t in raw_telemetry if str(t).strip()])
+            if isinstance(raw_telemetry, list)
+            else []
+        )
+        supply_v = data.get("supply_voltage_v")
+        max_a = data.get("max_current_a")
+        internal_r = data.get("internal_resistance_ohms")
+        feed_type = data.get("feed_type")
+        return cls(
+            is_power_feed=bool(data.get("is_power_feed", False)),
+            feed_type=(str(feed_type).strip() if feed_type is not None else None),
+            supply_voltage_v=(float(supply_v) if supply_v is not None else None),
+            max_current_a=(float(max_a) if max_a is not None else None),
+            internal_resistance_ohms=(float(internal_r) if internal_r is not None else None),
+            telemetry_support=telemetry,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this ``ElectricalLayer`` into a JSON-compatible dictionary."""
+        payload: dict[str, Any] = {
+            "is_power_feed": self.is_power_feed,
+        }
+        if self.feed_type is not None:
+            payload["feed_type"] = self.feed_type
+        if self.supply_voltage_v is not None:
+            payload["supply_voltage_v"] = self.supply_voltage_v
+        if self.max_current_a is not None:
+            payload["max_current_a"] = self.max_current_a
+        if self.internal_resistance_ohms is not None:
+            payload["internal_resistance_ohms"] = self.internal_resistance_ohms
+        if self.telemetry_support:
+            payload["telemetry_support"] = list(self.telemetry_support)
+        return payload
+
+
+@dataclass
+class TrackPart:
+    """Specification v2.4 TrackPart model with system inheritance and Layer 4 electricals."""
+
+    part_number: str
+    name: str
+    brand: str
+    category: str = "Uncategorized"
+    scales: list[str] = field(default_factory=lambda: ["1:32"])
+    system_types: list[str] = field(default_factory=lambda: ["analogue", "digital"])
+    schema_version: str = SPEC_VERSION
+    system_id: str | None = None
+    is_assembly: bool = False
+    description: str = ""
+    catalog_sku: str | None = None
+    qualified_id: str | None = None
+    surface: dict[str, Any] = field(default_factory=dict)
+    ports: list[dict[str, Any]] = field(default_factory=list)
+    slots: list[dict[str, Any]] = field(default_factory=list)
+    interaction: dict[str, Any] = field(default_factory=lambda: {"sensors": [], "switches": []})
+    electrical: ElectricalLayer | None = None
+
+    @property
+    def sku(self) -> str:
+        """Return ``catalog_sku`` if set, otherwise ``part_number``."""
+        return self.catalog_sku or self.part_number
+
+    @classmethod
+    def from_dict(
+        cls,
+        data: dict[str, Any],
+        *,
+        track_system: TrackSystem | None = None,
+    ) -> TrackPart:
+        """Deserialize a ``TrackPart`` from a v2.4, v2.3, or legacy scalar dictionary.
+
+        When ``track_system`` is provided and ``scales`` / ``system_types`` are omitted
+        in ``data``, values default from ``track_system``.
+        """
+        raw_scales = data.get("scales")
+        if isinstance(raw_scales, list) and raw_scales:
+            scales = _dedupe_strings([str(s).strip() for s in raw_scales if str(s).strip()])
+        elif "scale" in data and str(data["scale"]).strip():
+            scales = [str(data["scale"]).strip()]
+        elif track_system is not None and track_system.scales:
+            scales = list(track_system.scales)
+        else:
+            scales = ["1:32"]
+
+        raw_sys = data.get("system_types")
+        if isinstance(raw_sys, list) and raw_sys:
+            system_types = _dedupe_strings(
+                [str(s).strip().lower() for s in raw_sys if str(s).strip()]
+            )
+        elif "system_type" in data and str(data["system_type"]).strip():
+            system_types = [str(data["system_type"]).strip().lower()]
+        elif track_system is not None and track_system.system_types:
+            system_types = list(track_system.system_types)
+        else:
+            system_types = ["analogue", "digital"]
+
+        part_number = str(data.get("part_number") or data.get("id") or "UNKNOWN").strip()
+        raw_system_id = data.get("system_id")
+        system_id = (
+            str(raw_system_id).strip()
+            if isinstance(raw_system_id, str) and raw_system_id.strip()
+            else (track_system.system_id if track_system is not None else None)
+        )
+
+        raw_electrical = data.get("electrical")
+        electrical: ElectricalLayer | None = None
+        if isinstance(raw_electrical, ElectricalLayer):
+            electrical = copy.deepcopy(raw_electrical)
+        elif isinstance(raw_electrical, dict):
+            electrical = ElectricalLayer.from_dict(raw_electrical)
+
+        surface = (
+            copy.deepcopy(data.get("surface", {})) if isinstance(data.get("surface"), dict) else {}
+        )
+        if track_system is not None:
+            geom_defaults = track_system.geometry_defaults
+            if "width_mm" not in surface and "track_width_mm" not in surface:
+                if "track_width_mm" in geom_defaults:
+                    surface["track_width_mm"] = float(geom_defaults["track_width_mm"])
+                    surface["width_mm"] = float(geom_defaults["track_width_mm"])
+            elif "track_width_mm" not in surface and "width_mm" in surface:
+                surface["track_width_mm"] = surface["width_mm"]
+            if "thickness_mm" not in surface and "track_thickness_mm" in geom_defaults:
+                surface["thickness_mm"] = float(geom_defaults["track_thickness_mm"])
+            if "lane_spacing_mm" not in surface and "lane_spacing_mm" in geom_defaults:
+                surface["lane_spacing_mm"] = float(geom_defaults["lane_spacing_mm"])
+
+        return cls(
+            part_number=part_number,
+            name=str(data.get("name", part_number)),
+            brand=str(data.get("brand", "Unknown")),
+            category=str(data.get("category", "Uncategorized")),
+            scales=scales,
+            system_types=system_types,
+            schema_version=str(data.get("schema_version", SPEC_VERSION)),
+            system_id=system_id,
+            is_assembly=bool(data.get("is_assembly", False)),
+            description=str(data.get("description", "")),
+            catalog_sku=(str(data["catalog_sku"]) if data.get("catalog_sku") is not None else None),
+            qualified_id=(
+                str(data["qualified_id"]) if data.get("qualified_id") is not None else None
+            ),
+            surface=surface,
+            ports=copy.deepcopy(data.get("ports", []))
+            if isinstance(data.get("ports"), list)
+            else [],
+            slots=copy.deepcopy(data.get("slots", []))
+            if isinstance(data.get("slots"), list)
+            else [],
+            interaction=copy.deepcopy(data.get("interaction", {"sensors": [], "switches": []}))
+            if isinstance(data.get("interaction"), dict)
+            else {"sensors": [], "switches": []},
+            electrical=electrical,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this ``TrackPart`` into a v2.4 dictionary."""
+        payload: dict[str, Any] = {
+            "schema_version": self.schema_version,
+            "part_number": self.part_number,
+            "name": self.name,
+            "brand": self.brand,
+            "scales": list(self.scales),
+            "system_types": list(self.system_types),
+            "category": self.category,
+            "description": self.description,
+            "surface": copy.deepcopy(self.surface),
+            "ports": copy.deepcopy(self.ports),
+            "slots": copy.deepcopy(self.slots),
+            "interaction": copy.deepcopy(self.interaction),
+        }
+        if self.system_id is not None:
+            payload["system_id"] = self.system_id
+        if self.is_assembly:
+            payload["is_assembly"] = True
+        if self.catalog_sku is not None:
+            payload["catalog_sku"] = self.catalog_sku
+        if self.qualified_id is not None:
+            payload["qualified_id"] = self.qualified_id
+        if self.electrical is not None:
+            payload["electrical"] = self.electrical.to_dict()
+        return payload

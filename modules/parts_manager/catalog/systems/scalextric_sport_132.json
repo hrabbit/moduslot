@@ -1,0 +1,34 @@
+{
+  "schema_version": "2.4",
+  "system_id": "scalextric_sport_132",
+  "brand_id": "scalextric",
+  "name": "Scalextric Sport 1:32 Track",
+  "scales": [
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
+  "geometry_defaults": {
+    "track_width_mm": 156.0,
+    "lane_spacing_mm": 78.0,
+    "track_thickness_mm": 7.0,
+    "slot_profile": {
+      "slot_width_mm": 2.5,
+      "slot_depth_mm": 7.0
+    },
+    "conductor_rails": {
+      "rail_width_mm": 2.0,
+      "rail_inset_from_slot_edge_mm": 4.0,
+      "material": "plated_steel"
+    }
+  },
+  "electrical_baseline": {
+    "nominal_supply_voltage_v": 15.0,
+    "max_recommended_current_a": 3.0,
+    "linear_rail_resistance_ohms_per_m": 0.15,
+    "joint_contact_resistance_ohms": 0.020,
+    "max_permissible_voltage_drop_v": 2.0
+  }
+}

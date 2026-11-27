@@ -16,11 +16,13 @@ from PySide6.QtGui import (
     QColor,
     QDesktopServices,
     QFont,
+    QIcon,
     QKeySequence,
     QPainter,
     QPainterPath,
     QPaintEvent,
     QPen,
+    QPixmap,
     QPolygonF,
 )
 from PySide6.QtWidgets import (
@@ -1143,6 +1145,12 @@ class PartsManagerView(BaseView):
         self.layer1_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._fit_layer1_table_height()
         l1_layout.addWidget(self.layer1_table)
+        self.layer1_inherited_label = QLabel("", self.layer1_section)
+        self.layer1_inherited_label.setObjectName("Layer1InheritedDefaultsLabel")
+        self.layer1_inherited_label.setWordWrap(True)
+        self.layer1_inherited_label.setProperty("role", "secondary")
+        self.layer1_inherited_label.hide()
+        l1_layout.addWidget(self.layer1_inherited_label)
         canvas_layout.addWidget(self.layer1_section)
 
         # Layer 2: Connection Ports & Terminals
@@ -1174,6 +1182,12 @@ class PartsManagerView(BaseView):
         )
         self.layer2_table.setMinimumHeight(140)
         l2_layout.addWidget(self.layer2_table)
+        self.layer2_inherited_label = QLabel("", self.layer2_section)
+        self.layer2_inherited_label.setObjectName("Layer2InheritedElectricalLabel")
+        self.layer2_inherited_label.setWordWrap(True)
+        self.layer2_inherited_label.setProperty("role", "secondary")
+        self.layer2_inherited_label.hide()
+        l2_layout.addWidget(self.layer2_inherited_label)
         canvas_layout.addWidget(self.layer2_section)
 
         # Layer 3: Procedural Guide Slots
@@ -1420,42 +1434,76 @@ class PartsManagerView(BaseView):
         parts = self._parts_engine.get_catalog(criteria or None)
         self._populate_tree(parts)
 
+    @staticmethod
+    def _make_brand_pill_icon(hex_color: str) -> QIcon:
+        """Render a crisp rounded brand color pill icon for top-level catalog tree items."""
+        pix = QPixmap(16, 12)
+        pix.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pix)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        color = QColor(hex_color)
+        if not color.isValid():
+            color = QColor("#0284C7")
+        painter.setBrush(QBrush(color))
+        painter.setPen(QPen(color.darker(130), 1.0))
+        painter.drawRoundedRect(QRectF(1.0, 1.0, 14.0, 10.0), 4.0, 4.0)
+        painter.end()
+        return QIcon(pix)
+
     def _populate_tree(self, parts: list[dict[str, Any]]) -> None:
         self.catalog_tree.blockSignals(True)
         self.catalog_tree.clear()
 
-        active_scale_filter = self.scale_filter.currentText()
-        filter_single_scale = active_scale_filter if active_scale_filter != "All Scales" else None
-
         hierarchy: dict[str, dict[str, dict[str, list[dict[str, Any]]]]] = {}
+        brand_colors: dict[str, str] = {}
+
         for part in parts:
             brand = str(part.get("brand", "Unknown"))
             category = str(part.get("category", "Uncategorized"))
-            raw_scales = part.get("scales")
-            if isinstance(raw_scales, list) and raw_scales:
-                scales = [str(s).strip() for s in raw_scales if str(s).strip()]
-            else:
-                legacy_scale = str(part.get("scale", "Unknown")).strip()
-                scales = [legacy_scale or "Unknown"]
 
-            for scale in scales:
-                if filter_single_scale is not None and scale.lower() != filter_single_scale.lower():
-                    continue
-                hierarchy.setdefault(brand, {}).setdefault(scale, {}).setdefault(
-                    category, []
-                ).append(part)
+            resolved_brand = part.get("resolved_brand")
+            if isinstance(resolved_brand, dict):
+                ui_pres = resolved_brand.get("ui_presentation", {})
+                if isinstance(ui_pres, dict) and ui_pres.get("brand_color_primary"):
+                    brand_colors[brand] = str(ui_pres["brand_color_primary"])
+            elif brand not in brand_colors:
+                brand_record = self._parts_engine.get_brand(brand)
+                if isinstance(brand_record, dict):
+                    ui_pres = brand_record.get("ui_presentation", {})
+                    if isinstance(ui_pres, dict) and ui_pres.get("brand_color_primary"):
+                        brand_colors[brand] = str(ui_pres["brand_color_primary"])
+
+            resolved_sys = part.get("resolved_system")
+            if isinstance(resolved_sys, dict) and resolved_sys.get("name"):
+                system_label = str(resolved_sys["name"])
+            elif part.get("system_id"):
+                system_label = str(part["system_id"])
+            else:
+                raw_scales = part.get("scales")
+                if isinstance(raw_scales, list) and raw_scales:
+                    scale_str = ", ".join(str(s).strip() for s in raw_scales if str(s).strip())
+                else:
+                    scale_str = str(part.get("scale", "Standard")).strip() or "Standard"
+                system_label = f"{brand} ({scale_str})"
+
+            hierarchy.setdefault(brand, {}).setdefault(system_label, {}).setdefault(
+                category, []
+            ).append(part)
 
         first_leaf: QTreeWidgetItem | None = None
         for brand in sorted(hierarchy.keys()):
             brand_item = QTreeWidgetItem([brand])
+            primary_color = brand_colors.get(brand, "#0284C7")
+            brand_item.setIcon(0, self._make_brand_pill_icon(primary_color))
+            brand_item.setData(0, Qt.ItemDataRole.UserRole + 1, primary_color)
             self.catalog_tree.addTopLevelItem(brand_item)
-            for scale in sorted(hierarchy[brand].keys()):
-                scale_item = QTreeWidgetItem([scale])
-                brand_item.addChild(scale_item)
-                for category in sorted(hierarchy[brand][scale].keys()):
+            for system_label in sorted(hierarchy[brand].keys()):
+                system_item = QTreeWidgetItem([system_label])
+                brand_item.addChild(system_item)
+                for category in sorted(hierarchy[brand][system_label].keys()):
                     cat_item = QTreeWidgetItem([category])
-                    scale_item.addChild(cat_item)
-                    for part in hierarchy[brand][scale][category]:
+                    system_item.addChild(cat_item)
+                    for part in hierarchy[brand][system_label][category]:
                         part_num = str(part.get("part_number", part.get("id", "")))
                         name = str(part.get("name", part_num))
                         origin_tag = " [User]" if part.get("origin") == "user" else ""
@@ -1509,8 +1557,12 @@ class PartsManagerView(BaseView):
         """Reset Layers 1–4 specification tables to their empty state."""
         self.layer1_table.setRowCount(0)
         self._fit_layer1_table_height()
+        self.layer1_inherited_label.setText("")
+        self.layer1_inherited_label.hide()
         self.layer2_header.setText("LAYER 2: CONNECTION PORTS & TERMINALS")
         self.layer2_table.setRowCount(0)
+        self.layer2_inherited_label.setText("")
+        self.layer2_inherited_label.hide()
         self.layer3_header.setText("LAYER 3: PROCEDURAL GUIDE SLOTS")
         self.layer3_table.setRowCount(0)
         self.layer4_table.setRowCount(0)
@@ -1591,6 +1643,23 @@ class PartsManagerView(BaseView):
                 self.layer1_table.setItem(row_idx, col_idx, QTableWidgetItem(text))
         self._fit_layer1_table_height()
 
+        resolved_sys = part.get("resolved_system")
+        baseline = part.get("electrical_baseline")
+        if isinstance(resolved_sys, dict) and isinstance(baseline, dict):
+            sys_name = str(resolved_sys.get("name", part.get("system_id", "")))
+            r_rail = baseline.get("linear_rail_resistance_ohms_per_m")
+            r_joint = baseline.get("joint_contact_resistance_ohms")
+            self.layer1_inherited_label.setText(
+                f"Inherited from {sys_name}: "
+                f"R_rail = {float(r_rail):.3g} Ω/m, R_joint = {float(r_joint):.3g} Ω"
+                if r_rail is not None and r_joint is not None
+                else f"Inherited tooling defaults from {sys_name}"
+            )
+            self.layer1_inherited_label.show()
+        else:
+            self.layer1_inherited_label.setText("")
+            self.layer1_inherited_label.hide()
+
     def _populate_layer2(self, part: dict[str, Any]) -> None:
         ports = part.get("ports", [])
         if not isinstance(ports, list):
@@ -1636,6 +1705,23 @@ class PartsManagerView(BaseView):
             ]
             for col_idx, text in enumerate(values):
                 self.layer2_table.setItem(row_idx, col_idx, QTableWidgetItem(text))
+
+        resolved_sys = part.get("resolved_system")
+        baseline = part.get("electrical_baseline")
+        if isinstance(resolved_sys, dict) and isinstance(baseline, dict):
+            sys_name = str(resolved_sys.get("name", part.get("system_id", "")))
+            r_joint = baseline.get("joint_contact_resistance_ohms")
+            if r_joint is not None:
+                self.layer2_inherited_label.setText(
+                    f"Joint Contact Resistance (Inherited from {sys_name}): "
+                    f"R_joint = {float(r_joint):.3g} Ω"
+                )
+                self.layer2_inherited_label.show()
+            else:
+                self.layer2_inherited_label.hide()
+        else:
+            self.layer2_inherited_label.setText("")
+            self.layer2_inherited_label.hide()
 
     def _populate_layer3(self, part: dict[str, Any]) -> None:
         slots = part.get("slots", [])
@@ -1686,7 +1772,10 @@ class PartsManagerView(BaseView):
         if not isinstance(switches, list):
             switches = []
 
-        if not sensors and not switches:
+        electrical = part.get("electrical")
+        has_power_feed = isinstance(electrical, dict) and bool(electrical.get("is_power_feed"))
+
+        if not sensors and not switches and not has_power_feed:
             self.layer4_passive_badge.show()
             self.layer4_table.setRowCount(0)
             self.layer4_table.hide()
@@ -1696,6 +1785,18 @@ class PartsManagerView(BaseView):
         self.layer4_table.show()
 
         entries: list[tuple[str, str, str]] = []
+        if has_power_feed and isinstance(electrical, dict):
+            feed_type = str(electrical.get("feed_type") or "unknown")
+            elec_parts: list[str] = [f"feed={feed_type}"]
+            if electrical.get("supply_voltage_v") is not None:
+                elec_parts.append(f"{float(electrical['supply_voltage_v']):.1f} V")
+            if electrical.get("max_current_a") is not None:
+                elec_parts.append(f"max {float(electrical['max_current_a']):.1f} A")
+            telemetry = electrical.get("telemetry_support")
+            if isinstance(telemetry, list) and telemetry:
+                elec_parts.append(f"telemetry: {', '.join(str(t) for t in telemetry)}")
+            entries.append(("Power Feed", feed_type, "; ".join(elec_parts)))
+
         for sensor in sensors:
             if not isinstance(sensor, dict):
                 continue

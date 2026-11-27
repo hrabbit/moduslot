@@ -26,17 +26,21 @@ def test_export_straight_and_curved_parts_to_pdf(
     straight = engine.get_part("20509")
     curved = engine.get_part("20577")
     active = engine.get_part("30347")
+    powerbase = engine.get_part("30352")
     assert straight is not None and curved is not None and active is not None
+    assert powerbase is not None
 
     straight_pdf = tmp_path / "carrera_20509_straight.pdf"
     curved_pdf = tmp_path / "carrera_20577_curve.pdf"
     active_pdf = tmp_path / "carrera_30347_active.pdf"
+    powerbase_pdf = tmp_path / "carrera_30352_powerbase.pdf"
 
     assert export_part_to_pdf(straight, straight_pdf) is True
     assert export_part_to_pdf(TrackPart.from_dict(curved), curved_pdf) is True
     assert export_part_to_pdf(active, active_pdf) is True
+    assert export_part_to_pdf(powerbase, powerbase_pdf) is True
 
-    for pdf_path in (straight_pdf, curved_pdf, active_pdf):
+    for pdf_path in (straight_pdf, curved_pdf, active_pdf, powerbase_pdf):
         assert pdf_path.is_file()
         raw = pdf_path.read_bytes()
         assert len(raw) > 1024

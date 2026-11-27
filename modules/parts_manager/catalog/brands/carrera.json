@@ -1,0 +1,12 @@
+{
+  "schema_version": "2.4",
+  "brand_id": "carrera",
+  "name": "Carrera",
+  "company_name": "Carrera Toys GmbH",
+  "headquarters": "Puch bei Hallein, Austria",
+  "website": "https://www.carrera-toys.com",
+  "ui_presentation": {
+    "brand_color_primary": "#E2001A",
+    "brand_color_secondary": "#FFFFFF"
+  }
+}

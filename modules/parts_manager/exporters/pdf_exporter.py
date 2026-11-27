@@ -428,7 +428,7 @@ def export_part_to_pdf(part: TrackPart | dict[str, Any], output_path: Path | str
         cursor_y = 8.0
 
         # 1. Header Banner
-        banner_h = 84.0
+        banner_h = 104.0
         painter.fillRect(QRectF(margin_x, cursor_y, content_w, banner_h), _COLOR_HEADER_BG)
         painter.fillRect(QRectF(margin_x, cursor_y + banner_h - 4.0, content_w, 4.0), _COLOR_ACCENT)
 
@@ -437,7 +437,7 @@ def export_part_to_pdf(part: TrackPart | dict[str, Any], output_path: Path | str
         painter.setFont(title_font)
         painter.setPen(_COLOR_HEADER_TEXT)
         painter.drawText(
-            QRectF(margin_x + 16.0, cursor_y + 10.0, content_w - 32.0, 32.0),
+            QRectF(margin_x + 16.0, cursor_y + 8.0, content_w - 32.0, 28.0),
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             f"{brand} {sku} — {name}",
         )
@@ -445,22 +445,53 @@ def export_part_to_pdf(part: TrackPart | dict[str, Any], output_path: Path | str
         scales_str = format_scales(part_dict)
         systems_str = format_system_types(part_dict)
         category = str(part_dict.get("category", "Uncategorized"))
-        revision = str(part_dict.get("schema_version", "2.3"))
+        revision = str(part_dict.get("schema_version", "2.4"))
         meta_font = QFont("Sans", 8)
         painter.setFont(meta_font)
         painter.setPen(_COLOR_HEADER_SUB)
         painter.drawText(
-            QRectF(margin_x + 16.0, cursor_y + 46.0, content_w - 32.0, 24.0),
+            QRectF(margin_x + 16.0, cursor_y + 38.0, content_w - 32.0, 22.0),
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             (
                 f"SKU: {sku}   |   Brand: {brand}   |   Scales: {scales_str}   |   "
                 f"Systems: {systems_str}   |   Category: {category}   |   Spec: {revision}"
             ),
         )
-        cursor_y += banner_h + 14.0
+
+        # v2.4 Corporate Brand Entity & System Standard subtitle line
+        resolved_brand = part_dict.get("resolved_brand")
+        resolved_system = part_dict.get("resolved_system")
+        sub_parts: list[str] = []
+        if isinstance(resolved_brand, dict):
+            company = str(resolved_brand.get("company_name") or resolved_brand.get("name", ""))
+            website = str(resolved_brand.get("website") or "")
+            if company and website:
+                sub_parts.append(f"{company} ({website})")
+            elif company:
+                sub_parts.append(company)
+        sys_id = part_dict.get("system_id")
+        if isinstance(resolved_system, dict) and resolved_system.get("name"):
+            sys_title = str(resolved_system["name"])
+            if sys_id:
+                sub_parts.append(f"System Standard: {sys_title} [{sys_id}]")
+            else:
+                sub_parts.append(f"System Standard: {sys_title}")
+        elif sys_id:
+            sub_parts.append(f"System Standard: {sys_id}")
+
+        if sub_parts:
+            sub_font = QFont("Sans", 7)
+            painter.setFont(sub_font)
+            painter.setPen(_COLOR_HEADER_SUB)
+            painter.drawText(
+                QRectF(margin_x + 16.0, cursor_y + 64.0, content_w - 32.0, 22.0),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                "   •   ".join(sub_parts),
+            )
+        cursor_y += banner_h + 12.0
 
         # 2. Visual Blueprint (2D CAD Schematic)
-        blueprint_h = 340.0
+        blueprint_h = 324.0
         _draw_2d_blueprint(painter, QRectF(margin_x, cursor_y, content_w, blueprint_h), part_dict)
         cursor_y += blueprint_h + 14.0
 
@@ -633,10 +664,13 @@ def export_part_to_pdf(part: TrackPart | dict[str, Any], output_path: Path | str
         if not isinstance(switches, list):
             switches = []
 
+        electrical = part_dict.get("electrical")
+        has_power_feed = isinstance(electrical, dict) and bool(electrical.get("is_power_feed"))
+
         cursor_y = _draw_section_heading(
             painter, margin_x, cursor_y, content_w, "LAYER 4: ELECTRONICS & LOGIC"
         )
-        if not sensors and not switches:
+        if not sensors and not switches and not has_power_feed:
             status_rect = QRectF(margin_x, cursor_y, content_w, 28.0)
             painter.fillRect(status_rect, _COLOR_TABLE_ALT_BG)
             painter.setPen(QPen(_COLOR_BORDER, 0.8))
@@ -647,10 +681,21 @@ def export_part_to_pdf(part: TrackPart | dict[str, Any], output_path: Path | str
             painter.drawText(
                 status_rect.adjusted(10.0, 0.0, -10.0, 0.0),
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                "Passive component — no active sensors or solenoid switches declared.",
+                "Passive component — no active sensors, switches, or powerbase feed declared.",
             )
         else:
             l4_rows: list[list[str]] = []
+            if has_power_feed and isinstance(electrical, dict):
+                feed_type = str(electrical.get("feed_type") or "unknown")
+                e_parts: list[str] = [f"feed={feed_type}"]
+                if electrical.get("supply_voltage_v") is not None:
+                    e_parts.append(f"{float(electrical['supply_voltage_v']):.1f} V")
+                if electrical.get("max_current_a") is not None:
+                    e_parts.append(f"max {float(electrical['max_current_a']):.1f} A")
+                telemetry = electrical.get("telemetry_support")
+                if isinstance(telemetry, list) and telemetry:
+                    e_parts.append(f"telemetry={', '.join(str(t) for t in telemetry)}")
+                l4_rows.append(["Power Feed", feed_type, "; ".join(e_parts)])
             for sensor in sensors:
                 if not isinstance(sensor, dict):
                     continue
@@ -708,7 +753,7 @@ def export_part_to_pdf(part: TrackPart | dict[str, Any], output_path: Path | str
         painter.drawText(
             QRectF(margin_x, footer_y, content_w, 18.0),
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-            "Universal Track Part Specification v2.3",
+            "Universal Track Part Specification v2.4",
         )
     finally:
         painter.end()

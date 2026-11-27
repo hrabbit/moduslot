@@ -1,4 +1,4 @@
-"""Decoupled background catalog, indexing, and four-layer validation engine."""
+"""Decoupled background catalog, 5-tier relational indexing, and 4-layer validation engine."""
 
 from __future__ import annotations
 
@@ -14,9 +14,12 @@ from PySide6.QtCore import QObject, Signal
 from modules.parts_manager.geometry import (
     geometry_from_dict,
 )
+from modules.parts_manager.models import Brand, TrackSystem
 from modules.parts_manager.validator import (
     normalize_part_metadata,
+    validate_brand,
     validate_track_part,
+    validate_track_system,
 )
 from slotforge.core import paths
 from slotforge.core.logger import get_logger
@@ -76,6 +79,17 @@ def _item_systems(item: dict[str, Any]) -> list[str]:
     return [legacy] if legacy else ["analogue", "digital"]
 
 
+def _infer_legacy_system_id(brand: str, scales: list[str]) -> str | None:
+    """Infer a v2.4 ``system_id`` for legacy v2.2/v2.3 parts lacking an explicit link."""
+    brand_lower = brand.strip().lower()
+    scale_set = {s.strip() for s in scales}
+    if brand_lower == "carrera" and bool(scale_set & {"1:24", "1:32"}):
+        return "carrera_standard_124_132"
+    if brand_lower == "scalextric" and "1:32" in scale_set:
+        return "scalextric_sport_132"
+    return None
+
+
 def _build_qualified_id(data: dict[str, Any], base_id: str) -> str:
     brand = _slugify(str(data.get("brand", "generic")))
     scales = _item_scales(data)
@@ -95,8 +109,19 @@ def _matches_filter(item: dict[str, Any], criteria: dict[str, Any]) -> bool:
         if key == "search":
             parts = [
                 str(item.get(field, ""))
-                for field in ("id", "part_number", "set_number", "name", "brand", "category")
+                for field in (
+                    "id",
+                    "part_number",
+                    "set_number",
+                    "name",
+                    "brand",
+                    "category",
+                    "system_id",
+                )
             ]
+            resolved_sys = item.get("resolved_system")
+            if isinstance(resolved_sys, dict):
+                parts.append(str(resolved_sys.get("name", "")))
             parts.extend(_item_scales(item))
             parts.extend(_item_systems(item))
             haystack = " ".join(parts).lower()
@@ -124,7 +149,7 @@ def _matches_filter(item: dict[str, Any], criteria: dict[str, Any]) -> bool:
 
 
 class PartsManagerEngine(BaseEngine):
-    """Background catalog storage, indexing, and 4-layer geometry validation engine.
+    """Background catalog storage, 5-tier relational indexing, and 4-layer validation engine.
 
     Executes inside an isolated worker ``QThread`` and never references PySide6 widgets.
     """
@@ -136,13 +161,19 @@ class PartsManagerEngine(BaseEngine):
         self,
         bundled_parts_dir: Path | None = None,
         user_parts_dir: Path | None = None,
+        bundled_catalog_dir: Path | None = None,
+        user_catalog_dir: Path | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._bundled_parts_dir = bundled_parts_dir
         self._user_parts_dir = user_parts_dir
+        self._bundled_catalog_dir = bundled_catalog_dir
+        self._user_catalog_dir = user_catalog_dir
         self._lock = threading.RLock()
 
+        self._brands: dict[str, Brand] = {}
+        self._systems: dict[str, TrackSystem] = {}
         self._parts: dict[str, dict[str, Any]] = {}
         self._sets: dict[str, dict[str, Any]] = {}
         self._selected_part_id: str | None = None
@@ -150,7 +181,20 @@ class PartsManagerEngine(BaseEngine):
         self._by_brand: dict[str, list[str]] = {}
         self._by_scale: dict[str, list[str]] = {}
         self._by_system: dict[str, list[str]] = {}
+        self._by_system_id: dict[str, list[str]] = {}
         self._by_category: dict[str, list[str]] = {}
+
+    def get_bundled_catalog_dir(self) -> Path:
+        """Return the bundled v2.4 catalog root directory (brands/systems/parts)."""
+        if self._bundled_catalog_dir is not None:
+            return self._bundled_catalog_dir
+        return paths.get_bundled_modules_dir() / "parts_manager" / "catalog"
+
+    def get_user_catalog_dir(self) -> Path:
+        """Return the user-extension v2.4 catalog root directory."""
+        if self._user_catalog_dir is not None:
+            return self._user_catalog_dir
+        return paths.get_user_dir() / "modules" / "parts_manager" / "catalog"
 
     def get_bundled_parts_dir(self) -> Path:
         """Return the bundled factory parts directory."""
@@ -165,38 +209,62 @@ class PartsManagerEngine(BaseEngine):
         return paths.get_user_dir() / "modules" / "parts_manager" / "parts"
 
     def ensure_user_parts_directories(self) -> Path:
-        """Ensure user ``parts/track`` and ``parts/sets`` directories exist."""
+        """Ensure user ``parts/`` and ``catalog/{brands,systems,parts}`` directories exist."""
         user_root = self.get_user_parts_dir()
         (user_root / "track").mkdir(parents=True, exist_ok=True)
         (user_root / "sets").mkdir(parents=True, exist_ok=True)
+
+        user_catalog = self.get_user_catalog_dir()
+        (user_catalog / "brands").mkdir(parents=True, exist_ok=True)
+        (user_catalog / "systems").mkdir(parents=True, exist_ok=True)
+        (user_catalog / "parts" / "track").mkdir(parents=True, exist_ok=True)
+        (user_catalog / "parts" / "sets").mkdir(parents=True, exist_ok=True)
         return user_root
 
     def start(self) -> None:
-        """Index the two-tier catalog if empty and transition the engine to running state."""
+        """Index the catalog if empty and transition the engine to running state."""
         if not self._parts:
             self.reload_catalog()
         super().start()
 
     def reload_catalog(self) -> int:
-        """Scan bundled and user directories, rebuild indexes, and emit ``catalog_reindexed``."""
-        bundled_root = self.get_bundled_parts_dir()
-        user_root = self.ensure_user_parts_directories()
+        """Scan bundled/user catalogs, resolve 5-tier inheritance, emit ``catalog_reindexed``."""
+        bundled_catalog = self.get_bundled_catalog_dir()
+        bundled_parts = self.get_bundled_parts_dir()
+        user_parts = self.ensure_user_parts_directories()
+        user_catalog = self.get_user_catalog_dir()
 
         with self._lock:
+            self._brands.clear()
+            self._systems.clear()
             self._parts.clear()
             self._sets.clear()
             self._by_brand.clear()
             self._by_scale.clear()
             self._by_system.clear()
+            self._by_system_id.clear()
             self._by_category.clear()
 
-            self._scan_tier(bundled_root, origin="bundled")
-            self._scan_tier(user_root, origin="user")
+            # Tier -1: Brands (bundled then user overrides)
+            self._scan_brands(bundled_catalog / "brands")
+            self._scan_brands(user_catalog / "brands")
+
+            # Tier 0: TrackSystems (bundled then user overrides)
+            self._scan_systems(bundled_catalog / "systems")
+            self._scan_systems(user_catalog / "systems")
+
+            # Tier 1–3: Parts and Sets (bundled then user extensions)
+            self._scan_tier(bundled_catalog / "parts", origin="bundled")
+            self._scan_tier(bundled_parts, origin="bundled")
+            self._scan_tier(user_catalog / "parts", origin="user")
+            self._scan_tier(user_parts, origin="user")
+
             self._rebuild_indexes()
 
             total_count = len(self._parts)
             set_count = len(self._sets)
             brand_count = len(self._by_brand)
+            system_count = len(self._systems)
 
         self.catalog_reindexed.emit(total_count)
         self.status_updated.emit(
@@ -204,15 +272,55 @@ class PartsManagerEngine(BaseEngine):
                 "part_count": total_count,
                 "set_count": set_count,
                 "brands": brand_count,
+                "systems": system_count,
             }
         )
         return total_count
+
+    def _scan_brands(self, brands_dir: Path) -> None:
+        if not brands_dir.is_dir():
+            return
+        for json_path in sorted(brands_dir.glob("*.json")):
+            if not json_path.is_file():
+                continue
+            try:
+                raw = json.loads(json_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                _logger.warning("Skipping unreadable brand JSON %s: %s", json_path, exc)
+                continue
+            if not isinstance(raw, dict):
+                continue
+            errs = validate_brand(raw)
+            if errs:
+                _logger.warning("Skipping invalid brand JSON %s: %s", json_path, errs[0])
+                continue
+            brand = Brand.from_dict(raw)
+            self._brands[brand.brand_id] = brand
+
+    def _scan_systems(self, systems_dir: Path) -> None:
+        if not systems_dir.is_dir():
+            return
+        for json_path in sorted(systems_dir.glob("*.json")):
+            if not json_path.is_file():
+                continue
+            try:
+                raw = json.loads(json_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                _logger.warning("Skipping unreadable TrackSystem JSON %s: %s", json_path, exc)
+                continue
+            if not isinstance(raw, dict):
+                continue
+            errs = validate_track_system(raw)
+            if errs:
+                _logger.warning("Skipping invalid TrackSystem JSON %s: %s", json_path, errs[0])
+                continue
+            system = TrackSystem.from_dict(raw)
+            self._systems[system.system_id] = system
 
     def _scan_tier(self, root_dir: Path, *, origin: str) -> None:
         if not root_dir.is_dir():
             return
 
-        # Scan explicit track/ and sets/ subdirectories first, plus any nested JSON files.
         json_files = sorted(root_dir.rglob("*.json"))
         for json_path in json_files:
             if not json_path.is_file():
@@ -231,6 +339,97 @@ class PartsManagerEngine(BaseEngine):
                 self._register_set(raw, json_path=json_path, origin=origin)
             else:
                 self._register_part(raw, json_path=json_path, origin=origin)
+
+    def _resolve_brand_for_part(
+        self,
+        part: dict[str, Any],
+        system: TrackSystem | None,
+    ) -> Brand | None:
+        if system is not None and system.brand_id in self._brands:
+            return self._brands[system.brand_id]
+        brand_name = str(part.get("brand", "")).strip().lower()
+        brand_slug = _slugify(brand_name) if brand_name else ""
+        if brand_slug in self._brands:
+            return self._brands[brand_slug]
+        for brand in self._brands.values():
+            if brand.name.strip().lower() == brand_name:
+                return brand
+        return None
+
+    def _apply_cascading_inheritance(self, raw: dict[str, Any], part: dict[str, Any]) -> None:
+        """Resolve upward ``system_id`` -> ``TrackSystem`` -> ``Brand`` and cascade defaults."""
+        had_explicit_scales = "scales" in raw or "scale" in raw
+        had_explicit_systems = "system_types" in raw or "system_type" in raw
+
+        system_id_raw = part.get("system_id")
+        system_id: str | None = (
+            str(system_id_raw).strip()
+            if isinstance(system_id_raw, str) and system_id_raw.strip()
+            else None
+        )
+
+        if system_id is None:
+            inferred = _infer_legacy_system_id(str(part.get("brand", "")), _item_scales(part))
+            if inferred is not None:
+                system_id = inferred
+                part["system_id"] = inferred
+
+        system = self._systems.get(system_id) if system_id else None
+        brand = self._resolve_brand_for_part(part, system)
+
+        inherited_fields: list[str] = []
+
+        if system is not None:
+            if not had_explicit_scales and system.scales:
+                part["scales"] = list(system.scales)
+                inherited_fields.append("scales")
+            if not had_explicit_systems and system.system_types:
+                part["system_types"] = list(system.system_types)
+                inherited_fields.append("system_types")
+
+            # Cascade Layer 1 tooling geometry defaults
+            surface = part.get("surface")
+            if isinstance(surface, dict):
+                geom_defaults = system.geometry_defaults
+                default_width = geom_defaults.get("track_width_mm")
+                if default_width is not None:
+                    if "track_width_mm" not in surface and "width_mm" not in surface:
+                        surface["track_width_mm"] = float(default_width)
+                        surface["width_mm"] = float(default_width)
+                        inherited_fields.append("surface.track_width_mm")
+                    elif "track_width_mm" not in surface:
+                        surface["track_width_mm"] = float(default_width)
+                        inherited_fields.append("surface.track_width_mm")
+
+                if "lane_spacing_mm" not in surface and "lane_spacing_mm" in geom_defaults:
+                    surface["lane_spacing_mm"] = float(geom_defaults["lane_spacing_mm"])
+                    inherited_fields.append("surface.lane_spacing_mm")
+
+                if "thickness_mm" not in surface and "track_thickness_mm" in geom_defaults:
+                    surface["thickness_mm"] = float(geom_defaults["track_thickness_mm"])
+                    inherited_fields.append("surface.thickness_mm")
+
+            # Cascade electrical simulation baseline
+            baseline = copy.deepcopy(system.electrical_baseline)
+            part_elec = part.get("electrical")
+            if isinstance(part_elec, dict) and "electrical_baseline_override" in part_elec:
+                override = part_elec["electrical_baseline_override"]
+                if isinstance(override, dict):
+                    baseline.update(override)
+            part["electrical_baseline"] = baseline
+            if "linear_rail_resistance_ohms_per_m" in baseline:
+                inherited_fields.append("electrical_baseline.linear_rail_resistance_ohms_per_m")
+            if "joint_contact_resistance_ohms" in baseline:
+                inherited_fields.append("electrical_baseline.joint_contact_resistance_ohms")
+
+            part["resolved_system"] = system.to_dict()
+
+        if brand is not None:
+            part["resolved_brand"] = brand.to_dict()
+            if not part.get("brand") or part.get("brand") == "Unknown":
+                part["brand"] = brand.name
+
+        part["inherited_fields"] = inherited_fields
 
     def _register_part(self, raw: dict[str, Any], *, json_path: Path, origin: str) -> None:
         part = normalize_part_metadata(raw)
@@ -261,6 +460,9 @@ class PartsManagerEngine(BaseEngine):
         part.setdefault("category", "Uncategorized")
         part["origin"] = origin
         part["source_path"] = str(json_path)
+
+        self._apply_cascading_inheritance(raw, part)
+
         part["qualified_id"] = _build_qualified_id(part, part_id)
         _compute_slot_lengths(part)
 
@@ -284,6 +486,7 @@ class PartsManagerEngine(BaseEngine):
         track_set.setdefault("set_number", raw_id)
         track_set["origin"] = origin
         track_set["source_path"] = str(json_path)
+        self._apply_cascading_inheritance(raw, track_set)
         self._sets[set_id] = track_set
 
     def _rebuild_indexes(self) -> None:
@@ -297,14 +500,53 @@ class PartsManagerEngine(BaseEngine):
                 self._by_scale.setdefault(scale, []).append(part_id)
             for system in _item_systems(part):
                 self._by_system.setdefault(system, []).append(part_id)
+            sys_id = part.get("system_id")
+            if isinstance(sys_id, str) and sys_id.strip():
+                self._by_system_id.setdefault(sys_id.strip(), []).append(part_id)
+
+    def get_brands(self) -> list[dict[str, Any]]:
+        """Return all registered Tier -1 Brand entities sorted by name."""
+        with self._lock:
+            return [
+                brand.to_dict()
+                for brand in sorted(self._brands.values(), key=lambda b: b.name.lower())
+            ]
+
+    def get_brand(self, brand_id: str) -> dict[str, Any] | None:
+        """Return a Tier -1 Brand dictionary by ``brand_id`` or name, or ``None``."""
+        key = brand_id.strip().lower()
+        with self._lock:
+            if key in self._brands:
+                return self._brands[key].to_dict()
+            for brand in self._brands.values():
+                if brand.name.strip().lower() == key:
+                    return brand.to_dict()
+            return None
+
+    def get_systems(self, brand_id: str | None = None) -> list[dict[str, Any]]:
+        """Return registered Tier 0 TrackSystem standards, optionally filtered by ``brand_id``."""
+        with self._lock:
+            systems = list(self._systems.values())
+            if brand_id is not None:
+                target = brand_id.strip().lower()
+                systems = [s for s in systems if s.brand_id.lower() == target]
+            systems.sort(key=lambda s: s.name.lower())
+            return [s.to_dict() for s in systems]
+
+    def get_system(self, system_id: str) -> dict[str, Any] | None:
+        """Return a Tier 0 TrackSystem dictionary by ``system_id``, or ``None``."""
+        with self._lock:
+            system = self._systems.get(system_id.strip())
+            return system.to_dict() if system is not None else None
 
     def get_index_facets(self) -> dict[str, list[str]]:
-        """Return sorted unique values for Brand, Scale, System, and Category."""
+        """Return sorted unique values for Brand, Scale, System, System IDs, and Category."""
         with self._lock:
             return {
                 "brands": sorted(self._by_brand.keys()),
                 "scales": sorted(self._by_scale.keys()),
                 "systems": sorted(self._by_system.keys()),
+                "system_ids": sorted(self._by_system_id.keys()),
                 "categories": sorted(self._by_category.keys()),
             }
 
@@ -371,7 +613,7 @@ class PartsManagerEngine(BaseEngine):
         return self._selected_part_id
 
     def validate_part(self, data: dict[str, Any]) -> list[str]:
-        """Validate a part JSON dictionary against Specification v2.3 and Layers 1–4.
+        """Validate a part JSON dictionary against Specification v2.4 and Layers 1–4.
 
         Returns an empty list when compliant, or a list of descriptive error strings.
         """

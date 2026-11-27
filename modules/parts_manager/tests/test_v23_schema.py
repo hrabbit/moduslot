@@ -191,7 +191,7 @@ def test_multi_scale_and_multi_system_catalog_indexing_and_tree(
     assert any(p["part_number"] == "20577" for p in engine.get_catalog({"system": "analogue"}))
     assert any(p["part_number"] == "20577" for p in engine.get_catalog({"system": "digital"}))
 
-    # Tree displays 20577 under both 1:24 and 1:32 scale branches when unfiltered
+    # Tree displays 20577 under Brand -> TrackSystem -> Category -> Part
     view = PartsManagerView(engine=engine)
     qtbot.addWidget(view)
     view.refresh_catalog_tree()
@@ -200,17 +200,17 @@ def test_multi_scale_and_multi_system_catalog_indexing_and_tree(
     assert view.catalog_tree.topLevelItemCount() == 1
     brand_item = view.catalog_tree.topLevelItem(0)
     assert brand_item is not None
-    scale_labels = [brand_item.child(i).text(0) for i in range(brand_item.childCount())]
-    assert scale_labels == ["1:24", "1:32"]
+    system_labels = [brand_item.child(i).text(0) for i in range(brand_item.childCount())]
+    assert system_labels == ["Carrera Digital 124/132 Standard Track"]
 
-    # Filtering by Scale narrows tree to that scale node
+    # Filtering by Scale still retains 20577 under its TrackSystem node
     view.scale_filter.setCurrentText("1:32")
     brand_item_filtered = view.catalog_tree.topLevelItem(0)
     assert brand_item_filtered is not None
-    filtered_scales = [
+    filtered_systems = [
         brand_item_filtered.child(i).text(0) for i in range(brand_item_filtered.childCount())
     ]
-    assert filtered_scales == ["1:32"]
+    assert filtered_systems == ["Carrera Digital 124/132 Standard Track"]
 
     # Filtering by System Type works via system_filter combobox
     view.scale_filter.setCurrentText("All Scales")

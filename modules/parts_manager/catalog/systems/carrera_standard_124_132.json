@@ -1,0 +1,38 @@
+{
+  "schema_version": "2.4",
+  "system_id": "carrera_standard_124_132",
+  "brand_id": "carrera",
+  "name": "Carrera Digital 124/132 Standard Track",
+  "scales": [
+    "1:24",
+    "1:32"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
+  "geometry_defaults": {
+    "track_width_mm": 198.0,
+    "lane_spacing_mm": 99.0,
+    "track_thickness_mm": 8.0,
+    "slot_profile": {
+      "slot_width_mm": 3.0,
+      "slot_depth_mm": 8.0
+    },
+    "conductor_rails": {
+      "rail_width_mm": 2.5,
+      "rail_inset_from_slot_edge_mm": 4.5,
+      "material": "stainless_steel"
+    }
+  },
+  "electrical_baseline": {
+    "nominal_supply_voltage_v": {
+      "1:24": 18.0,
+      "1:32": 14.8
+    },
+    "max_recommended_current_a": 3.5,
+    "linear_rail_resistance_ohms_per_m": 0.12,
+    "joint_contact_resistance_ohms": 0.015,
+    "max_permissible_voltage_drop_v": 2.5
+  }
+}

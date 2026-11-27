@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://slotforge.dev/schemas/track_part.v2.3.schema.json",
-  "title": "Universal Slot Car Track Part Specification v2.3",
-  "description": "Four-layer parametric track part specification supporting multi-scale and multi-system compatibility.",
+  "$id": "https://slotforge.dev/schemas/track_part.v2.4.schema.json",
+  "title": "Universal Slot Car Track Part Specification v2.4",
+  "description": "Four-layer parametric track part specification supporting Tier 0 TrackSystem references, multi-scale/multi-system inheritance, compound assemblies, and Layer 4 electrical powerbase metadata.",
   "type": "object",
   "required": [
     "part_number",
@@ -24,6 +24,16 @@
       "type": "string",
       "minLength": 1
     },
+    "system_id": {
+      "type": ["string", "null"],
+      "description": "Upward relational reference to a Tier 0 TrackSystem standard.",
+      "minLength": 1
+    },
+    "is_assembly": {
+      "type": "boolean",
+      "description": "True when this part represents a Tier 2 compound multi-piece assembly.",
+      "default": false
+    },
     "part_number": {
       "type": "string",
       "minLength": 1
@@ -41,7 +51,7 @@
     },
     "scales": {
       "type": "array",
-      "description": "Supported slot car scales for this track part.",
+      "description": "Supported slot car scales for this track part (inherited from TrackSystem when omitted).",
       "minItems": 1,
       "uniqueItems": true,
       "items": {
@@ -51,7 +61,7 @@
     },
     "system_types": {
       "type": "array",
-      "description": "Supported electrical/control systems for this track part.",
+      "description": "Supported electrical/control systems for this track part (inherited from TrackSystem when omitted).",
       "minItems": 1,
       "uniqueItems": true,
       "default": ["analogue", "digital"],
@@ -69,7 +79,7 @@
     },
     "surface": {
       "type": "object",
-      "required": ["boundary_polygon", "width_mm"],
+      "required": ["boundary_polygon"],
       "properties": {
         "boundary_polygon": {
           "type": "array",
@@ -84,6 +94,8 @@
           }
         },
         "width_mm": { "type": "number", "exclusiveMinimum": 0 },
+        "track_width_mm": { "type": "number", "exclusiveMinimum": 0 },
+        "lane_spacing_mm": { "type": "number", "exclusiveMinimum": 0 },
         "length_mm": { "type": ["number", "null"], "exclusiveMinimum": 0 },
         "thickness_mm": { "type": "number", "exclusiveMinimum": 0 },
         "sweep_angle_deg": { "type": ["number", "null"] },
@@ -172,6 +184,41 @@
         "sensors": { "type": "array" },
         "switches": { "type": "array" }
       }
+    },
+    "electrical": {
+      "type": ["object", "null"],
+      "description": "Optional Layer 4 electrical powerbase injection and telemetry characteristics.",
+      "properties": {
+        "is_power_feed": {
+          "type": "boolean",
+          "default": false
+        },
+        "feed_type": {
+          "type": ["string", "null"],
+          "enum": ["analogue_dc", "digital_pwm", "isolated", null]
+        },
+        "supply_voltage_v": {
+          "type": ["number", "null"],
+          "exclusiveMinimum": 0
+        },
+        "max_current_a": {
+          "type": ["number", "null"],
+          "exclusiveMinimum": 0
+        },
+        "internal_resistance_ohms": {
+          "type": ["number", "null"],
+          "minimum": 0
+        },
+        "telemetry_support": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": true
     }
   }
 }

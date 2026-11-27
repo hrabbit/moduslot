@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://slotforge.dev/schemas/brand.v2.4.schema.json",
+  "title": "Universal Slot Car Track Part Specification v2.4 — Tier -1 Brand",
+  "description": "Corporate Brand Identity entity defining manufacturer metadata and UI presentation tokens.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "brand_id",
+    "name"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "brand_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-z0-9][a-z0-9_-]*$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "company_name": {
+      "type": ["string", "null"]
+    },
+    "headquarters": {
+      "type": ["string", "null"]
+    },
+    "website": {
+      "type": ["string", "null"],
+      "format": "uri"
+    },
+    "ui_presentation": {
+      "type": "object",
+      "properties": {
+        "brand_color_primary": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "brand_color_secondary": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "logo_asset_path": {
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

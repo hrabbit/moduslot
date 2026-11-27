@@ -1,44 +1,96 @@
-"""Universal Track Part Specification v2.3 model, normalization, and schema validator."""
+"""Universal Track Part Specification v2.4 normalization and schema validator."""
 
 from __future__ import annotations
 
 import copy
 import json
-from dataclasses import dataclass, field
+import re
 from pathlib import Path
 from typing import Any
 
 from modules.parts_manager.geometry import Point2D, Vector2D, geometry_from_dict
+from modules.parts_manager.models import (
+    SPEC_VERSION,
+    Brand,
+    ElectricalLayer,
+    TrackPart,
+    TrackSystem,
+    _dedupe_strings,
+)
 
-SPEC_VERSION = "2.3"
+__all__ = [
+    "SPEC_VERSION",
+    "VALID_FEED_TYPES",
+    "VALID_SCALES",
+    "VALID_SYSTEM_TYPES",
+    "Brand",
+    "ElectricalLayer",
+    "TrackPart",
+    "TrackSystem",
+    "format_scales",
+    "format_system_types",
+    "get_brand_schema_path",
+    "get_schema_path",
+    "get_tracksystem_schema_path",
+    "load_brand_schema",
+    "load_schema",
+    "load_tracksystem_schema",
+    "normalize_part_metadata",
+    "validate_brand",
+    "validate_electrical_layer",
+    "validate_layer_1",
+    "validate_layer_2",
+    "validate_layer_3",
+    "validate_layer_4",
+    "validate_track_part",
+    "validate_track_system",
+    "validate_v23_metadata",
+]
+
 VALID_SCALES: tuple[str, ...] = ("1:24", "1:32", "1:43", "1:64", "1:87", "custom")
 VALID_SYSTEM_TYPES: tuple[str, ...] = ("analogue", "digital")
+VALID_FEED_TYPES: tuple[str, ...] = ("analogue_dc", "digital_pwm", "isolated")
 
-_SCHEMA_PATH = Path(__file__).resolve().parent / "schemas" / "track_part.schema.json"
+_SCHEMAS_DIR = Path(__file__).resolve().parent / "schemas"
+_SCHEMA_PATH = _SCHEMAS_DIR / "track_part.schema.json"
+_BRAND_SCHEMA_PATH = _SCHEMAS_DIR / "brand.schema.json"
+_TRACKSYSTEM_SCHEMA_PATH = _SCHEMAS_DIR / "tracksystem.schema.json"
+
+_HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
 def get_schema_path() -> Path:
-    """Return the path to the bundled v2.3 track part JSON schema."""
+    """Return the path to the bundled v2.4 track part JSON schema."""
     return _SCHEMA_PATH
 
 
 def load_schema() -> dict[str, Any]:
-    """Load and return the v2.3 track part JSON schema dictionary."""
+    """Load and return the v2.4 track part JSON schema dictionary."""
     return json.loads(_SCHEMA_PATH.read_text(encoding="utf-8"))
 
 
-def _dedupe_strings(values: list[str]) -> list[str]:
-    seen: set[str] = set()
-    result: list[str] = []
-    for item in values:
-        if item not in seen:
-            seen.add(item)
-            result.append(item)
-    return result
+def get_brand_schema_path() -> Path:
+    """Return the path to the bundled v2.4 Brand JSON schema."""
+    return _BRAND_SCHEMA_PATH
+
+
+def load_brand_schema() -> dict[str, Any]:
+    """Load and return the v2.4 Brand JSON schema dictionary."""
+    return json.loads(_BRAND_SCHEMA_PATH.read_text(encoding="utf-8"))
+
+
+def get_tracksystem_schema_path() -> Path:
+    """Return the path to the bundled v2.4 TrackSystem JSON schema."""
+    return _TRACKSYSTEM_SCHEMA_PATH
+
+
+def load_tracksystem_schema() -> dict[str, Any]:
+    """Load and return the v2.4 TrackSystem JSON schema dictionary."""
+    return json.loads(_TRACKSYSTEM_SCHEMA_PATH.read_text(encoding="utf-8"))
 
 
 def normalize_part_metadata(data: dict[str, Any]) -> dict[str, Any]:
-    """Normalize legacy scalar ``scale`` / ``system_type`` into v2.3 array fields.
+    """Normalize legacy scalar ``scale`` / ``system_type`` into v2.3/v2.4 array fields.
 
     Returns a deep-copied dictionary guaranteed to contain ``scales`` and ``system_types``
     as non-empty lists of strings when defaults or legacy values are available.
@@ -86,94 +138,112 @@ def format_system_types(part: dict[str, Any]) -> str:
     return legacy or "—"
 
 
-@dataclass
-class TrackPart:
-    """Specification v2.3 TrackPart model with multi-scale and multi-system arrays."""
+def validate_brand(data: dict[str, Any]) -> list[str]:
+    """Validate a Tier -1 Brand dictionary against Specification v2.4."""
+    if not isinstance(data, dict):
+        return ["Brand definition must be a JSON object."]
 
-    part_number: str
-    name: str
-    brand: str
-    category: str = "Uncategorized"
-    scales: list[str] = field(default_factory=lambda: ["1:32"])
-    system_types: list[str] = field(default_factory=lambda: ["analogue", "digital"])
-    schema_version: str = SPEC_VERSION
-    description: str = ""
-    catalog_sku: str | None = None
-    qualified_id: str | None = None
-    surface: dict[str, Any] = field(default_factory=dict)
-    ports: list[dict[str, Any]] = field(default_factory=list)
-    slots: list[dict[str, Any]] = field(default_factory=list)
-    interaction: dict[str, Any] = field(default_factory=lambda: {"sensors": [], "switches": []})
+    errors: list[str] = []
+    for req in ("schema_version", "brand_id", "name"):
+        val = data.get(req)
+        if not isinstance(val, str) or not val.strip():
+            errors.append(f"Brand: missing or empty required field '{req}'.")
 
-    @property
-    def sku(self) -> str:
-        """Return ``catalog_sku`` if set, otherwise ``part_number``."""
-        return self.catalog_sku or self.part_number
+    ui_pres = data.get("ui_presentation")
+    if ui_pres is not None:
+        if not isinstance(ui_pres, dict):
+            errors.append("Brand: 'ui_presentation' must be an object.")
+        else:
+            for color_key in ("brand_color_primary", "brand_color_secondary"):
+                color_val = ui_pres.get(color_key)
+                if color_val is not None and (
+                    not isinstance(color_val, str) or not _HEX_COLOR_RE.match(color_val)
+                ):
+                    errors.append(
+                        f"Brand: ui_presentation.{color_key} must be a 6-digit hex color "
+                        f"(got {color_val!r})."
+                    )
+    return errors
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> TrackPart:
-        """Deserialize a TrackPart from a v2.3 or legacy scalar dictionary."""
-        norm = normalize_part_metadata(data)
-        scales = norm.get("scales")
-        if not isinstance(scales, list) or not scales:
-            scales = ["1:32"]
-        system_types = norm.get("system_types")
-        if not isinstance(system_types, list) or not system_types:
-            system_types = ["analogue", "digital"]
 
-        part_number = str(norm.get("part_number") or norm.get("id") or "UNKNOWN").strip()
-        return cls(
-            part_number=part_number,
-            name=str(norm.get("name", part_number)),
-            brand=str(norm.get("brand", "Unknown")),
-            category=str(norm.get("category", "Uncategorized")),
-            scales=[str(s) for s in scales],
-            system_types=[str(s).lower() for s in system_types],
-            schema_version=str(norm.get("schema_version", SPEC_VERSION)),
-            description=str(norm.get("description", "")),
-            catalog_sku=(str(norm["catalog_sku"]) if norm.get("catalog_sku") is not None else None),
-            qualified_id=(
-                str(norm["qualified_id"]) if norm.get("qualified_id") is not None else None
-            ),
-            surface=copy.deepcopy(norm.get("surface", {}))
-            if isinstance(norm.get("surface"), dict)
-            else {},
-            ports=copy.deepcopy(norm.get("ports", []))
-            if isinstance(norm.get("ports"), list)
-            else [],
-            slots=copy.deepcopy(norm.get("slots", []))
-            if isinstance(norm.get("slots"), list)
-            else [],
-            interaction=copy.deepcopy(norm.get("interaction", {"sensors": [], "switches": []}))
-            if isinstance(norm.get("interaction"), dict)
-            else {"sensors": [], "switches": []},
-        )
+def validate_track_system(data: dict[str, Any]) -> list[str]:
+    """Validate a Tier 0 TrackSystem dictionary against Specification v2.4."""
+    if not isinstance(data, dict):
+        return ["TrackSystem definition must be a JSON object."]
 
-    def to_dict(self) -> dict[str, Any]:
-        """Serialize this TrackPart into a v2.3 dictionary."""
-        payload: dict[str, Any] = {
-            "schema_version": self.schema_version,
-            "part_number": self.part_number,
-            "name": self.name,
-            "brand": self.brand,
-            "scales": list(self.scales),
-            "system_types": list(self.system_types),
-            "category": self.category,
-            "description": self.description,
-            "surface": copy.deepcopy(self.surface),
-            "ports": copy.deepcopy(self.ports),
-            "slots": copy.deepcopy(self.slots),
-            "interaction": copy.deepcopy(self.interaction),
-        }
-        if self.catalog_sku is not None:
-            payload["catalog_sku"] = self.catalog_sku
-        if self.qualified_id is not None:
-            payload["qualified_id"] = self.qualified_id
-        return payload
+    errors: list[str] = []
+    for req in ("schema_version", "system_id", "brand_id", "name"):
+        val = data.get(req)
+        if not isinstance(val, str) or not val.strip():
+            errors.append(f"TrackSystem: missing or empty required field '{req}'.")
+
+    errors.extend(validate_v23_metadata(data, allow_legacy=False))
+
+    geom = data.get("geometry_defaults")
+    if not isinstance(geom, dict):
+        errors.append("TrackSystem: missing or invalid 'geometry_defaults' object.")
+    else:
+        for dim in ("track_width_mm", "lane_spacing_mm", "track_thickness_mm"):
+            raw = geom.get(dim)
+            if raw is None or isinstance(raw, bool):
+                errors.append(f"TrackSystem: geometry_defaults missing '{dim}'.")
+            else:
+                try:
+                    if float(raw) <= 0.0:
+                        errors.append(f"TrackSystem: geometry_defaults.{dim} must be > 0.")
+                except (TypeError, ValueError):
+                    errors.append(f"TrackSystem: geometry_defaults.{dim} must be numeric.")
+
+    elec = data.get("electrical_baseline")
+    if not isinstance(elec, dict):
+        errors.append("TrackSystem: missing or invalid 'electrical_baseline' object.")
+    else:
+        for non_neg in ("linear_rail_resistance_ohms_per_m", "joint_contact_resistance_ohms"):
+            raw = elec.get(non_neg)
+            if raw is None or isinstance(raw, bool):
+                errors.append(f"TrackSystem: electrical_baseline missing '{non_neg}'.")
+            else:
+                try:
+                    if float(raw) < 0.0:
+                        errors.append(f"TrackSystem: electrical_baseline.{non_neg} must be >= 0.")
+                except (TypeError, ValueError):
+                    errors.append(f"TrackSystem: electrical_baseline.{non_neg} must be numeric.")
+
+        for pos_field in ("max_permissible_voltage_drop_v", "max_recommended_current_a"):
+            raw = elec.get(pos_field)
+            if raw is None or isinstance(raw, bool):
+                errors.append(f"TrackSystem: electrical_baseline missing '{pos_field}'.")
+            else:
+                try:
+                    if float(raw) <= 0.0:
+                        errors.append(f"TrackSystem: electrical_baseline.{pos_field} must be > 0.")
+                except (TypeError, ValueError):
+                    errors.append(f"TrackSystem: electrical_baseline.{pos_field} must be numeric.")
+
+        nom_v = elec.get("nominal_supply_voltage_v")
+        if nom_v is None or isinstance(nom_v, bool):
+            errors.append("TrackSystem: electrical_baseline missing 'nominal_supply_voltage_v'.")
+        elif isinstance(nom_v, dict):
+            if not nom_v:
+                errors.append("TrackSystem: nominal_supply_voltage_v map must be non-empty.")
+            for k, v in nom_v.items():
+                try:
+                    if isinstance(v, bool) or float(v) <= 0.0:
+                        errors.append(f"TrackSystem: nominal_supply_voltage_v[{k!r}] must be > 0.")
+                except (TypeError, ValueError):
+                    errors.append(f"TrackSystem: nominal_supply_voltage_v[{k!r}] must be numeric.")
+        else:
+            try:
+                if float(nom_v) <= 0.0:
+                    errors.append("TrackSystem: nominal_supply_voltage_v must be > 0.")
+            except (TypeError, ValueError):
+                errors.append("TrackSystem: nominal_supply_voltage_v must be numeric or map.")
+
+    return errors
 
 
 def validate_v23_metadata(data: dict[str, Any], *, allow_legacy: bool = False) -> list[str]:
-    """Validate v2.3 ``scales`` and ``system_types`` array metadata."""
+    """Validate v2.3/v2.4 ``scales`` and ``system_types`` array metadata."""
     target = normalize_part_metadata(data) if allow_legacy else data
     errors: list[str] = []
 
@@ -212,6 +282,61 @@ def validate_v23_metadata(data: dict[str, Any], *, allow_legacy: bool = False) -
             if normalized_sys in seen_systems:
                 errors.append(f"Schema v2.3: duplicate system_type {sys_type!r} in 'system_types'.")
             seen_systems.add(normalized_sys)
+
+    return errors
+
+
+def validate_electrical_layer(data: dict[str, Any]) -> list[str]:
+    """Validate optional Layer 4 ``electrical`` powerbase block."""
+    electrical = data.get("electrical")
+    if electrical is None:
+        return []
+    if not isinstance(electrical, dict):
+        return ["Layer 4: 'electrical' must be an object."]
+
+    errors: list[str] = []
+    is_feed = electrical.get("is_power_feed", False)
+    if not isinstance(is_feed, bool):
+        errors.append("Layer 4: electrical.is_power_feed must be a boolean.")
+
+    feed_type = electrical.get("feed_type")
+    if feed_type is not None:
+        if not isinstance(feed_type, str) or feed_type not in VALID_FEED_TYPES:
+            errors.append(
+                f"Layer 4: electrical.feed_type {feed_type!r} must be one of {VALID_FEED_TYPES}."
+            )
+    elif is_feed:
+        errors.append("Layer 4: electrical.feed_type is required when is_power_feed is true.")
+
+    for pos_field in ("supply_voltage_v", "max_current_a"):
+        raw = electrical.get(pos_field)
+        if raw is not None:
+            if isinstance(raw, bool):
+                errors.append(f"Layer 4: electrical.{pos_field} must be numeric.")
+            else:
+                try:
+                    if float(raw) <= 0.0:
+                        errors.append(f"Layer 4: electrical.{pos_field} must be > 0.")
+                except (TypeError, ValueError):
+                    errors.append(f"Layer 4: electrical.{pos_field} must be numeric.")
+
+    internal_r = electrical.get("internal_resistance_ohms")
+    if internal_r is not None:
+        if isinstance(internal_r, bool):
+            errors.append("Layer 4: electrical.internal_resistance_ohms must be numeric.")
+        else:
+            try:
+                if float(internal_r) < 0.0:
+                    errors.append("Layer 4: electrical.internal_resistance_ohms must be >= 0.")
+            except (TypeError, ValueError):
+                errors.append("Layer 4: electrical.internal_resistance_ohms must be numeric.")
+
+    telemetry = electrical.get("telemetry_support")
+    if telemetry is not None and (
+        not isinstance(telemetry, list)
+        or any(not isinstance(item, str) or not item.strip() for item in telemetry)
+    ):
+        errors.append("Layer 4: electrical.telemetry_support must be a list of non-empty strings.")
 
     return errors
 
@@ -367,13 +492,16 @@ def validate_layer_3(
 
 
 def validate_layer_4(data: dict[str, Any], slot_ids: set[str]) -> list[str]:
-    """Validate Layer 4 sensors and switches against declared Layer 3 slots."""
+    """Validate Layer 4 sensors, switches, and optional electrical block."""
     errors: list[str] = []
+    errors.extend(validate_electrical_layer(data))
+
     interaction = data.get("interaction")
     if interaction is None:
         return errors
     if not isinstance(interaction, dict):
-        return ["Layer 4: 'interaction' must be an object."]
+        errors.append("Layer 4: 'interaction' must be an object.")
+        return errors
 
     sensors = interaction.get("sensors", [])
     switches = interaction.get("switches", [])
@@ -462,7 +590,7 @@ def validate_layer_4(data: dict[str, Any], slot_ids: set[str]) -> list[str]:
 
 
 def validate_track_part(data: dict[str, Any], *, allow_legacy: bool = True) -> list[str]:
-    """Validate a track part dictionary against v2.3 metadata and Layers 1–4."""
+    """Validate a track part dictionary against v2.4 metadata and Layers 1–4."""
     if not isinstance(data, dict):
         return ["Part definition must be a JSON object."]
 

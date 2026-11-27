@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://slotforge.dev/schemas/tracksystem.v2.4.schema.json",
+  "title": "Universal Slot Car Track Part Specification v2.4 — Tier 0 TrackSystem",
+  "description": "Manufacturing System Standard defining tooling geometry defaults and electrical simulation baselines.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "system_id",
+    "brand_id",
+    "name",
+    "scales",
+    "system_types",
+    "geometry_defaults",
+    "electrical_baseline"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "system_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-z0-9][a-z0-9_-]*$"
+    },
+    "brand_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "scales": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["1:24", "1:32", "1:43", "1:64", "1:87", "custom"]
+      }
+    },
+    "system_types": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["analogue", "digital"]
+      }
+    },
+    "geometry_defaults": {
+      "type": "object",
+      "required": ["track_width_mm", "lane_spacing_mm", "track_thickness_mm"],
+      "properties": {
+        "track_width_mm": { "type": "number", "exclusiveMinimum": 0 },
+        "lane_spacing_mm": { "type": "number", "exclusiveMinimum": 0 },
+        "track_thickness_mm": { "type": "number", "exclusiveMinimum": 0 },
+        "slot_profile": {
+          "type": "object",
+          "properties": {
+            "slot_width_mm": { "type": "number", "exclusiveMinimum": 0 },
+            "slot_depth_mm": { "type": "number", "exclusiveMinimum": 0 }
+          },
+          "additionalProperties": true
+        },
+        "conductor_rails": {
+          "type": "object",
+          "properties": {
+            "rail_width_mm": { "type": "number", "exclusiveMinimum": 0 },
+            "rail_inset_from_slot_edge_mm": { "type": "number", "minimum": 0 },
+            "material": { "type": "string" }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "electrical_baseline": {
+      "type": "object",
+      "required": [
+        "linear_rail_resistance_ohms_per_m",
+        "joint_contact_resistance_ohms",
+        "max_permissible_voltage_drop_v",
+        "nominal_supply_voltage_v",
+        "max_recommended_current_a"
+      ],
+      "properties": {
+        "linear_rail_resistance_ohms_per_m": { "type": "number", "minimum": 0 },
+        "joint_contact_resistance_ohms": { "type": "number", "minimum": 0 },
+        "max_permissible_voltage_drop_v": { "type": "number", "exclusiveMinimum": 0 },
+        "nominal_supply_voltage_v": {
+          "oneOf": [
+            { "type": "number", "exclusiveMinimum": 0 },
+            {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": { "type": "number", "exclusiveMinimum": 0 }
+            }
+          ]
+        },
+        "max_recommended_current_a": { "type": "number", "exclusiveMinimum": 0 }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

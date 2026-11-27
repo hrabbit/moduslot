@@ -3,6 +3,7 @@
   "part_number": "30352",
   "name": "Digital Control Unit Powerbase 345mm",
   "brand": "Carrera",
+  "system_id": "carrera_standard_124_132",
   "scales": [
     "1:24",
     "1:32"
@@ -182,5 +183,16 @@
       }
     ],
     "switches": []
+  },
+  "electrical": {
+    "is_power_feed": true,
+    "feed_type": "digital_pwm",
+    "supply_voltage_v": 14.8,
+    "max_current_a": 3.5,
+    "telemetry_support": [
+      "control_unit",
+      "track_sensors",
+      "app_connect"
+    ]
   }
 }
