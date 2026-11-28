@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,11 @@ from modules.track_designer.models import (
     TrackCircuitGraph,
     TrackHead,
     compute_mated_transform,
+)
+from modules.track_designer.placement import (
+    GroupPortSnap,
+    compute_strict_port_mating,
+    find_group_port_snap,
 )
 from slotforge.core.logger import get_logger
 from slotforge.modules.base import BaseEngine
@@ -115,6 +121,7 @@ class TrackDesignerEngine(BaseEngine):
         self._graph = TrackCircuitGraph()
         self._track_head: TrackHead | None = None
         self._selected_piece_id: str | None = None
+        self._selected_piece_ids: set[str] = set()
         self._candidate_part_number: str | None = None
         self._candidate_flipped: bool = False
         self._ghost_preview: GhostPreview | None = None
@@ -187,8 +194,13 @@ class TrackDesignerEngine(BaseEngine):
 
     @property
     def selected_piece_id(self) -> str | None:
-        """Return the ``instance_id`` of the currently selected piece, or ``None``."""
+        """Return the ``instance_id`` of the primary selected piece, or ``None``."""
         return self._selected_piece_id
+
+    @property
+    def selected_piece_ids(self) -> frozenset[str]:
+        """Return the immutable set of all currently selected ``instance_id``s."""
+        return frozenset(self._selected_piece_ids)
 
     @property
     def ghost_preview(self) -> GhostPreview | None:
@@ -347,11 +359,12 @@ class TrackDesignerEngine(BaseEngine):
         instance_id: str | None,
         click_pos: tuple[float, float] | None = None,
     ) -> None:
-        """Select ``instance_id`` (or clear selection) and update Track Head if open."""
+        """Select a single ``instance_id`` (or clear selection) and update Track Head if open."""
         if instance_id is not None and self._graph.get_piece(instance_id) is None:
             instance_id = None
 
         self._selected_piece_id = instance_id
+        self._selected_piece_ids = {instance_id} if instance_id is not None else set()
         self.selection_changed.emit(instance_id)
 
         if instance_id is not None:
@@ -377,6 +390,42 @@ class TrackDesignerEngine(BaseEngine):
                     )
                 )
                 self._refresh_ghost_preview()
+
+    def select_pieces(
+        self,
+        instance_ids: Iterable[str],
+        *,
+        primary_id: str | None = None,
+    ) -> list[str]:
+        """Select an arbitrary set of existing track pieces."""
+        valid = [iid for iid in instance_ids if self._graph.get_piece(iid) is not None]
+        self._selected_piece_ids = set(valid)
+        if primary_id is not None and primary_id in self._selected_piece_ids:
+            self._selected_piece_id = primary_id
+        elif valid:
+            self._selected_piece_id = valid[0]
+        else:
+            self._selected_piece_id = None
+        self.selection_changed.emit(self._selected_piece_id)
+        return valid
+
+    def toggle_piece_selection(self, instance_id: str) -> None:
+        """Toggle membership of ``instance_id`` in the current selection set."""
+        if self._graph.get_piece(instance_id) is None:
+            return
+        if instance_id in self._selected_piece_ids:
+            self._selected_piece_ids.remove(instance_id)
+            if self._selected_piece_id == instance_id:
+                self._selected_piece_id = next(iter(self._selected_piece_ids), None)
+        else:
+            self._selected_piece_ids.add(instance_id)
+            self._selected_piece_id = instance_id
+        self.selection_changed.emit(self._selected_piece_id)
+
+    def select_connected_island(self, instance_id: str) -> list[str]:
+        """Traverse connected Layer 2 ports via BFS and select the entire track island."""
+        island = self._graph.traverse_island(instance_id)
+        return self.select_pieces(island, primary_id=instance_id)
 
     # ------------------------------------------------------------------
     # Placement & Snapping
@@ -404,20 +453,29 @@ class TrackDesignerEngine(BaseEngine):
         target_pos: tuple[float, float],
         target_normal: tuple[float, float],
         is_flipped: bool,
+        *,
+        anchor_instance_id: str | None = None,
+        anchor_port_id: str | None = None,
     ) -> tuple[tuple[float, float], float, str | None]:
-        """Compute ``(position, rotation_deg, entry_port_id)`` mated to a target port."""
-        entry = _extract_port_local_pose(part_def)
-        if entry is None:
-            return (target_pos, 0.0, None)
-        entry_port_id, local_pos, local_normal = entry
-        pos, rot_deg = compute_mated_transform(
-            local_port_pos=local_pos,
-            local_port_normal=local_normal,
-            target_world_pos=target_pos,
-            target_world_normal=target_normal,
-            is_flipped=is_flipped,
+        """Compute ``(position, rotation_deg, entry_port_id)`` via strict Layer 2 port mating."""
+        anchor_piece = (
+            self._graph.get_piece(anchor_instance_id) if anchor_instance_id is not None else None
         )
-        return (pos, rot_deg, entry_port_id)
+        anchor_part_def = (
+            self.get_part_definition(anchor_piece.part_number) if anchor_piece is not None else None
+        )
+        mating = compute_strict_port_mating(
+            candidate_part_def=part_def,
+            anchor_world_pos=target_pos,
+            anchor_world_normal=target_normal,
+            is_flipped=is_flipped,
+            anchor_piece=anchor_piece,
+            anchor_part_def=anchor_part_def,
+            anchor_port_id=anchor_port_id,
+        )
+        if mating is None:
+            return (target_pos, 0.0, None)
+        return (mating.position, mating.rotation_deg, mating.candidate_port_id)
 
     def place_at_track_head(
         self,
@@ -443,6 +501,8 @@ class TrackDesignerEngine(BaseEngine):
                 active_head.world_pos,
                 active_head.world_normal,
                 flipped,
+                anchor_instance_id=active_head.instance_id,
+                anchor_port_id=active_head.port_id,
             )
             piece = PlacedPiece(
                 instance_id=self._graph.next_instance_id(),
@@ -477,6 +537,7 @@ class TrackDesignerEngine(BaseEngine):
             self._advance_track_head_to_piece(piece, part_def)
 
         self._selected_piece_id = piece.instance_id
+        self._selected_piece_ids = {piece.instance_id}
         self._set_dirty(True)
         self.selection_changed.emit(piece.instance_id)
         self.circuit_changed.emit()
@@ -511,6 +572,8 @@ class TrackDesignerEngine(BaseEngine):
                 snap_port.world_pos,
                 snap_port.world_normal,
                 flipped,
+                anchor_instance_id=snap_port.instance_id,
+                anchor_port_id=snap_port.port_id,
             )
             piece = PlacedPiece(
                 instance_id=self._graph.next_instance_id(),
@@ -544,11 +607,290 @@ class TrackDesignerEngine(BaseEngine):
             self._advance_track_head_to_piece(piece, part_def)
 
         self._selected_piece_id = piece.instance_id
+        self._selected_piece_ids = {piece.instance_id}
         self._set_dirty(True)
         self.selection_changed.emit(piece.instance_id)
         self.circuit_changed.emit()
         self._refresh_ghost_preview()
         return piece
+
+    # ------------------------------------------------------------------
+    # Group Translation, Snapping & Rotation
+    # ------------------------------------------------------------------
+    def _refresh_track_head_pose(self) -> None:
+        """Recompute world pose of the active Track Head after moving or rotating its piece."""
+        if self._track_head is None:
+            return
+        piece = self._graph.get_piece(self._track_head.instance_id)
+        if piece is None:
+            self._set_track_head(None)
+            return
+        part_def = self.get_part_definition(piece.part_number)
+        open_ports = self._graph.get_open_ports(piece.instance_id, part_def)
+        for port in open_ports:
+            if port.port_id == self._track_head.port_id:
+                self._set_track_head(
+                    TrackHead(
+                        instance_id=port.instance_id,
+                        port_id=port.port_id,
+                        world_pos=port.world_pos,
+                        world_normal=port.world_normal,
+                    )
+                )
+                return
+        remaining = self._graph.get_all_open_ports(self.get_part_definition)
+        if remaining:
+            last = remaining[-1]
+            self._set_track_head(
+                TrackHead(
+                    instance_id=last.instance_id,
+                    port_id=last.port_id,
+                    world_pos=last.world_pos,
+                    world_normal=last.world_normal,
+                )
+            )
+        else:
+            self._set_track_head(None)
+
+    def _detach_external_connections(self, group_ids: set[str]) -> None:
+        """Unlink any port connections crossing between ``group_ids`` and unselected pieces."""
+        for iid in list(group_ids):
+            piece = self._graph.get_piece(iid)
+            if piece is None:
+                continue
+            for port_id, (other_id, _other_port) in list(piece.connected_ports.items()):
+                if other_id not in group_ids:
+                    self._graph.disconnect_port(iid, port_id)
+
+    def find_snap_for_group(
+        self,
+        instance_ids: Iterable[str],
+        dx: float = 0.0,
+        dy: float = 0.0,
+        max_distance_mm: float | None = None,
+    ) -> GroupPortSnap | None:
+        """Find a strict Layer 2 port-to-port snap for ``instance_ids`` offset by ``(dx, dy)``."""
+        if not self._snap_enabled:
+            return None
+        group = {iid for iid in instance_ids if self._graph.get_piece(iid) is not None}
+        if not group:
+            return None
+
+        threshold = self._snap_threshold_mm if max_distance_mm is None else float(max_distance_mm)
+        moving_ports: list[OpenPortInfo] = []
+        stationary_ports: list[OpenPortInfo] = []
+
+        for iid, piece in self._graph.pieces.items():
+            part_def = self.get_part_definition(piece.part_number)
+            if part_def is None:
+                continue
+            raw_ports = part_def.get("ports", [])
+            if not isinstance(raw_ports, list):
+                continue
+            for port in raw_ports:
+                if not isinstance(port, dict):
+                    continue
+                port_id = str(port.get("port_id", "")).strip()
+                if not port_id:
+                    continue
+                conn = piece.connected_ports.get(port_id)
+                if iid in group:
+                    # A port connected only to an external piece becomes open once dragged
+                    if conn is not None and conn[0] in group:
+                        continue
+                else:
+                    if conn is not None and conn[0] not in group:
+                        continue
+                pos = port.get("position", {})
+                nrm = port.get("normal", {})
+                lx = float(pos.get("x", 0.0)) if isinstance(pos, dict) else 0.0
+                ly = float(pos.get("y", 0.0)) if isinstance(pos, dict) else 0.0
+                ndx = float(nrm.get("dx", 0.0)) if isinstance(nrm, dict) else 0.0
+                ndy = float(nrm.get("dy", -1.0)) if isinstance(nrm, dict) else -1.0
+                wx, wy = piece.world_point(lx, ly)
+                wnx, wny = piece.world_normal(ndx, ndy)
+                if iid in group:
+                    moving_ports.append(
+                        OpenPortInfo(
+                            instance_id=iid,
+                            port_id=port_id,
+                            world_pos=(wx + dx, wy + dy),
+                            world_normal=(wnx, wny),
+                        )
+                    )
+                else:
+                    stationary_ports.append(
+                        OpenPortInfo(
+                            instance_id=iid,
+                            port_id=port_id,
+                            world_pos=(wx, wy),
+                            world_normal=(wnx, wny),
+                        )
+                    )
+
+        return find_group_port_snap(
+            moving_ports,
+            stationary_ports,
+            max_distance_mm=threshold,
+        )
+
+    def move_pieces(
+        self,
+        instance_ids: Iterable[str],
+        dx: float,
+        dy: float,
+        *,
+        snap_match: GroupPortSnap | None = None,
+    ) -> bool:
+        """Translate all pieces in ``instance_ids`` by ``(dx, dy)`` and apply optional snap."""
+        group = {iid for iid in instance_ids if self._graph.get_piece(iid) is not None}
+        if not group:
+            return False
+
+        total_dx = float(dx)
+        total_dy = float(dy)
+        if snap_match is not None:
+            total_dx += snap_match.delta[0]
+            total_dy += snap_match.delta[1]
+
+        if abs(total_dx) < 1e-9 and abs(total_dy) < 1e-9 and snap_match is None:
+            return False
+
+        self._detach_external_connections(group)
+        for iid in group:
+            piece = self._graph.get_piece(iid)
+            if piece is not None:
+                piece.position = (piece.position[0] + total_dx, piece.position[1] + total_dy)
+
+        if snap_match is not None:
+            self._graph.connect_ports(
+                snap_match.moving_instance_id,
+                snap_match.moving_port_id,
+                snap_match.target_port.instance_id,
+                snap_match.target_port.port_id,
+            )
+
+        self._refresh_track_head_pose()
+        self._set_dirty(True)
+        self.circuit_changed.emit()
+        self._refresh_ghost_preview()
+        return True
+
+    def compute_group_center(self, instance_ids: Iterable[str]) -> tuple[float, float] | None:
+        """Compute the geometric bounding-box center of ``instance_ids`` in world mm."""
+        xs: list[float] = []
+        ys: list[float] = []
+        for iid in instance_ids:
+            piece = self._graph.get_piece(iid)
+            if piece is None:
+                continue
+            part_def = self.get_part_definition(piece.part_number)
+            surface = part_def.get("surface", {}) if isinstance(part_def, dict) else {}
+            poly = surface.get("boundary_polygon", []) if isinstance(surface, dict) else []
+            if isinstance(poly, list) and poly:
+                for pt in poly:
+                    if isinstance(pt, dict) and "x" in pt and "y" in pt:
+                        wx, wy = piece.world_point(float(pt["x"]), float(pt["y"]))
+                        xs.append(wx)
+                        ys.append(wy)
+            else:
+                xs.append(piece.position[0])
+                ys.append(piece.position[1])
+        if not xs:
+            return None
+        return ((min(xs) + max(xs)) * 0.5, (min(ys) + max(ys)) * 0.5)
+
+    def rotate_pieces(
+        self,
+        instance_ids: Iterable[str],
+        delta_deg: float,
+        center: tuple[float, float] | None = None,
+    ) -> bool:
+        """Rotate all pieces in ``instance_ids`` by ``delta_deg`` around ``center``."""
+        group = {iid for iid in instance_ids if self._graph.get_piece(iid) is not None}
+        if not group:
+            return False
+        angle = float(delta_deg)
+        if abs(angle) < 1e-9:
+            return False
+
+        pivot = center if center is not None else self.compute_group_center(group)
+        if pivot is None:
+            return False
+        cx, cy = pivot
+        rad = math.radians(angle)
+        cos_a = math.cos(rad)
+        sin_a = math.sin(rad)
+
+        self._detach_external_connections(group)
+        for iid in group:
+            piece = self._graph.get_piece(iid)
+            if piece is None:
+                continue
+            ox = piece.position[0] - cx
+            oy = piece.position[1] - cy
+            nx = cx + ox * cos_a - oy * sin_a
+            ny = cy + ox * sin_a + oy * cos_a
+            piece.position = (nx, ny)
+            piece.rotation_deg = (piece.rotation_deg + angle) % 360.0
+
+        self._refresh_track_head_pose()
+        self._set_dirty(True)
+        self.circuit_changed.emit()
+        self._refresh_ghost_preview()
+        return True
+
+    def capture_snapshot(self) -> dict[str, Any]:
+        """Capture a deep snapshot of circuit graph, selection, and Track Head for undo/redo."""
+        head_data: dict[str, Any] | None = None
+        if self._track_head is not None:
+            head_data = {
+                "instance_id": self._track_head.instance_id,
+                "port_id": self._track_head.port_id,
+                "world_pos": list(self._track_head.world_pos),
+                "world_normal": list(self._track_head.world_normal),
+            }
+        return {
+            "graph": copy.deepcopy(self._graph.to_dict()),
+            "selected_piece_id": self._selected_piece_id,
+            "selected_piece_ids": sorted(self._selected_piece_ids),
+            "track_head": head_data,
+        }
+
+    def restore_snapshot(self, snapshot: dict[str, Any]) -> None:
+        """Restore circuit graph, selection, and Track Head from an undo/redo snapshot."""
+        self._graph = TrackCircuitGraph.from_dict(copy.deepcopy(snapshot["graph"]))
+        raw_sel = snapshot.get("selected_piece_ids", [])
+        self._selected_piece_ids = {
+            str(iid) for iid in raw_sel if self._graph.get_piece(str(iid)) is not None
+        }
+        primary = snapshot.get("selected_piece_id")
+        if primary is not None and self._graph.get_piece(str(primary)) is not None:
+            self._selected_piece_id = str(primary)
+            self._selected_piece_ids.add(self._selected_piece_id)
+        else:
+            self._selected_piece_id = next(iter(self._selected_piece_ids), None)
+
+        raw_head = snapshot.get("track_head")
+        if isinstance(raw_head, dict) and self._graph.get_piece(str(raw_head["instance_id"])):
+            self._set_track_head(
+                TrackHead(
+                    instance_id=str(raw_head["instance_id"]),
+                    port_id=str(raw_head["port_id"]),
+                    world_pos=(float(raw_head["world_pos"][0]), float(raw_head["world_pos"][1])),
+                    world_normal=(
+                        float(raw_head["world_normal"][0]),
+                        float(raw_head["world_normal"][1]),
+                    ),
+                )
+            )
+        else:
+            self._set_track_head(None)
+
+        self._set_dirty(True)
+        self.selection_changed.emit(self._selected_piece_id)
+        self.circuit_changed.emit()
+        self._refresh_ghost_preview()
 
     # ------------------------------------------------------------------
     # Ghost Preview & Flipping (F)
@@ -573,6 +915,8 @@ class TrackDesignerEngine(BaseEngine):
                 active_head.world_pos,
                 active_head.world_normal,
                 self._candidate_flipped,
+                anchor_instance_id=active_head.instance_id,
+                anchor_port_id=active_head.port_id,
             )
             snapped = OpenPortInfo(
                 instance_id=active_head.instance_id,
@@ -617,6 +961,8 @@ class TrackDesignerEngine(BaseEngine):
                 snap_port.world_pos,
                 snap_port.world_normal,
                 self._candidate_flipped,
+                anchor_instance_id=snap_port.instance_id,
+                anchor_port_id=snap_port.port_id,
             )
         else:
             pos = (float(x), float(y))
@@ -711,9 +1057,10 @@ class TrackDesignerEngine(BaseEngine):
         if removed is None:
             return False
 
+        self._selected_piece_ids.discard(instance_id)
         if self._selected_piece_id == instance_id:
-            self._selected_piece_id = None
-            self.selection_changed.emit(None)
+            self._selected_piece_id = next(iter(self._selected_piece_ids), None)
+            self.selection_changed.emit(self._selected_piece_id)
 
         if self._track_head is not None and self._track_head.instance_id == instance_id:
             remaining_open = self._graph.get_all_open_ports(self.get_part_definition)
@@ -736,15 +1083,48 @@ class TrackDesignerEngine(BaseEngine):
         return True
 
     def delete_selected(self) -> bool:
-        """Delete the currently selected piece, if any."""
-        if self._selected_piece_id is None:
+        """Delete all currently selected pieces, if any."""
+        targets = list(self._selected_piece_ids)
+        if not targets and self._selected_piece_id is not None:
+            targets = [self._selected_piece_id]
+        if not targets:
             return False
-        return self.remove_piece(self._selected_piece_id)
+        removed_any = False
+        for iid in targets:
+            if self._graph.remove_piece(iid) is not None:
+                removed_any = True
+        if not removed_any:
+            return False
+        self._selected_piece_ids.clear()
+        self._selected_piece_id = None
+        if (
+            self._track_head is not None
+            and self._graph.get_piece(self._track_head.instance_id) is None
+        ):
+            remaining_open = self._graph.get_all_open_ports(self.get_part_definition)
+            if remaining_open:
+                last = remaining_open[-1]
+                self._set_track_head(
+                    TrackHead(
+                        instance_id=last.instance_id,
+                        port_id=last.port_id,
+                        world_pos=last.world_pos,
+                        world_normal=last.world_normal,
+                    )
+                )
+            else:
+                self._set_track_head(None)
+        self._set_dirty(True)
+        self.selection_changed.emit(None)
+        self.circuit_changed.emit()
+        self._refresh_ghost_preview()
+        return True
 
     def new_track(self) -> None:
         """Reset the circuit graph, selection, Track Head, and document path."""
         self._graph.clear()
         self._selected_piece_id = None
+        self._selected_piece_ids.clear()
         self._candidate_flipped = False
         self._current_file_path = None
         self._set_track_head(None)
@@ -775,6 +1155,7 @@ class TrackDesignerEngine(BaseEngine):
             self._graph = TrackCircuitGraph.from_dict(copy.deepcopy(raw))
             self._current_file_path = path
             self._selected_piece_id = None
+            self._selected_piece_ids.clear()
             open_ports = self._graph.get_all_open_ports(self.get_part_definition)
             if open_ports:
                 last = open_ports[-1]

@@ -1,4 +1,4 @@
-"""Primary Track Designer view hosting the 2D layout canvas and Parts Palette."""
+"""Primary Track Designer view hosting the 2D layout canvas, Parts Palette & Properties."""
 
 from __future__ import annotations
 
@@ -7,20 +7,28 @@ from typing import override
 
 import shiboken6
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtGui import QAction, QKeySequence, QUndoStack
 from PySide6.QtWidgets import (
     QDockWidget,
     QFileDialog,
     QHBoxLayout,
     QMessageBox,
+    QSplitter,
     QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 from modules.track_designer.canvas import TrackCanvas
+from modules.track_designer.commands import (
+    DeletePartsCommand,
+    FlipPartCommand,
+    PlacePartCommand,
+    RotatePartsCommand,
+)
 from modules.track_designer.engine import DEFAULT_GRID_SPACING_MM, TrackDesignerEngine
 from modules.track_designer.palette import PartsPaletteWidget
+from modules.track_designer.properties_dock import TrackPropertiesPanel
 from slotforge.core import paths
 from slotforge.core.config import get_config_manager
 from slotforge.core.i18n import get_i18n
@@ -58,9 +66,13 @@ class TrackDesignerView(BaseView):
 
         i18n = get_i18n()
 
+        # Application-level Undo/Redo Stack
+        self.undo_stack = QUndoStack(self)
+
         # Central 2D CAD Canvas
         self.canvas = TrackCanvas(
             engine=engine,
+            undo_stack=self.undo_stack,
             grid_spacing_mm=_read_grid_spacing_preference(),
             parent=self,
         )
@@ -70,8 +82,18 @@ class TrackDesignerView(BaseView):
         layout.setSpacing(0)
         layout.addWidget(self.canvas, 1)
 
-        # Floatable / Dockable Parts Palette
+        # Floatable / Dockable Parts Palette + Selection Properties Inspector
         self.palette = PartsPaletteWidget(engine=engine)
+        self.properties_panel = TrackPropertiesPanel(engine=engine)
+        self.properties_dock = self.properties_panel
+
+        dock_splitter = QSplitter(Qt.Orientation.Vertical)
+        dock_splitter.setObjectName("TrackDesignerDockSplitter")
+        dock_splitter.addWidget(self.palette)
+        dock_splitter.addWidget(self.properties_panel)
+        dock_splitter.setStretchFactor(0, 3)
+        dock_splitter.setStretchFactor(1, 1)
+
         self.palette_dock = QDockWidget(
             i18n.tr("track_designer.palette.title", default="Parts Palette")
         )
@@ -85,14 +107,21 @@ class TrackDesignerView(BaseView):
             | QDockWidget.DockWidgetFeature.DockWidgetClosable
         )
         self.palette_dock.setMinimumWidth(260)
-        self.palette_dock.setWidget(self.palette)
+        self.palette_dock.setWidget(dock_splitter)
 
-        # Wire Palette <-> Engine interactions
+        # Wire Palette <-> Engine / UndoStack interactions
         self.palette.part_clicked.connect(self._on_palette_part_clicked)
         self.palette.part_hovered.connect(self._td_engine.set_ghost_candidate)
         self.palette.part_unhovered.connect(self._td_engine.clear_ghost_candidate)
-        self.palette.flip_requested.connect(self._td_engine.flip_active)
+        self.palette.flip_requested.connect(self._on_flip_requested)
         self.palette.toggle_head_requested.connect(self._td_engine.toggle_track_head)
+
+        # Wire Properties Panel <-> Canvas ghost & UndoStack rotation
+        self.properties_panel.rotation_preview_changed.connect(
+            self.canvas.set_rotation_preview_delta
+        )
+        self.properties_panel.rotation_preview_cleared.connect(self.canvas.clear_rotation_preview)
+        self.properties_panel.rotation_apply_requested.connect(self.apply_rotation_delta)
 
         # Create Toolbar & Menu Actions
         self._create_actions()
@@ -103,6 +132,25 @@ class TrackDesignerView(BaseView):
 
     def _create_actions(self) -> None:
         i18n = get_i18n()
+
+        # Undo / Redo actions (dynamic text & automatic enable/disable)
+        self.action_undo = self.undo_stack.createUndoAction(
+            self,
+            i18n.tr("track_designer.menu.undo", default="Undo"),
+        )
+        self.action_undo.setShortcut(QKeySequence("Ctrl+Z"))
+        self.action_undo.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.action_undo.setProperty("sf_icon_name", "undo")
+        self.addAction(self.action_undo)
+
+        self.action_redo = self.undo_stack.createRedoAction(
+            self,
+            i18n.tr("track_designer.menu.redo", default="Redo"),
+        )
+        self.action_redo.setShortcuts([QKeySequence("Ctrl+Shift+Z"), QKeySequence("Ctrl+Y")])
+        self.action_redo.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.action_redo.setProperty("sf_icon_name", "redo")
+        self.addAction(self.action_redo)
 
         # View group actions
         self.action_grid = QAction(
@@ -173,7 +221,7 @@ class TrackDesignerView(BaseView):
             )
         )
         self.action_flip.setProperty("sf_icon_name", "redo")
-        self.action_flip.triggered.connect(self._td_engine.flip_active)
+        self.action_flip.triggered.connect(self._on_flip_requested)
 
         self.action_toggle_head = QAction(
             i18n.tr("track_designer.toolbar.toggle_head", default="Toggle Head (H)"),
@@ -199,7 +247,7 @@ class TrackDesignerView(BaseView):
             )
         )
         self.action_delete.setProperty("sf_icon_name", "delete")
-        self.action_delete.triggered.connect(self._td_engine.delete_selected)
+        self.action_delete.triggered.connect(self._on_delete_requested)
 
         # Palette group action
         self.action_toggle_palette = QAction(
@@ -279,10 +327,29 @@ class TrackDesignerView(BaseView):
         return container
 
     # ------------------------------------------------------------------
-    # Palette & Document Lifecycle Slots
+    # Palette, Properties & Command Slots
     # ------------------------------------------------------------------
     def _on_palette_part_clicked(self, part_number: str) -> None:
-        self._td_engine.place_at_track_head(part_number)
+        self.undo_stack.push(PlacePartCommand(self._td_engine, part_number))
+
+    def _on_flip_requested(self) -> None:
+        if self._td_engine.ghost_preview is not None or self._td_engine.selected_piece_id is None:
+            self._td_engine.flip_active()
+            return
+        self.undo_stack.push(FlipPartCommand(self._td_engine, self._td_engine.selected_piece_id))
+
+    def _on_delete_requested(self) -> None:
+        ids = list(self._td_engine.selected_piece_ids)
+        if not ids:
+            return
+        self.undo_stack.push(DeletePartsCommand(self._td_engine, ids))
+
+    def apply_rotation_delta(self, delta_deg: float) -> None:
+        """Commit a rotation delta for the current selection onto ``undo_stack``."""
+        ids = list(self._td_engine.selected_piece_ids)
+        if not ids or abs(delta_deg) < 1e-6:
+            return
+        self.undo_stack.push(RotatePartsCommand(self._td_engine, ids, delta_deg))
 
     def _on_toggle_palette(self, visible: bool) -> None:
         if shiboken6.isValid(self.palette_dock):
@@ -309,6 +376,7 @@ class TrackDesignerView(BaseView):
         """Start a fresh empty circuit after checking unsaved changes."""
         if self.is_dirty() and not self.prompt_save_dialog():
             return False
+        self.undo_stack.clear()
         self._td_engine.new_track()
         self.canvas.center_view()
         self._emit_document_state()
@@ -385,6 +453,7 @@ class TrackDesignerView(BaseView):
         """Deserialize a track layout from ``path``."""
         ok = self._td_engine.load_track(path)
         if ok:
+            self.undo_stack.clear()
             self.canvas.zoom_to_fit()
             self._emit_document_state()
         return ok

@@ -21,11 +21,27 @@ from PySide6.QtGui import (
     QPainterPath,
     QPen,
     QPolygonF,
+    QUndoStack,
     QWheelEvent,
 )
-from PySide6.QtWidgets import QGraphicsScene, QGraphicsView, QMenu, QWidget
+from PySide6.QtWidgets import (
+    QGraphicsItem,
+    QGraphicsScene,
+    QGraphicsSceneMouseEvent,
+    QGraphicsView,
+    QMenu,
+    QStyleOptionGraphicsItem,
+    QWidget,
+)
 
 from modules.parts_manager.geometry import geometry_from_dict
+from modules.track_designer.commands import (
+    DeletePartsCommand,
+    FlipPartCommand,
+    MovePartsCommand,
+    PlacePartCommand,
+    RotatePartsCommand,
+)
 from modules.track_designer.engine import (
     DEFAULT_GRID_SPACING_MM,
     GhostPreview,
@@ -37,6 +53,15 @@ from modules.track_designer.models import (
     TrackHead,
     transform_local_point,
 )
+from modules.track_designer.placement import GroupPortSnap
+from modules.track_designer.rotation_handle import (
+    RotationHandleGeometry,
+    compute_orbit_angle_deg,
+    compute_rotation_handle_geometry,
+    draw_rotation_handle,
+    hit_test_rotation_handle,
+    rotate_point_around,
+)
 from slotforge.core.i18n import get_i18n
 from slotforge.core.theme import ThemeManager, get_theme_manager
 
@@ -47,6 +72,7 @@ _MIN_ZOOM = 0.04
 _MAX_ZOOM = 12.0
 _PORT_CONTEXT_HIT_RADIUS_MM = 35.0
 _DEFAULT_EMPTY_FIT_RECT = QRectF(-500.0, -500.0, 1000.0, 1000.0)
+_DRAG_THRESHOLD_PX = 3.0
 
 
 def _extract_boundary_points(part_def: dict[str, Any]) -> list[tuple[float, float]]:
@@ -96,12 +122,20 @@ def _sample_slot_polylines(
     return center, left_rail, right_rail
 
 
-def _world_polygon_for_piece(piece: PlacedPiece, part_def: dict[str, Any]) -> QPolygonF:
+def _world_polygon_for_piece(
+    piece: PlacedPiece,
+    part_def: dict[str, Any],
+    *,
+    offset: tuple[float, float] = (0.0, 0.0),
+) -> QPolygonF:
     """Return the transformed world-space ``QPolygonF`` for ``piece``."""
     pts = _extract_boundary_points(part_def)
     if not pts:
         return QPolygonF()
-    return QPolygonF([QPointF(*piece.world_point(lx, ly)) for lx, ly in pts])
+    ox, oy = offset
+    return QPolygonF(
+        [QPointF(wx + ox, wy + oy) for wx, wy in (piece.world_point(lx, ly) for lx, ly in pts)]
+    )
 
 
 def _world_polygon_for_ghost(ghost: GhostPreview) -> QPolygonF:
@@ -135,8 +169,87 @@ def _decode_part_mime(raw_bytes: bytes) -> dict[str, str] | None:
     }
 
 
+class TrackPieceGraphicsItem(QGraphicsItem):
+    """Selectable, movable ``QGraphicsItem`` representing a placed track piece."""
+
+    def __init__(
+        self,
+        piece: PlacedPiece,
+        part_def: dict[str, Any],
+        canvas: TrackCanvas,
+    ) -> None:
+        super().__init__()
+        self._instance_id = piece.instance_id
+        self._piece = piece
+        self._part_def = part_def
+        self._canvas = canvas
+        self._world_poly = _world_polygon_for_piece(piece, part_def)
+        self._shape_path = QPainterPath()
+        if not self._world_poly.isEmpty():
+            self._shape_path.addPolygon(self._world_poly)
+            self._shape_path.closeSubpath()
+
+        self.setFlags(
+            QGraphicsItem.GraphicsItemFlag.ItemIsSelectable
+            | QGraphicsItem.GraphicsItemFlag.ItemIsMovable
+        )
+        self.setZValue(float(piece.z_index))
+
+    @property
+    def instance_id(self) -> str:
+        """Return the ``PlacedPiece.instance_id`` represented by this item."""
+        return self._instance_id
+
+    def sync_geometry(self, piece: PlacedPiece, part_def: dict[str, Any]) -> None:
+        """Refresh cached world polygon and shape path from ``piece``."""
+        self.prepareGeometryChange()
+        self._piece = piece
+        self._part_def = part_def
+        self._world_poly = _world_polygon_for_piece(piece, part_def)
+        self._shape_path = QPainterPath()
+        if not self._world_poly.isEmpty():
+            self._shape_path.addPolygon(self._world_poly)
+            self._shape_path.closeSubpath()
+        self.setPos(0.0, 0.0)
+        self.setZValue(float(piece.z_index))
+
+    @override
+    def boundingRect(self) -> QRectF:
+        if self._world_poly.isEmpty():
+            return QRectF()
+        return self._world_poly.boundingRect().adjusted(-40.0, -40.0, 40.0, 40.0)
+
+    @override
+    def shape(self) -> QPainterPath:
+        return self._shape_path
+
+    @override
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionGraphicsItem,
+        widget: QWidget | None = None,
+    ) -> None:
+        del option, widget
+        self._canvas._draw_placed_piece(
+            painter,
+            self._piece,
+            self._part_def,
+            is_selected=(self._instance_id in self._canvas.engine.selected_piece_ids),
+            tokens=self._canvas.theme_manager.get_tokens(),
+        )
+
+    @override
+    def mouseDoubleClickEvent(self, event: QGraphicsSceneMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._canvas.engine.select_connected_island(self._instance_id)
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
+
 class TrackCanvas(QGraphicsView):
-    """Interactive 2D CAD canvas for rendering, selecting, and placing track circuits."""
+    """Interactive 2D CAD canvas for rendering, selecting, moving, and rotating track circuits."""
 
     grid_toggled = Signal(bool)
     zoom_changed = Signal(float)
@@ -145,6 +258,7 @@ class TrackCanvas(QGraphicsView):
         self,
         engine: TrackDesignerEngine,
         theme_manager: ThemeManager | None = None,
+        undo_stack: QUndoStack | None = None,
         grid_spacing_mm: float = DEFAULT_GRID_SPACING_MM,
         parent: QWidget | None = None,
     ) -> None:
@@ -152,6 +266,7 @@ class TrackCanvas(QGraphicsView):
         self.setObjectName("TrackCanvas")
         self._engine = engine
         self._theme_manager = theme_manager if theme_manager is not None else get_theme_manager()
+        self._undo_stack: QUndoStack | None = undo_stack
 
         self._scene = QGraphicsScene(
             -_SCENE_EXTENT,
@@ -180,15 +295,41 @@ class TrackCanvas(QGraphicsView):
         self._space_pressed: bool = False
         self._pan_last_pos: QPointF | None = None
 
+        # Scene item registry synced with TrackCircuitGraph
+        self._piece_items: dict[str, TrackPieceGraphicsItem] = {}
+
+        # Group drag state
+        self._dragging_pieces: bool = False
+        self._drag_press_view_pos: QPointF | None = None
+        self._drag_start_scene_pos: QPointF | None = None
+        self._drag_piece_ids: list[str] = []
+        self._drag_delta: tuple[float, float] = (0.0, 0.0)
+        self._drag_snap_match: GroupPortSnap | None = None
+
+        # Rubber-band selection state
+        self._rubber_banding: bool = False
+        self._rubber_band_origin_scene: QPointF | None = None
+        self._rubber_band_rect_scene: QRectF | None = None
+        self._rubber_band_additive: bool = False
+        self._rubber_band_initial_selection: set[str] = set()
+
+        # Rotation handle & properties ghost preview state
+        self._rotating_handle: bool = False
+        self._rotation_pivot: QPointF | None = None
+        self._rotation_start_scene_pos: QPointF | None = None
+        self._rotation_preview_delta_deg: float | None = None
+
         # Initial scale: 0.35 px/mm so standard 345mm straights are crisp and readable
         self.scale(0.35, 0.35)
         self.centerOn(0.0, 0.0)
 
-        self._engine.circuit_changed.connect(self._schedule_redraw)
+        self._engine.circuit_changed.connect(self._sync_scene_items)
         self._engine.track_head_changed.connect(self._schedule_redraw)
-        self._engine.selection_changed.connect(self._schedule_redraw)
+        self._engine.selection_changed.connect(self._sync_selection_state)
         self._engine.ghost_preview_changed.connect(self._schedule_redraw)
         self._theme_manager.theme_changed.connect(self._on_theme_changed)
+
+        self._sync_scene_items()
 
     # ------------------------------------------------------------------
     # Public Configuration & Navigation API
@@ -197,6 +338,41 @@ class TrackCanvas(QGraphicsView):
     def engine(self) -> TrackDesignerEngine:
         """Return the bound ``TrackDesignerEngine``."""
         return self._engine
+
+    @property
+    def theme_manager(self) -> ThemeManager:
+        """Return the bound ``ThemeManager``."""
+        return self._theme_manager
+
+    @property
+    def undo_stack(self) -> QUndoStack | None:
+        """Return the bound ``QUndoStack``, if any."""
+        return self._undo_stack
+
+    def set_undo_stack(self, undo_stack: QUndoStack | None) -> None:
+        """Bind or clear the ``QUndoStack`` used for canvas edit commands."""
+        self._undo_stack = undo_stack
+
+    @property
+    def piece_items(self) -> dict[str, TrackPieceGraphicsItem]:
+        """Return the live ``instance_id -> TrackPieceGraphicsItem`` scene mapping."""
+        return self._piece_items
+
+    @property
+    def rotation_preview_delta_deg(self) -> float | None:
+        """Return the active rotation ghost delta in degrees, or ``None``."""
+        return self._rotation_preview_delta_deg
+
+    def set_rotation_preview_delta(self, delta_deg: float) -> None:
+        """Render a real-time rotated ghost outline for the active selection."""
+        self._rotation_preview_delta_deg = float(delta_deg)
+        self.viewport().update()
+
+    def clear_rotation_preview(self) -> None:
+        """Clear any active rotation ghost outline."""
+        if self._rotation_preview_delta_deg is not None:
+            self._rotation_preview_delta_deg = None
+            self.viewport().update()
 
     @property
     def show_grid(self) -> bool:
@@ -257,6 +433,38 @@ class TrackCanvas(QGraphicsView):
             combined = rect if combined.isEmpty() else combined.united(rect)
         return None if combined.isEmpty() else combined
 
+    def compute_selection_bounds(self) -> QRectF | None:
+        """Return the combined world-space bounding rect of all selected pieces."""
+        selected_ids = self._engine.selected_piece_ids
+        if not selected_ids:
+            return None
+        combined = QRectF()
+        for iid in selected_ids:
+            piece = self._engine.graph.get_piece(iid)
+            if piece is None:
+                continue
+            part_def = self._engine.get_part_definition(piece.part_number)
+            if part_def is None:
+                continue
+            offset = (
+                self._drag_delta
+                if (self._dragging_pieces and iid in self._drag_piece_ids)
+                else (0.0, 0.0)
+            )
+            poly = _world_polygon_for_piece(piece, part_def, offset=offset)
+            if poly.isEmpty():
+                continue
+            rect = poly.boundingRect()
+            combined = rect if combined.isEmpty() else combined.united(rect)
+        return None if combined.isEmpty() else combined
+
+    def get_rotation_handle_geometry(self) -> RotationHandleGeometry | None:
+        """Return the active selection's ``RotationHandleGeometry``, or ``None``."""
+        bounds = self.compute_selection_bounds()
+        if bounds is None or bounds.isEmpty():
+            return None
+        return compute_rotation_handle_geometry(bounds, self.zoom_factor)
+
     def hit_test_piece(self, scene_pos: QPointF) -> PlacedPiece | None:
         """Return the topmost ``PlacedPiece`` containing ``scene_pos``, or ``None``."""
         pieces = self._engine.graph.all_pieces()
@@ -269,6 +477,39 @@ class TrackCanvas(QGraphicsView):
                 return piece
         return None
 
+    def _sync_scene_items(self, *_args: object) -> None:
+        """Synchronize ``TrackPieceGraphicsItem`` objects in the scene with ``engine.graph``."""
+        live_ids = set(self._engine.graph.pieces.keys())
+        for stale_id in list(self._piece_items.keys()):
+            if stale_id not in live_ids:
+                item = self._piece_items.pop(stale_id)
+                self._scene.removeItem(item)
+
+        selected_ids = self._engine.selected_piece_ids
+        for piece in self._engine.graph.all_pieces():
+            part_def = self._engine.get_part_definition(piece.part_number)
+            if part_def is None:
+                continue
+            existing = self._piece_items.get(piece.instance_id)
+            if existing is None:
+                item = TrackPieceGraphicsItem(piece, part_def, self)
+                self._scene.addItem(item)
+                self._piece_items[piece.instance_id] = item
+                existing = item
+            else:
+                existing.sync_geometry(piece, part_def)
+            existing.setSelected(piece.instance_id in selected_ids)
+
+        self.viewport().update()
+
+    def _sync_selection_state(self, *_args: object) -> None:
+        selected_ids = self._engine.selected_piece_ids
+        for iid, item in self._piece_items.items():
+            item.setSelected(iid in selected_ids)
+        if not selected_ids:
+            self._rotation_preview_delta_deg = None
+        self.viewport().update()
+
     def _schedule_redraw(self, *_args: object) -> None:
         self.viewport().update()
 
@@ -276,7 +517,7 @@ class TrackCanvas(QGraphicsView):
         self.viewport().update()
 
     # ------------------------------------------------------------------
-    # Painting: Background Grid, Origin Crosshair, Pieces, Ghost & Head
+    # Painting: Background Grid, Origin Crosshair, Pieces, Ghost & Overlays
     # ------------------------------------------------------------------
     @override
     def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
@@ -292,7 +533,6 @@ class TrackCanvas(QGraphicsView):
     def _draw_grid(self, painter: QPainter, rect: QRectF, tokens: dict[str, str]) -> None:
         step = self._grid_spacing_mm
         scale = max(self.zoom_factor, 1e-4)
-        # Adapt minor step if zoomed very far out so grid lines remain legible
         while step * scale < 10.0:
             step *= 2.0
 
@@ -345,7 +585,6 @@ class TrackCanvas(QGraphicsView):
         r = 3.5 / scale
         painter.drawEllipse(QPointF(0.0, 0.0), r, r)
 
-        # Axis labels (+X, +Y) drawn in screen-constant font size
         font = QFont()
         font.setPointSize(9)
         font.setBold(True)
@@ -363,27 +602,37 @@ class TrackCanvas(QGraphicsView):
     def drawForeground(self, painter: QPainter, rect: QRectF) -> None:
         del rect
         tokens = self._theme_manager.get_tokens()
-        selected_id = self._engine.selected_piece_id
-
-        for piece in self._engine.graph.all_pieces():
-            part_def = self._engine.get_part_definition(piece.part_number)
-            if part_def is None:
-                continue
-            self._draw_placed_piece(
-                painter,
-                piece,
-                part_def,
-                is_selected=(piece.instance_id == selected_id),
-                tokens=tokens,
-            )
 
         ghost = self._engine.ghost_preview
         if ghost is not None:
             self._draw_ghost_preview(painter, ghost, tokens)
 
+        if (
+            self._rotation_preview_delta_deg is not None
+            and abs(self._rotation_preview_delta_deg) > 1e-6
+        ):
+            self._draw_rotation_ghost(painter, self._rotation_preview_delta_deg, tokens)
+
+        if self._drag_snap_match is not None:
+            self._draw_snap_highlight(painter, self._drag_snap_match, tokens)
+
         head = self._engine.track_head
         if head is not None:
             self._draw_track_head(painter, head, tokens)
+
+        handle_geom = self.get_rotation_handle_geometry()
+        if handle_geom is not None and not self._dragging_pieces:
+            draw_rotation_handle(
+                painter,
+                handle_geom,
+                self.zoom_factor,
+                tokens,
+                active=self._rotating_handle,
+                preview_delta_deg=self._rotation_preview_delta_deg,
+            )
+
+        if self._rubber_banding and self._rubber_band_rect_scene is not None:
+            self._draw_rubber_band(painter, self._rubber_band_rect_scene, tokens)
 
     def _draw_placed_piece(
         self,
@@ -511,6 +760,83 @@ class TrackCanvas(QGraphicsView):
         painter.drawPolygon(poly)
         painter.restore()
 
+    def _draw_rotation_ghost(
+        self,
+        painter: QPainter,
+        delta_deg: float,
+        tokens: dict[str, str],
+    ) -> None:
+        selected_ids = self._engine.selected_piece_ids
+        if not selected_ids:
+            return
+        pivot = self._engine.compute_group_center(selected_ids)
+        if pivot is None:
+            return
+        cx, cy = pivot
+        scale = max(self.zoom_factor, 1e-4)
+        ghost_color = QColor("#F59E0B")
+        fill_color = QColor(tokens.get("accent_electric", "#38BDF8"))
+        fill_color.setAlpha(35)
+
+        painter.save()
+        painter.setBrush(QBrush(fill_color))
+        painter.setPen(QPen(ghost_color, 1.8 / scale, Qt.PenStyle.DashLine))
+        for iid in selected_ids:
+            piece = self._engine.graph.get_piece(iid)
+            if piece is None:
+                continue
+            part_def = self._engine.get_part_definition(piece.part_number)
+            if part_def is None:
+                continue
+            pts = _extract_boundary_points(part_def)
+            if not pts:
+                continue
+            rotated_poly = QPolygonF(
+                [
+                    QPointF(*rotate_point_around(wx, wy, cx, cy, delta_deg))
+                    for wx, wy in (piece.world_point(lx, ly) for lx, ly in pts)
+                ]
+            )
+            painter.drawPolygon(rotated_poly)
+        painter.restore()
+
+    def _draw_snap_highlight(
+        self,
+        painter: QPainter,
+        snap_match: GroupPortSnap,
+        tokens: dict[str, str],
+    ) -> None:
+        scale = max(self.zoom_factor, 1e-4)
+        tx, ty = snap_match.target_port.world_pos
+        accent = QColor(tokens.get("accent_electric", "#38BDF8"))
+        ring_r = max(10.0, 14.0 / scale)
+
+        painter.save()
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(accent, 2.2 / scale))
+        painter.drawEllipse(QPointF(tx, ty), ring_r, ring_r)
+        painter.setBrush(QBrush(QColor("#10B981")))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawEllipse(QPointF(tx, ty), ring_r * 0.35, ring_r * 0.35)
+        painter.restore()
+
+    def _draw_rubber_band(
+        self,
+        painter: QPainter,
+        rect: QRectF,
+        tokens: dict[str, str],
+    ) -> None:
+        scale = max(self.zoom_factor, 1e-4)
+        accent = QColor(tokens.get("accent_electric", "#38BDF8"))
+        fill = QColor(accent)
+        fill.setAlpha(40)
+
+        painter.save()
+        painter.setBrush(QBrush(fill))
+        painter.setPen(QPen(accent, 1.5 / scale, Qt.PenStyle.DashLine))
+        painter.drawRect(rect)
+        painter.restore()
+
     def _draw_track_head(
         self,
         painter: QPainter,
@@ -520,7 +846,6 @@ class TrackCanvas(QGraphicsView):
         scale = max(self.zoom_factor, 1e-4)
         px, py = head.world_pos
         nx, ny = head.world_normal
-        # Perpendicular unit vector
         tx, ty = -ny, nx
 
         arrow_len = max(24.0, 26.0 / scale)
@@ -538,6 +863,81 @@ class TrackCanvas(QGraphicsView):
         painter.setPen(QPen(QColor("#FFFFFF"), 1.6 / scale))
         painter.drawPolygon(chevron)
         painter.restore()
+
+    # ------------------------------------------------------------------
+    # Command Dispatch Helpers (UndoStack-aware)
+    # ------------------------------------------------------------------
+    def _push_or_run_move(
+        self,
+        instance_ids: list[str],
+        dx: float,
+        dy: float,
+        snap_match: GroupPortSnap | None,
+    ) -> None:
+        if self._undo_stack is not None:
+            self._undo_stack.push(
+                MovePartsCommand(
+                    self._engine,
+                    instance_ids,
+                    dx,
+                    dy,
+                    snap_match=snap_match,
+                )
+            )
+        else:
+            self._engine.move_pieces(instance_ids, dx, dy, snap_match=snap_match)
+
+    def _push_or_run_rotate(
+        self,
+        instance_ids: list[str],
+        delta_deg: float,
+        center: tuple[float, float] | None = None,
+    ) -> None:
+        if self._undo_stack is not None:
+            self._undo_stack.push(
+                RotatePartsCommand(
+                    self._engine,
+                    instance_ids,
+                    delta_deg,
+                    center=center,
+                )
+            )
+        else:
+            self._engine.rotate_pieces(instance_ids, delta_deg, center=center)
+
+    def _push_or_run_delete(self) -> None:
+        ids = list(self._engine.selected_piece_ids)
+        if not ids:
+            return
+        if self._undo_stack is not None:
+            self._undo_stack.push(DeletePartsCommand(self._engine, ids))
+        else:
+            self._engine.delete_selected()
+
+    def _push_or_run_flip(self) -> None:
+        if self._engine.ghost_preview is not None:
+            self._engine.flip_active()
+            return
+        primary = self._engine.selected_piece_id
+        if primary is None:
+            self._engine.flip_active()
+            return
+        if self._undo_stack is not None:
+            self._undo_stack.push(FlipPartCommand(self._engine, primary))
+        else:
+            self._engine.flip_active()
+
+    def _push_or_run_drop(self, part_number: str, x: float, y: float) -> None:
+        if self._undo_stack is not None:
+            self._undo_stack.push(
+                PlacePartCommand(
+                    self._engine,
+                    part_number,
+                    drop_position=(x, y),
+                )
+            )
+        else:
+            self._engine.place_at_position(part_number, x, y)
 
     # ------------------------------------------------------------------
     # Mouse, Wheel, Keyboard & Context Menu Interaction
@@ -570,10 +970,45 @@ class TrackCanvas(QGraphicsView):
         scene_pos = self.mapToScene(event.position().toPoint())
 
         if event.button() == Qt.MouseButton.LeftButton:
+            # 1. Check rotation handle hit first
+            handle_geom = self.get_rotation_handle_geometry()
+            if handle_geom is not None and hit_test_rotation_handle(handle_geom, scene_pos):
+                self._rotating_handle = True
+                self._rotation_pivot = handle_geom.pivot
+                self._rotation_start_scene_pos = scene_pos
+                self._rotation_preview_delta_deg = 0.0
+                self.setCursor(Qt.CursorShape.ClosedHandCursor)
+                self.viewport().update()
+                event.accept()
+                return
+
+            # 2. Check track piece hit
             hit = self.hit_test_piece(scene_pos)
+            shift_held = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
             if hit is not None:
-                self._engine.select_piece(hit.instance_id, (scene_pos.x(), scene_pos.y()))
-            else:
+                if shift_held:
+                    self._engine.toggle_piece_selection(hit.instance_id)
+                elif hit.instance_id not in self._engine.selected_piece_ids:
+                    self._engine.select_piece(hit.instance_id, (scene_pos.x(), scene_pos.y()))
+
+                # Begin potential group drag for all currently selected pieces
+                if self._engine.selected_piece_ids:
+                    self._dragging_pieces = False
+                    self._drag_press_view_pos = event.position()
+                    self._drag_start_scene_pos = scene_pos
+                    self._drag_piece_ids = list(self._engine.selected_piece_ids)
+                    self._drag_delta = (0.0, 0.0)
+                    self._drag_snap_match = None
+                event.accept()
+                return
+
+            # 3. Empty canvas click: start rubber-band selection
+            self._rubber_banding = True
+            self._rubber_band_origin_scene = scene_pos
+            self._rubber_band_rect_scene = QRectF(scene_pos, scene_pos)
+            self._rubber_band_additive = shift_held
+            self._rubber_band_initial_selection = set(self._engine.selected_piece_ids)
+            if not shift_held:
                 self._engine.select_piece(None)
             event.accept()
             return
@@ -590,6 +1025,20 @@ class TrackCanvas(QGraphicsView):
                 return
 
         super().mousePressEvent(event)
+
+    @override
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            scene_pos = self.mapToScene(event.position().toPoint())
+            hit = self.hit_test_piece(scene_pos)
+            if hit is not None:
+                self._drag_press_view_pos = None
+                self._drag_start_scene_pos = None
+                self._dragging_pieces = False
+                self._engine.select_connected_island(hit.instance_id)
+                event.accept()
+                return
+        super().mouseDoubleClickEvent(event)
 
     def _show_port_context_menu(self, event: QMouseEvent, port: OpenPortInfo) -> None:
         i18n = get_i18n()
@@ -612,7 +1061,74 @@ class TrackCanvas(QGraphicsView):
             v_bar.setValue(int(v_bar.value() - delta.y()))
             event.accept()
             return
+
+        scene_pos = self.mapToScene(event.position().toPoint())
+
+        if (
+            self._rotating_handle
+            and self._rotation_pivot is not None
+            and self._rotation_start_scene_pos is not None
+        ):
+            free_rot = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+            self._rotation_preview_delta_deg = compute_orbit_angle_deg(
+                self._rotation_pivot,
+                self._rotation_start_scene_pos,
+                scene_pos,
+                free_rotation=free_rot,
+            )
+            self.viewport().update()
+            event.accept()
+            return
+
+        if self._drag_press_view_pos is not None and self._drag_start_scene_pos is not None:
+            view_dist = math.hypot(
+                event.position().x() - self._drag_press_view_pos.x(),
+                event.position().y() - self._drag_press_view_pos.y(),
+            )
+            if not self._dragging_pieces and view_dist >= _DRAG_THRESHOLD_PX:
+                self._dragging_pieces = True
+                self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            if self._dragging_pieces:
+                dx = scene_pos.x() - self._drag_start_scene_pos.x()
+                dy = scene_pos.y() - self._drag_start_scene_pos.y()
+                self._drag_delta = (dx, dy)
+                for iid in self._drag_piece_ids:
+                    item = self._piece_items.get(iid)
+                    if item is not None:
+                        item.setPos(dx, dy)
+                self._drag_snap_match = self._engine.find_snap_for_group(
+                    self._drag_piece_ids,
+                    dx=dx,
+                    dy=dy,
+                )
+                self.viewport().update()
+            event.accept()
+            return
+
+        if self._rubber_banding and self._rubber_band_origin_scene is not None:
+            rect = QRectF(self._rubber_band_origin_scene, scene_pos).normalized()
+            self._rubber_band_rect_scene = rect
+            self._apply_rubber_band_selection(rect)
+            self.viewport().update()
+            event.accept()
+            return
+
         super().mouseMoveEvent(event)
+
+    def _apply_rubber_band_selection(self, scene_rect: QRectF) -> None:
+        """Select all track pieces intersecting ``scene_rect`` via ``IntersectsItemShape``."""
+        hit_items = self._scene.items(
+            scene_rect,
+            Qt.ItemSelectionMode.IntersectsItemShape,
+        )
+        touched_ids = {
+            item.instance_id for item in hit_items if isinstance(item, TrackPieceGraphicsItem)
+        }
+        if self._rubber_band_additive:
+            combined = self._rubber_band_initial_selection ^ touched_ids
+        else:
+            combined = touched_ids
+        self._engine.select_pieces(combined)
 
     @override
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
@@ -627,6 +1143,65 @@ class TrackCanvas(QGraphicsView):
             )
             event.accept()
             return
+
+        if self._rotating_handle and event.button() == Qt.MouseButton.LeftButton:
+            delta_deg = self._rotation_preview_delta_deg or 0.0
+            pivot = self._rotation_pivot
+            self._rotating_handle = False
+            self._rotation_pivot = None
+            self._rotation_start_scene_pos = None
+            self._rotation_preview_delta_deg = None
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+            if abs(delta_deg) > 1e-6 and self._engine.selected_piece_ids:
+                center = (pivot.x(), pivot.y()) if pivot is not None else None
+                self._push_or_run_rotate(
+                    list(self._engine.selected_piece_ids),
+                    delta_deg,
+                    center=center,
+                )
+            self.viewport().update()
+            event.accept()
+            return
+
+        if self._drag_press_view_pos is not None and event.button() == Qt.MouseButton.LeftButton:
+            was_dragging = self._dragging_pieces
+            dx, dy = self._drag_delta
+            drag_ids = list(self._drag_piece_ids)
+            snap_match = self._drag_snap_match
+
+            # Reset temporary visual item offsets before committing to engine
+            for iid in drag_ids:
+                item = self._piece_items.get(iid)
+                if item is not None:
+                    item.setPos(0.0, 0.0)
+
+            self._dragging_pieces = False
+            self._drag_press_view_pos = None
+            self._drag_start_scene_pos = None
+            self._drag_piece_ids = []
+            self._drag_delta = (0.0, 0.0)
+            self._drag_snap_match = None
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+
+            if was_dragging and (abs(dx) > 1e-6 or abs(dy) > 1e-6 or snap_match is not None):
+                self._push_or_run_move(drag_ids, dx, dy, snap_match)
+            self.viewport().update()
+            event.accept()
+            return
+
+        if self._rubber_banding and event.button() == Qt.MouseButton.LeftButton:
+            rect = self._rubber_band_rect_scene
+            if rect is not None and (rect.width() > 1e-3 or rect.height() > 1e-3):
+                self._apply_rubber_band_selection(rect)
+            self._rubber_banding = False
+            self._rubber_band_origin_scene = None
+            self._rubber_band_rect_scene = None
+            self._rubber_band_additive = False
+            self._rubber_band_initial_selection = set()
+            self.viewport().update()
+            event.accept()
+            return
+
         super().mouseReleaseEvent(event)
 
     @override
@@ -638,7 +1213,7 @@ class TrackCanvas(QGraphicsView):
             event.accept()
             return
         if key == Qt.Key.Key_F:
-            self._engine.flip_active()
+            self._push_or_run_flip()
             event.accept()
             return
         if key == Qt.Key.Key_H:
@@ -646,7 +1221,7 @@ class TrackCanvas(QGraphicsView):
             event.accept()
             return
         if key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
-            self._engine.delete_selected()
+            self._push_or_run_delete()
             event.accept()
             return
         super().keyPressEvent(event)
@@ -698,5 +1273,5 @@ class TrackCanvas(QGraphicsView):
             event.ignore()
             return
         scene_pos = self.mapToScene(event.position().toPoint())
-        self._engine.place_at_position(payload["part_number"], scene_pos.x(), scene_pos.y())
+        self._push_or_run_drop(payload["part_number"], scene_pos.x(), scene_pos.y())
         event.acceptProposedAction()

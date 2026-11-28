@@ -183,7 +183,7 @@ class TrackDesignerModule(BaseModule):
 
     @override
     def get_menu_items(self) -> dict[str, list[QAction]]:
-        """Return File and View menu actions contributed when Track Designer is active."""
+        """Return File, Edit, and View menu actions contributed when Track Designer is active."""
         if not isinstance(self._view, TrackDesignerView):
             return {}
         return {
@@ -191,6 +191,12 @@ class TrackDesignerModule(BaseModule):
                 self._view.action_new_track,
                 self._view.action_open_track,
                 self._view.action_save_track,
+            ],
+            "Edit": [
+                self._view.action_undo,
+                self._view.action_redo,
+                self._view.action_flip,
+                self._view.action_delete,
             ],
             "View": [
                 self._view.action_grid,

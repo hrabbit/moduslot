@@ -1,0 +1,162 @@
+"""QUndoCommand stack implementations for reversible Track Designer operations."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from typing import Any, override
+
+from PySide6.QtGui import QUndoCommand
+
+from modules.track_designer.engine import TrackDesignerEngine
+from modules.track_designer.models import PlacedPiece
+from modules.track_designer.placement import GroupPortSnap
+
+
+class _TrackSnapshotCommand(QUndoCommand):
+    """Base ``QUndoCommand`` that captures before/after circuit snapshots."""
+
+    def __init__(self, engine: TrackDesignerEngine, text: str) -> None:
+        super().__init__(text)
+        self._engine = engine
+        self._before: dict[str, Any] = engine.capture_snapshot()
+        self._after: dict[str, Any] | None = None
+
+    def _apply_initial(self) -> None:
+        raise NotImplementedError
+
+    @override
+    def redo(self) -> None:
+        if self._after is None:
+            self._apply_initial()
+            self._after = self._engine.capture_snapshot()
+        else:
+            self._engine.restore_snapshot(self._after)
+
+    @override
+    def undo(self) -> None:
+        self._engine.restore_snapshot(self._before)
+
+
+class PlacePartCommand(_TrackSnapshotCommand):
+    """Place a catalog track part via click-to-append or drag-and-drop."""
+
+    def __init__(
+        self,
+        engine: TrackDesignerEngine,
+        part_number: str,
+        *,
+        drop_position: tuple[float, float] | None = None,
+        is_flipped: bool | None = None,
+        snap: bool | None = None,
+    ) -> None:
+        super().__init__(engine, f"Place {part_number}")
+        self._part_number = part_number
+        self._drop_position = drop_position
+        self._is_flipped = is_flipped
+        self._snap = snap
+        self.placed_piece: PlacedPiece | None = None
+
+    @override
+    def _apply_initial(self) -> None:
+        if self._drop_position is not None:
+            self.placed_piece = self._engine.place_at_position(
+                self._part_number,
+                self._drop_position[0],
+                self._drop_position[1],
+                is_flipped=self._is_flipped,
+                snap=self._snap,
+            )
+        else:
+            self.placed_piece = self._engine.place_at_track_head(
+                self._part_number,
+                is_flipped=self._is_flipped,
+            )
+
+
+class MovePartsCommand(_TrackSnapshotCommand):
+    """Translate one or more track pieces with optional Layer 2 port snapping."""
+
+    def __init__(
+        self,
+        engine: TrackDesignerEngine,
+        instance_ids: Iterable[str],
+        dx: float,
+        dy: float,
+        *,
+        snap_match: GroupPortSnap | None = None,
+    ) -> None:
+        ids = list(instance_ids)
+        label = "Move Piece" if len(ids) == 1 else f"Move {len(ids)} Pieces"
+        super().__init__(engine, label)
+        self._instance_ids = ids
+        self._dx = float(dx)
+        self._dy = float(dy)
+        self._snap_match = snap_match
+
+    @override
+    def _apply_initial(self) -> None:
+        self._engine.move_pieces(
+            self._instance_ids,
+            self._dx,
+            self._dy,
+            snap_match=self._snap_match,
+        )
+
+
+class RotatePartsCommand(_TrackSnapshotCommand):
+    """Rotate one or more track pieces around a pivot center."""
+
+    def __init__(
+        self,
+        engine: TrackDesignerEngine,
+        instance_ids: Iterable[str],
+        delta_deg: float,
+        *,
+        center: tuple[float, float] | None = None,
+    ) -> None:
+        ids = list(instance_ids)
+        label = "Rotate Piece" if len(ids) == 1 else f"Rotate {len(ids)} Pieces"
+        super().__init__(engine, label)
+        self._instance_ids = ids
+        self._delta_deg = float(delta_deg)
+        self._center = center
+
+    @override
+    def _apply_initial(self) -> None:
+        self._engine.rotate_pieces(
+            self._instance_ids,
+            self._delta_deg,
+            center=self._center,
+        )
+
+
+class DeletePartsCommand(_TrackSnapshotCommand):
+    """Delete one or more selected track pieces from the circuit graph."""
+
+    def __init__(
+        self,
+        engine: TrackDesignerEngine,
+        instance_ids: Iterable[str] | None = None,
+    ) -> None:
+        ids = list(instance_ids) if instance_ids is not None else list(engine.selected_piece_ids)
+        label = "Delete Piece" if len(ids) == 1 else f"Delete {len(ids)} Pieces"
+        super().__init__(engine, label)
+        self._instance_ids = ids
+
+    @override
+    def _apply_initial(self) -> None:
+        if self._instance_ids:
+            self._engine.select_pieces(self._instance_ids)
+        self._engine.delete_selected()
+
+
+class FlipPartCommand(_TrackSnapshotCommand):
+    """Laterally invert a placed track piece around its mated anchor port."""
+
+    def __init__(self, engine: TrackDesignerEngine, instance_id: str) -> None:
+        super().__init__(engine, "Flip Piece")
+        self._instance_id = instance_id
+
+    @override
+    def _apply_initial(self) -> None:
+        self._engine.flip_placed_piece(self._instance_id)

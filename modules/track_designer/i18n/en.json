@@ -26,8 +26,14 @@
   "track_designer.menu.new_track": "New Track",
   "track_designer.menu.open_track": "Open Track...",
   "track_designer.menu.save_track": "Save Track",
+  "track_designer.menu.undo": "Undo",
+  "track_designer.menu.redo": "Redo",
   "track_designer.menu.toggle_grid": "Toggle Grid",
   "track_designer.menu.toggle_snapping": "Toggle Snapping",
   "track_designer.menu.zoom_to_fit": "Zoom to Fit",
+  "track_designer.properties.title": "Selection Properties",
+  "track_designer.properties.none": "No pieces selected",
+  "track_designer.properties.rotation_angle": "Rotation Angle",
+  "track_designer.properties.apply": "Apply",
   "track_designer.context.set_track_head": "Set as Track Head"
 }
