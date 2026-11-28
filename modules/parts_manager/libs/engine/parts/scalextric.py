@@ -714,7 +714,7 @@ def create_scalextric_c7036() -> TrackPart:
 
 
 def _make_scalextric_pit_in(side: str) -> TrackPart:
-    """C7014 (CA) Left or C7014 (CB) Right Digital Pit Entry Diverger (725.0 mm, strict 1:2 split).
+    """C7014 (CA) Left or C7014 (CB) Right Digital Pit Entry Diverger (525.0 mm, strict 1:2 split).
 
     Topology:
       - Entry: 1 port (PORT_ENTRY, 78.0 mm) with 1 terminal at (39.0, 0.0)
@@ -722,10 +722,10 @@ def _make_scalextric_pit_in(side: str) -> TrackPart:
       - Total Terminals: 3 (1 entry, 2 exit); Total Slots: 2 (SLOT_THROUGH, SLOT_DIVERT)
       - Boundary polygon smoothly contoured along the diverging CubicBezier at +/-39.0 mm normal offset.
     """
-    length_mm = 725.0
-    sensor_y = 120.0
-    flipper_y = 200.0
-    mid_y = 0.5 * (flipper_y + length_mm)  # 462.5 mm
+    length_mm = 525.0
+    sensor_y = 80.0
+    flipper_y = 150.0
+    mid_y = 0.5 * (flipper_y + length_mm)  # 337.5 mm
     is_left = side == "left"
     code = "CA" if is_left else "CB"
     title_side = "Left" if is_left else "Right"
@@ -742,7 +742,7 @@ def _make_scalextric_pit_in(side: str) -> TrackPart:
     # Smoothly contoured roadbed polygon (16 normal-offset samples along the CubicBezier)
     n_samples = 16
     if is_left:
-        # Left outer edge follows +normal * 39.0 (left of upward curve) from (0, 200) -> (-78, 725)
+        # Left outer edge follows +normal * 39.0 (left of upward curve) from (0, 150) -> (-78, 525)
         contour_pts = [
             divert_bezier.point_at(i / n_samples) + divert_bezier.normal_at(i / n_samples).scale(39.0)
             for i in range(n_samples + 1)
@@ -754,7 +754,7 @@ def _make_scalextric_pit_in(side: str) -> TrackPart:
             *reversed(contour_pts),
         ]
     else:
-        # Right outer edge follows -normal * 39.0 (right of upward curve) from (78, 200) -> (156, 725)
+        # Right outer edge follows -normal * 39.0 (right of upward curve) from (78, 150) -> (156, 525)
         contour_pts = [
             divert_bezier.point_at(i / n_samples) + (-divert_bezier.normal_at(i / n_samples)).scale(39.0)
             for i in range(n_samples + 1)
@@ -848,7 +848,7 @@ def _make_scalextric_pit_in(side: str) -> TrackPart:
         category="Digital Pit",
         description=(
             f"Scalextric Digital 1:32 {title_side.lower()}-hand 1:2 pit entry diverger "
-            "(725.0 mm, 78->156 mm smoothly contoured roadbed) with IR sensor and solenoid flipper."
+            "(525.0 mm, 78->156 mm smoothly contoured roadbed) with IR sensor and solenoid flipper."
         ),
         surface=surface,
         ports=[port_entry, port_main, port_pit],
@@ -858,17 +858,17 @@ def _make_scalextric_pit_in(side: str) -> TrackPart:
 
 
 def _make_scalextric_pit_out(side: str) -> TrackPart:
-    """C7015 (CA) Left or C7015 (CB) Right Digital Pit Exit Merger (725.0 mm, strict 2:1 merge).
+    """C7015 (CA) Left or C7015 (CB) Right Digital Pit Exit Merger (525.0 mm, strict 2:1 merge).
 
     Topology:
       - Entry: 2 ports (PORT_MAIN_ENTRY at x=39.0, PORT_PIT_ENTRY at x=-39.0 or +117.0) -> 2 entry terminals
-      - Exit: 1 port (PORT_EXIT, 78.0 mm) with 1 terminal at (39.0, 725.0)
+      - Exit: 1 port (PORT_EXIT, 78.0 mm) with 1 terminal at (39.0, 525.0)
       - Total Terminals: 3 (2 entry, 1 exit); Total Slots: 2 (SLOT_THROUGH, SLOT_MERGE)
       - Boundary polygon smoothly contoured along the merging CubicBezier at +/-39.0 mm normal offset.
     """
-    length_mm = 725.0
-    merge_y = 525.0
-    mid_y = 0.5 * merge_y  # 262.5 mm
+    length_mm = 525.0
+    merge_y = 375.0
+    mid_y = 0.5 * merge_y  # 187.5 mm
     is_left = side == "left"
     code = "CA" if is_left else "CB"
     title_side = "Left" if is_left else "Right"
@@ -885,7 +885,7 @@ def _make_scalextric_pit_out(side: str) -> TrackPart:
     # Smoothly contoured roadbed polygon (16 normal-offset samples along the CubicBezier)
     n_samples = 16
     if is_left:
-        # Left outer edge follows +normal * 39.0 from (-78, 0) -> (0, 525), then straight to (0, 725)
+        # Left outer edge follows +normal * 39.0 from (-78, 0) -> (0, 375), then straight to (0, 525)
         contour_pts = [
             merge_bezier.point_at(i / n_samples) + merge_bezier.normal_at(i / n_samples).scale(39.0)
             for i in range(n_samples + 1)
@@ -897,7 +897,7 @@ def _make_scalextric_pit_out(side: str) -> TrackPart:
             *reversed(contour_pts),
         ]
     else:
-        # Right outer edge follows -normal * 39.0 from (156, 0) -> (78, 525), then straight to (78, 725)
+        # Right outer edge follows -normal * 39.0 from (156, 0) -> (78, 375), then straight to (78, 525)
         contour_pts = [
             merge_bezier.point_at(i / n_samples) + (-merge_bezier.normal_at(i / n_samples)).scale(39.0)
             for i in range(n_samples + 1)
@@ -991,7 +991,7 @@ def _make_scalextric_pit_out(side: str) -> TrackPart:
         category="Digital Pit",
         description=(
             f"Scalextric Digital 1:32 {title_side.lower()}-hand 2:1 pit exit merger "
-            "(725.0 mm, 156->78 mm smoothly contoured roadbed) with passive spring trailing flipper."
+            "(525.0 mm, 156->78 mm smoothly contoured roadbed) with passive spring trailing flipper."
         ),
         surface=surface,
         ports=[port_main, port_pit, port_exit],
