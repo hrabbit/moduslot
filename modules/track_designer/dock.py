@@ -1,0 +1,568 @@
+"""Right-hand Track Properties dock for the Track Designer module.
+
+Displays contextual Selection Mode controls (Rotation Angle with ghost preview,
+Layer / Elevation Z-Index controls, Flip & Delete actions) when one or more
+pieces are selected, and Global / Canvas Mode metrics (Circuit Health card,
+Lane Lengths, Footprint, and Live BOM table) when no pieces are selected.
+"""
+
+from __future__ import annotations
+
+import shiboken6
+from PySide6.QtCore import Qt, Signal, Slot
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QDoubleSpinBox,
+    QFormLayout,
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QSlider,
+    QStackedWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from modules.track_designer.engine import TrackDesignerEngine
+from slotforge.core.i18n import get_i18n
+from slotforge.core.theme import ThemeManager, get_theme_manager
+
+
+class TrackPropertiesDock(QWidget):
+    """Contextual right-hand Properties dock for the Track Designer module."""
+
+    rotation_preview_changed = Signal(float)
+    rotation_apply_requested = Signal(float)
+    rotation_preview_cleared = Signal()
+    layer_change_requested = Signal(str)
+    flip_requested = Signal()
+    delete_requested = Signal()
+
+    GLOBAL_PAGE_INDEX = 0
+    SELECTION_PAGE_INDEX = 1
+
+    def __init__(
+        self,
+        engine: TrackDesignerEngine,
+        theme_manager: ThemeManager | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setObjectName("TrackPropertiesDock")
+        self._engine = engine
+        self._theme_manager = theme_manager if theme_manager is not None else get_theme_manager()
+        self._tokens: dict[str, str] = self._theme_manager.get_tokens()
+        self._base_angle_deg: float = 0.0
+        self._updating_ui: bool = False
+
+        outer_layout = QVBoxLayout(self)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+        outer_layout.setSpacing(0)
+
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+
+        self.mode_stack = QStackedWidget(scroll)
+        self.mode_stack.setObjectName("TrackPropertiesModeStack")
+
+        self.global_page = self._build_global_page()
+        self.selection_page = self._build_selection_page()
+
+        self.mode_stack.addWidget(self.global_page)
+        self.mode_stack.addWidget(self.selection_page)
+
+        scroll.setWidget(self.mode_stack)
+        outer_layout.addWidget(scroll)
+
+        # Wire Selection Mode UI controls
+        self.rotation_spinbox.valueChanged.connect(self._on_spinbox_changed)
+        self.rotation_spinbox.lineEdit().returnPressed.connect(self.apply_rotation)
+        self.rotation_slider.valueChanged.connect(self._on_slider_changed)
+        self.apply_button.clicked.connect(self.apply_rotation)
+
+        self.btn_layer_top.clicked.connect(lambda: self.layer_change_requested.emit("top"))
+        self.btn_layer_up.clicked.connect(lambda: self.layer_change_requested.emit("up"))
+        self.btn_layer_down.clicked.connect(lambda: self.layer_change_requested.emit("down"))
+        self.btn_layer_bottom.clicked.connect(lambda: self.layer_change_requested.emit("bottom"))
+
+        self.btn_flip.clicked.connect(self.flip_requested.emit)
+        self.btn_delete.clicked.connect(self.delete_requested.emit)
+
+        # Wire Engine state updates
+        self._engine.selection_changed.connect(self.refresh)
+        self._engine.circuit_changed.connect(self.refresh)
+
+        self.apply_theme_tokens(self._tokens)
+        self._theme_manager.theme_changed.connect(self._on_theme_changed)
+
+        self.refresh()
+
+    # ------------------------------------------------------------------
+    # Page Builders
+    # ------------------------------------------------------------------
+    def _build_global_page(self) -> QWidget:
+        page = QWidget(self.mode_stack)
+        page.setObjectName("TrackPropertiesGlobalPage")
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(10)
+
+        # Circuit Health Card
+        self.health_card = QFrame(page)
+        self.health_card.setObjectName("CircuitHealthCard")
+        health_layout = QVBoxLayout(self.health_card)
+        health_layout.setContentsMargins(10, 10, 10, 10)
+        health_layout.setSpacing(4)
+
+        self.health_header = QLabel("CIRCUIT HEALTH", self.health_card)
+        hdr_font = QFont()
+        hdr_font.setPointSize(8)
+        hdr_font.setBold(True)
+        self.health_header.setFont(hdr_font)
+        health_layout.addWidget(self.health_header)
+
+        self.health_status_label = QLabel("No pieces placed", self.health_card)
+        self.health_status_label.setObjectName("lbl_circuit_health_status")
+        self.health_status_label.setWordWrap(True)
+        status_font = QFont()
+        status_font.setPointSize(10)
+        status_font.setBold(True)
+        self.health_status_label.setFont(status_font)
+        health_layout.addWidget(self.health_status_label)
+
+        self.health_detail_label = QLabel("", self.health_card)
+        self.health_detail_label.setObjectName("lbl_circuit_health_detail")
+        self.health_detail_label.setWordWrap(True)
+        self.health_detail_label.hide()
+        health_layout.addWidget(self.health_detail_label)
+
+        layout.addWidget(self.health_card)
+
+        # Lane Metrics & Footprint Card
+        self.metrics_card = QFrame(page)
+        self.metrics_card.setObjectName("CircuitMetricsCard")
+        metrics_layout = QVBoxLayout(self.metrics_card)
+        metrics_layout.setContentsMargins(10, 10, 10, 10)
+        metrics_layout.setSpacing(6)
+
+        self.lane_header = QLabel("LANE METRICS", self.metrics_card)
+        self.lane_header.setFont(hdr_font)
+        metrics_layout.addWidget(self.lane_header)
+
+        self.lane_metrics_label = QLabel("—", self.metrics_card)
+        self.lane_metrics_label.setObjectName("lbl_lane_metrics")
+        self.lane_metrics_label.setWordWrap(True)
+        metrics_layout.addWidget(self.lane_metrics_label)
+
+        self.footprint_header = QLabel("FOOTPRINT", self.metrics_card)
+        self.footprint_header.setFont(hdr_font)
+        metrics_layout.addWidget(self.footprint_header)
+
+        self.footprint_label = QLabel("0.00 × 0.00 m (0.00 m²)", self.metrics_card)
+        self.footprint_label.setObjectName("lbl_circuit_footprint")
+        self.footprint_label.setWordWrap(True)
+        metrics_layout.addWidget(self.footprint_label)
+
+        layout.addWidget(self.metrics_card)
+
+        # Live Bill of Materials (BOM) Section
+        self.bom_header = QLabel("BILL OF MATERIALS (BOM)", page)
+        self.bom_header.setFont(hdr_font)
+        layout.addWidget(self.bom_header)
+
+        self.bom_table = QTableWidget(0, 3, page)
+        self.bom_table.setObjectName("tbl_track_bom")
+        self.bom_table.setHorizontalHeaderLabels(["SKU", "Name", "Qty"])
+        self.bom_table.verticalHeader().setVisible(False)
+        self.bom_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.bom_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.bom_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.bom_table.setAlternatingRowColors(True)
+        header = self.bom_table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        layout.addWidget(self.bom_table, 1)
+
+        return page
+
+    def _build_selection_page(self) -> QWidget:
+        i18n = get_i18n()
+        page = QWidget(self.mode_stack)
+        page.setObjectName("TrackPropertiesSelectionPage")
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(10)
+
+        hdr_font = QFont()
+        hdr_font.setPointSize(8)
+        hdr_font.setBold(True)
+
+        # Header / Selection Title Card
+        self.selection_header_card = QFrame(page)
+        self.selection_header_card.setObjectName("SelectionHeaderCard")
+        sel_hdr_layout = QVBoxLayout(self.selection_header_card)
+        sel_hdr_layout.setContentsMargins(10, 10, 10, 10)
+        sel_hdr_layout.setSpacing(4)
+
+        self.header_label = QLabel(
+            i18n.tr("track_designer.properties.title", default="Selection Properties"),
+            self.selection_header_card,
+        )
+        self.header_label.setFont(hdr_font)
+        sel_hdr_layout.addWidget(self.header_label)
+
+        self.selection_summary_label = QLabel(
+            i18n.tr("track_designer.properties.none", default="No pieces selected"),
+            self.selection_header_card,
+        )
+        self.selection_summary_label.setObjectName("lbl_track_selection_summary")
+        self.selection_summary_label.setWordWrap(True)
+        title_font = QFont()
+        title_font.setPointSize(10)
+        title_font.setBold(True)
+        self.selection_summary_label.setFont(title_font)
+        sel_hdr_layout.addWidget(self.selection_summary_label)
+
+        layout.addWidget(self.selection_header_card)
+
+        # Rotation Angle Control
+        self.rotation_card = QFrame(page)
+        self.rotation_card.setObjectName("RotationControlCard")
+        rot_layout = QVBoxLayout(self.rotation_card)
+        rot_layout.setContentsMargins(10, 10, 10, 10)
+        rot_layout.setSpacing(6)
+
+        self.rotation_header = QLabel("ROTATION", self.rotation_card)
+        self.rotation_header.setFont(hdr_font)
+        rot_layout.addWidget(self.rotation_header)
+
+        form = QFormLayout()
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setSpacing(6)
+
+        angle_row = QHBoxLayout()
+        angle_row.setContentsMargins(0, 0, 0, 0)
+        angle_row.setSpacing(6)
+
+        self.rotation_spinbox = QDoubleSpinBox(self.rotation_card)
+        self.rotation_spinbox.setObjectName("spin_track_rotation_angle")
+        self.rotation_spinbox.setRange(0.0, 360.0)
+        self.rotation_spinbox.setDecimals(1)
+        self.rotation_spinbox.setSingleStep(15.0)
+        self.rotation_spinbox.setSuffix("°")
+        self.rotation_spinbox.setWrapping(True)
+        self.rotation_spinbox.setKeyboardTracking(True)
+        self.rotation_spinbox.setEnabled(False)
+        angle_row.addWidget(self.rotation_spinbox, 1)
+
+        self.apply_button = QPushButton(
+            i18n.tr("track_designer.properties.apply", default="Apply"),
+            self.rotation_card,
+        )
+        self.apply_button.setObjectName("btn_track_rotation_apply")
+        self.apply_button.setEnabled(False)
+        self.apply_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        angle_row.addWidget(self.apply_button)
+
+        form.addRow(
+            i18n.tr("track_designer.properties.rotation_angle", default="Angle"),
+            angle_row,
+        )
+
+        self.rotation_slider = QSlider(Qt.Orientation.Horizontal, self.rotation_card)
+        self.rotation_slider.setObjectName("slider_track_rotation_angle")
+        self.rotation_slider.setRange(0, 360)
+        self.rotation_slider.setSingleStep(15)
+        self.rotation_slider.setPageStep(15)
+        self.rotation_slider.setEnabled(False)
+        form.addRow("", self.rotation_slider)
+
+        rot_layout.addLayout(form)
+        layout.addWidget(self.rotation_card)
+
+        # Layer / Elevation Controls
+        self.layer_card = QFrame(page)
+        self.layer_card.setObjectName("LayerControlCard")
+        layer_layout = QVBoxLayout(self.layer_card)
+        layer_layout.setContentsMargins(10, 10, 10, 10)
+        layer_layout.setSpacing(6)
+
+        layer_hdr_row = QHBoxLayout()
+        layer_hdr_row.setContentsMargins(0, 0, 0, 0)
+        self.layer_header = QLabel("LAYER / ELEVATION", self.layer_card)
+        self.layer_header.setFont(hdr_font)
+        layer_hdr_row.addWidget(self.layer_header)
+        layer_hdr_row.addStretch(1)
+
+        self.z_index_label = QLabel("Z-Index: 0", self.layer_card)
+        self.z_index_label.setObjectName("lbl_track_z_index")
+        layer_hdr_row.addWidget(self.z_index_label)
+        layer_layout.addLayout(layer_hdr_row)
+
+        layer_btn_row = QHBoxLayout()
+        layer_btn_row.setContentsMargins(0, 0, 0, 0)
+        layer_btn_row.setSpacing(4)
+
+        self.btn_layer_top = QPushButton("⏫ Top", self.layer_card)
+        self.btn_layer_top.setObjectName("btn_layer_top")
+        self.btn_layer_top.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        self.btn_layer_up = QPushButton("🔼 Up", self.layer_card)
+        self.btn_layer_up.setObjectName("btn_layer_up")
+        self.btn_layer_up.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        self.btn_layer_down = QPushButton("🔽 Down", self.layer_card)
+        self.btn_layer_down.setObjectName("btn_layer_down")
+        self.btn_layer_down.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        self.btn_layer_bottom = QPushButton("⏬ Bottom", self.layer_card)
+        self.btn_layer_bottom.setObjectName("btn_layer_bottom")
+        self.btn_layer_bottom.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        for btn in (
+            self.btn_layer_top,
+            self.btn_layer_up,
+            self.btn_layer_down,
+            self.btn_layer_bottom,
+        ):
+            layer_btn_row.addWidget(btn)
+
+        layer_layout.addLayout(layer_btn_row)
+        layout.addWidget(self.layer_card)
+
+        # Action Buttons
+        actions_row = QHBoxLayout()
+        actions_row.setContentsMargins(0, 0, 0, 0)
+        actions_row.setSpacing(6)
+
+        self.btn_flip = QPushButton("⇄ Flip (F)", page)
+        self.btn_flip.setObjectName("btn_track_flip")
+        self.btn_flip.setCursor(Qt.CursorShape.PointingHandCursor)
+        actions_row.addWidget(self.btn_flip, 1)
+
+        self.btn_delete = QPushButton("🗑️ Delete (Del)", page)
+        self.btn_delete.setObjectName("btn_track_delete")
+        self.btn_delete.setCursor(Qt.CursorShape.PointingHandCursor)
+        actions_row.addWidget(self.btn_delete, 1)
+
+        layout.addLayout(actions_row)
+        layout.addStretch(1)
+
+        return page
+
+    # ------------------------------------------------------------------
+    # Properties & Theme
+    # ------------------------------------------------------------------
+    @property
+    def base_angle_deg(self) -> float:
+        """Return the committed baseline angle of the current selection."""
+        return self._base_angle_deg
+
+    @property
+    def is_selection_mode(self) -> bool:
+        """Return True when the dock is displaying Selection Mode controls."""
+        return self.mode_stack.currentIndex() == self.SELECTION_PAGE_INDEX
+
+    @Slot(str, str)
+    def _on_theme_changed(self, _style: str, color_mode: str) -> None:
+        if not shiboken6.isValid(self):
+            return
+        self.apply_theme_tokens(self._theme_manager.get_tokens(color_mode))
+
+    def apply_theme_tokens(self, tokens: dict[str, str]) -> None:
+        """Apply active ``ThemeManager`` design tokens to dock cards and labels."""
+        self._tokens = dict(tokens)
+        bg_card = self._tokens["bg_card"]
+        border_subtle = self._tokens["border_subtle"]
+        text_secondary = self._tokens["text_secondary"]
+
+        card_qss = (
+            f"QFrame {{ background-color: {bg_card}; "
+            f"border: 1px solid {border_subtle}; border-radius: 6px; }}"
+        )
+        for card in (
+            self.health_card,
+            self.metrics_card,
+            self.selection_header_card,
+            self.rotation_card,
+            self.layer_card,
+        ):
+            if shiboken6.isValid(card):
+                card.setStyleSheet(card_qss)
+
+        hdr_qss = (
+            f"color: {text_secondary}; letter-spacing: 0.6px; "
+            "background: transparent; border: none;"
+        )
+        for hdr in (
+            self.health_header,
+            self.lane_header,
+            self.footprint_header,
+            self.bom_header,
+            self.header_label,
+            self.rotation_header,
+            self.layer_header,
+        ):
+            if shiboken6.isValid(hdr):
+                hdr.setStyleSheet(hdr_qss)
+
+    # ------------------------------------------------------------------
+    # State Synchronization
+    # ------------------------------------------------------------------
+    def refresh(self, *_args: object) -> None:
+        """Synchronize both Global metrics and Selection controls with the engine."""
+        self._refresh_global_metrics()
+        self.refresh_from_selection()
+
+    def _refresh_global_metrics(self) -> None:
+        metrics = self._engine.compute_circuit_metrics()
+        piece_count = int(metrics["piece_count"])
+        open_ports = int(metrics["open_port_count"])
+        is_closed = bool(metrics["is_closed"])
+        has_powerbase = bool(metrics["has_powerbase"])
+        gap_mm = float(metrics["gap_mm"])
+        angle_deg = float(metrics["angle_deflection_deg"])
+
+        if piece_count == 0:
+            self.health_status_label.setText("No pieces placed")
+            self.health_detail_label.setText("")
+            self.health_detail_label.hide()
+        elif is_closed and has_powerbase:
+            self.health_status_label.setText("✓ Closed Circuit")
+            self.health_detail_label.setText(f"{piece_count} pieces | Powerbase connected")
+            self.health_detail_label.show()
+        elif is_closed and not has_powerbase:
+            self.health_status_label.setText("⚠️ Missing Powerbase")
+            self.health_detail_label.setText(f"✓ Closed Circuit ({piece_count} pieces)")
+            self.health_detail_label.show()
+        else:
+            status_text = "⚠️ Open Circuit"
+            details: list[str] = [f"{open_ports} open port(s)"]
+            if open_ports >= 2:
+                details.append(f"Gap: {gap_mm:.1f} mm | Deflection: {angle_deg:.1f}°")
+            if not has_powerbase:
+                details.append("⚠️ Missing Powerbase")
+            self.health_status_label.setText(status_text)
+            self.health_detail_label.setText(" • ".join(details))
+            self.health_detail_label.show()
+
+        lane_lengths: dict[str, float] = metrics["lane_lengths_m"]
+        if lane_lengths:
+            self.lane_metrics_label.setText(
+                " | ".join(f"{lane}: {length:.2f} m" for lane, length in lane_lengths.items())
+            )
+        else:
+            self.lane_metrics_label.setText("—")
+
+        w_m = float(metrics["footprint_width_m"])
+        h_m = float(metrics["footprint_height_m"])
+        area_m2 = float(metrics["footprint_area_m2"])
+        self.footprint_label.setText(f"{w_m:.2f} × {h_m:.2f} m ({area_m2:.2f} m²)")
+
+        bom: list[dict[str, object]] = metrics["bom"]
+        self.bom_table.setRowCount(len(bom))
+        for row_idx, entry in enumerate(bom):
+            sku_item = QTableWidgetItem(str(entry["sku"]))
+            name_item = QTableWidgetItem(str(entry["name"]))
+            qty_item = QTableWidgetItem(str(entry["qty"]))
+            qty_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            self.bom_table.setItem(row_idx, 0, sku_item)
+            self.bom_table.setItem(row_idx, 1, name_item)
+            self.bom_table.setItem(row_idx, 2, qty_item)
+
+    def refresh_from_selection(self, *_args: object) -> None:
+        """Synchronize the dock mode and selection controls with the engine's selection."""
+        ids = self._engine.selected_piece_ids
+        self._updating_ui = True
+        try:
+            if not ids:
+                self._base_angle_deg = 0.0
+                self.selection_summary_label.setText("No pieces selected")
+                self.rotation_spinbox.setValue(0.0)
+                self.rotation_slider.setValue(0)
+                self.rotation_spinbox.setEnabled(False)
+                self.rotation_slider.setEnabled(False)
+                self.apply_button.setEnabled(False)
+                self.z_index_label.setText("Z-Index: —")
+                self.mode_stack.setCurrentIndex(self.GLOBAL_PAGE_INDEX)
+                self.rotation_preview_cleared.emit()
+                return
+
+            self.mode_stack.setCurrentIndex(self.SELECTION_PAGE_INDEX)
+
+            selected_pieces = [
+                p for iid in ids if (p := self._engine.graph.get_piece(iid)) is not None
+            ]
+            if len(ids) == 1 and selected_pieces:
+                piece = selected_pieces[0]
+                self._base_angle_deg = float(piece.rotation_deg) % 360.0
+                part_def = self._engine.get_part_definition(piece.part_number)
+                part_name = (
+                    str(part_def.get("name") or piece.part_number)
+                    if part_def is not None
+                    else piece.part_number
+                )
+                self.selection_summary_label.setText(f"{part_name} ({piece.part_number})")
+                self.z_index_label.setText(f"Z-Index: {piece.z_index}")
+            else:
+                primary = (
+                    self._engine.graph.get_piece(self._engine.selected_piece_id)
+                    if self._engine.selected_piece_id is not None
+                    else None
+                )
+                self._base_angle_deg = (
+                    float(primary.rotation_deg) % 360.0 if primary is not None else 0.0
+                )
+                self.selection_summary_label.setText(f"Multiple Parts ({len(ids)} selected)")
+                z_values = {p.z_index for p in selected_pieces}
+                if len(z_values) == 1:
+                    self.z_index_label.setText(f"Z-Index: {next(iter(z_values))}")
+                else:
+                    self.z_index_label.setText("Z-Index: Mixed")
+
+            self.rotation_spinbox.setEnabled(True)
+            self.rotation_slider.setEnabled(True)
+            self.apply_button.setEnabled(True)
+            self.rotation_spinbox.setValue(self._base_angle_deg)
+            self.rotation_slider.setValue(int(round(self._base_angle_deg)) % 360)
+        finally:
+            self._updating_ui = False
+
+    def _on_spinbox_changed(self, value: float) -> None:
+        if self._updating_ui or not self._engine.selected_piece_ids:
+            return
+        self._updating_ui = True
+        try:
+            self.rotation_slider.setValue(int(round(value)) % 360)
+        finally:
+            self._updating_ui = False
+        delta = float(value) - self._base_angle_deg
+        self.rotation_preview_changed.emit(delta)
+
+    def _on_slider_changed(self, value: int) -> None:
+        if self._updating_ui or not self._engine.selected_piece_ids:
+            return
+        self._updating_ui = True
+        try:
+            self.rotation_spinbox.setValue(float(value))
+        finally:
+            self._updating_ui = False
+        delta = float(value) - self._base_angle_deg
+        self.rotation_preview_changed.emit(delta)
+
+    def apply_rotation(self) -> None:
+        """Commit the previewed rotation delta and clear the ghost outline."""
+        if not self._engine.selected_piece_ids:
+            return
+        delta = float(self.rotation_spinbox.value()) - self._base_angle_deg
+        self.rotation_preview_cleared.emit()
+        if abs(delta) > 1e-6:
+            self.rotation_apply_requested.emit(delta)

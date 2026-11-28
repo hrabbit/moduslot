@@ -275,17 +275,15 @@ def test_track_designer_module_ribbon_menus_dock_and_dirty_lifecycle(
     assert "File" in menus
     assert "View" in menus
     assert len(menus["File"]) == 3
-    assert len(menus["View"]) == 3
+    assert len(menus["View"]) == 5
     assert module.get_menu_actions() == menus
     assert module.get_default_config()["grid_spacing_mm"] == 50.0
 
-    # Dock widget & Dashboard card
-    dock_info = module.get_dock_widget()
-    assert dock_info is not None
-    dock_title, dock_widget, dock_area = dock_info
-    assert dock_title == "Parts Palette"
-    assert dock_area == Qt.DockWidgetArea.RightDockWidgetArea
-    assert dock_widget is module.view.palette_dock
+    # Right Properties Dock panel & Dashboard card
+    assert module.get_dock_widget() is None
+    dock_title, dock_panel = module.get_dock_panel()
+    assert dock_title == "Track Properties"
+    assert dock_panel is module.view.properties_widget
 
     card = module.get_dashboard_widget()
     assert card is not None
@@ -320,10 +318,11 @@ def test_track_designer_module_ribbon_menus_dock_and_dirty_lifecycle(
         assert module.view.open_track_dialog() is True
     assert len(module.engine.graph) == 1
 
-    # Toggle palette visibility action
+    # Toggle left palette visibility action
     module.view.action_toggle_palette.setChecked(False)
-    assert module.view.palette_dock.isHidden() is True
+    assert module.view.palette_widget.isHidden() is True
     module.view.action_toggle_palette.setChecked(True)
+    assert module.view.palette_widget.isHidden() is False
 
     # Clean teardown
     module.teardown()

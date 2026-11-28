@@ -840,6 +840,160 @@ class TrackDesignerEngine(BaseEngine):
         self._refresh_ghost_preview()
         return True
 
+    def change_pieces_layer(
+        self,
+        instance_ids: Iterable[str],
+        action: str,
+    ) -> bool:
+        """Adjust ``z_index`` elevation of ``instance_ids`` (top, up, down, or bottom)."""
+        group = {iid for iid in instance_ids if self._graph.get_piece(iid) is not None}
+        if not group:
+            return False
+
+        normalized = action.strip().lower()
+        if normalized not in {"top", "up", "down", "bottom"}:
+            return False
+
+        others = [p.z_index for iid, p in self._graph.pieces.items() if iid not in group]
+        selected_pieces = [self._graph.pieces[iid] for iid in group]
+
+        if normalized == "top":
+            target_z = (
+                (max(others) + 1) if others else (max(p.z_index for p in selected_pieces) + 1)
+            )
+            for piece in selected_pieces:
+                piece.z_index = target_z
+        elif normalized == "bottom":
+            target_z = (
+                (min(others) - 1) if others else (min(p.z_index for p in selected_pieces) - 1)
+            )
+            for piece in selected_pieces:
+                piece.z_index = target_z
+        elif normalized == "up":
+            for piece in selected_pieces:
+                piece.z_index += 1
+        else:
+            for piece in selected_pieces:
+                piece.z_index -= 1
+
+        self._set_dirty(True)
+        self.circuit_changed.emit()
+        return True
+
+    def compute_circuit_metrics(self) -> dict[str, Any]:
+        """Compute circuit health, lane lengths, footprint, and live BOM for the current graph."""
+        pieces = self._graph.all_pieces()
+        piece_count = len(pieces)
+        open_ports = self._graph.get_all_open_ports(self.get_part_definition)
+        open_port_count = len(open_ports)
+        is_closed = piece_count > 0 and open_port_count == 0
+
+        has_powerbase = False
+        lane_mm: dict[int, float] = {}
+        xs: list[float] = []
+        ys: list[float] = []
+        bom_counts: dict[str, int] = {}
+        bom_names: dict[str, str] = {}
+
+        for piece in pieces:
+            sku = piece.part_number
+            bom_counts[sku] = bom_counts.get(sku, 0) + 1
+            part_def = self.get_part_definition(sku)
+            if part_def is not None:
+                bom_names[sku] = str(part_def.get("name") or sku)
+                category = str(part_def.get("category") or "").strip().lower()
+                electrical = part_def.get("electrical")
+                if category in {"powerbase", "terminal track"} or (
+                    isinstance(electrical, dict) and bool(electrical.get("is_power_feed"))
+                ):
+                    has_powerbase = True
+
+                surface = part_def.get("surface", {})
+                fallback_len = (
+                    float(surface.get("length_mm") or 0.0) if isinstance(surface, dict) else 0.0
+                )
+                slots = part_def.get("slots", [])
+                if isinstance(slots, list):
+                    for idx, slot in enumerate(slots):
+                        if not isinstance(slot, dict):
+                            continue
+                        seg_len = float(slot.get("arc_length_mm") or 0.0)
+                        if seg_len <= 0.0:
+                            seg_len = fallback_len
+                        lane_mm[idx] = lane_mm.get(idx, 0.0) + seg_len
+
+                poly = surface.get("boundary_polygon", []) if isinstance(surface, dict) else []
+                if isinstance(poly, list) and poly:
+                    for pt in poly:
+                        if isinstance(pt, dict) and "x" in pt and "y" in pt:
+                            wx, wy = piece.world_point(float(pt["x"]), float(pt["y"]))
+                            xs.append(wx)
+                            ys.append(wy)
+                else:
+                    xs.append(piece.position[0])
+                    ys.append(piece.position[1])
+            else:
+                bom_names.setdefault(sku, sku)
+                xs.append(piece.position[0])
+                ys.append(piece.position[1])
+
+        gap_mm = 0.0
+        angle_deflection_deg = 0.0
+        if open_port_count >= 2:
+            best_pair: tuple[OpenPortInfo, OpenPortInfo] | None = None
+            best_dist = float("inf")
+            for idx_a in range(open_port_count):
+                pa = open_ports[idx_a]
+                for idx_b in range(idx_a + 1, open_port_count):
+                    pb = open_ports[idx_b]
+                    dist = math.hypot(
+                        pa.world_pos[0] - pb.world_pos[0],
+                        pa.world_pos[1] - pb.world_pos[1],
+                    )
+                    if dist < best_dist:
+                        best_dist = dist
+                        best_pair = (pa, pb)
+            if best_pair is not None:
+                pa, pb = best_pair
+                gap_mm = best_dist
+                dot = -(
+                    pa.world_normal[0] * pb.world_normal[0]
+                    + pa.world_normal[1] * pb.world_normal[1]
+                )
+                dot = max(-1.0, min(1.0, dot))
+                angle_deflection_deg = math.degrees(math.acos(dot))
+
+        if xs and ys:
+            width_m = (max(xs) - min(xs)) / 1000.0
+            height_m = (max(ys) - min(ys)) / 1000.0
+            area_m2 = width_m * height_m
+        else:
+            width_m = 0.0
+            height_m = 0.0
+            area_m2 = 0.0
+
+        lane_lengths_m = {
+            f"Lane {idx + 1}": total_mm / 1000.0 for idx, total_mm in sorted(lane_mm.items())
+        }
+        bom = [
+            {"sku": sku, "name": bom_names.get(sku, sku), "qty": bom_counts[sku]}
+            for sku in sorted(bom_counts)
+        ]
+
+        return {
+            "piece_count": piece_count,
+            "open_port_count": open_port_count,
+            "is_closed": is_closed,
+            "has_powerbase": has_powerbase,
+            "gap_mm": gap_mm,
+            "angle_deflection_deg": angle_deflection_deg,
+            "lane_lengths_m": lane_lengths_m,
+            "footprint_width_m": width_m,
+            "footprint_height_m": height_m,
+            "footprint_area_m2": area_m2,
+            "bom": bom,
+        }
+
     def capture_snapshot(self) -> dict[str, Any]:
         """Capture a deep snapshot of circuit graph, selection, and Track Head for undo/redo."""
         head_data: dict[str, Any] | None = None

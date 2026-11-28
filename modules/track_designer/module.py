@@ -8,8 +8,9 @@ from typing import Any, override
 import shiboken6
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QDockWidget, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
+from modules.track_designer.dock import TrackPropertiesDock
 from modules.track_designer.engine import DEFAULT_GRID_SPACING_MM, TrackDesignerEngine
 from modules.track_designer.view import TrackDesignerView
 from slotforge.core.i18n import get_i18n
@@ -71,6 +72,15 @@ class TrackDesignerModule(BaseModule):
         super().__init__(metadata)
         self._nav_segment_widget: QWidget | None = None
 
+    @property
+    def properties_widget(self) -> TrackPropertiesDock | None:
+        """Return the ``TrackPropertiesDock`` panel once initialized."""
+        if isinstance(self._view, TrackDesignerView) and shiboken6.isValid(
+            self._view.properties_widget
+        ):
+            return self._view.properties_widget
+        return None
+
     @override
     def create_engine(self) -> BaseEngine:
         """Instantiate the background ``TrackDesignerEngine``."""
@@ -116,20 +126,18 @@ class TrackDesignerModule(BaseModule):
             self._engine.set_parts_engine(parts_engine)
             if isinstance(self._view, TrackDesignerView):
                 if hasattr(parts_engine, "catalog_reindexed"):
-                    parts_engine.catalog_reindexed.connect(self._view.palette.refresh_catalog)
-                self._view.palette.refresh_catalog()
+                    parts_engine.catalog_reindexed.connect(
+                        self._view.palette_widget.refresh_catalog
+                    )
+                self._view.palette_widget.refresh_catalog()
 
     @override
-    def get_dock_widget(self) -> tuple[str, QDockWidget, Qt.DockWidgetArea] | None:
-        """Return the floatable/dockable Parts Palette ``QDockWidget``."""
-        if not isinstance(self._view, TrackDesignerView):
-            return None
-        dock = self._view.palette_dock
-        if not shiboken6.isValid(dock):
-            return None
-        i18n = get_i18n()
-        title = i18n.tr("track_designer.palette.title", default="Parts Palette")
-        return (title, dock, Qt.DockWidgetArea.RightDockWidgetArea)
+    def get_dock_panel(self) -> tuple[str, QWidget | None]:
+        """Return the ``TrackPropertiesDock`` for the shell's right-hand Properties dock."""
+        panel = self.properties_widget
+        if panel is None:
+            return ("", None)
+        return ("Track Properties", panel)
 
     def get_ribbon_groups(self) -> list[dict[str, object]]:
         """Return structured View, Edit, and Palette ribbon action groups."""
@@ -143,6 +151,7 @@ class TrackDesignerModule(BaseModule):
                     self._view.action_snap,
                     self._view.action_center,
                     self._view.action_zoom_fit,
+                    self._view.action_toggle_properties,
                 ],
             },
             {
@@ -179,6 +188,7 @@ class TrackDesignerModule(BaseModule):
             self._view.action_delete,
             make_toolbar_separator(self._view),
             self._view.action_toggle_palette,
+            self._view.action_toggle_properties,
         ]
 
     @override
@@ -202,6 +212,8 @@ class TrackDesignerModule(BaseModule):
                 self._view.action_grid,
                 self._view.action_snap,
                 self._view.action_zoom_fit,
+                self._view.action_toggle_palette,
+                self._view.action_toggle_properties,
             ],
         }
 

@@ -160,3 +160,23 @@ class FlipPartCommand(_TrackSnapshotCommand):
     @override
     def _apply_initial(self) -> None:
         self._engine.flip_placed_piece(self._instance_id)
+
+
+class ChangeLayerCommand(_TrackSnapshotCommand):
+    """Adjust Z-Index elevation of one or more track pieces."""
+
+    def __init__(
+        self,
+        engine: TrackDesignerEngine,
+        instance_ids: Iterable[str],
+        action: str,
+    ) -> None:
+        ids = list(instance_ids)
+        normalized = action.strip().lower()
+        super().__init__(engine, f"Move Layer ({normalized.title()})")
+        self._instance_ids = ids
+        self._action = normalized
+
+    @override
+    def _apply_initial(self) -> None:
+        self._engine.change_pieces_layer(self._instance_ids, self._action)
