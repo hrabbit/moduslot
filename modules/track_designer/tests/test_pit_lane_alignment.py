@@ -42,11 +42,11 @@ def test_bug018_powerbase_c7014_ca_aligns_with_three_c7016_cc(tmp_path: Path) ->
     """C8435 (350mm) + C7014 (CA) (525mm) aligns identically with C8435 + 3x C7016 (CC) (525mm)."""
     engine = _make_engine(tmp_path)
 
-    # 1. Place ARC PRO Powerbase (C8435, 350mm) at origin
-    powerbase = engine.place_at_position("C8435", 0.0, 0.0, snap=False)
+    # 1. Place ARC PRO Powerbase (C8435, 350mm, x in [0, 156]) at (-78, 0) -> lanes at x=-39/+39
+    powerbase = engine.place_at_position("C8435", -78.0, 0.0, snap=False)
     assert powerbase is not None
 
-    # 2. Snap C7014 (CA) (525mm) onto Powerbase left lane (PORT_B_L0 at (-39, 350))
+    # 2. Snap C7014 (CA) (525mm) onto Powerbase left lane (T_EXIT_L0 at (-39, 350))
     #    C7014 (CA) PORT_ENTRY_L0 is at local (+39, 0), so snapped origin is (-78, 350).
     pit_in = engine.place_at_position("C7014 (CA)", -37.0, 352.0, snap=True)
     assert pit_in is not None
@@ -54,7 +54,7 @@ def test_bug018_powerbase_c7014_ca_aligns_with_three_c7016_cc(tmp_path: Path) ->
     assert pit_in.position[1] == pytest.approx(350.0, abs=1e-5)
     assert pit_in.rotation_deg == pytest.approx(0.0, abs=1e-5)
 
-    # 3. Snap 3x C7016 (CC) (175mm each) onto Powerbase right lane (PORT_B_L1 at (+39, 350))
+    # 3. Snap 3x C7016 (CC) (175mm each) onto Powerbase right lane (T_EXIT_L1 at (+39, 350))
     #    C7016 (CC) PORT_A_L0 is at local (+39, 0); snapped origins: (0, 350), (0, 525), (0, 700).
     half_1 = engine.place_at_position("C7016 (CC)", 41.0, 352.0, snap=True)
     assert half_1 is not None

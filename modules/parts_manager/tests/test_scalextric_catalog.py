@@ -1,7 +1,8 @@
-"""Catalog geometry and topology validation tests for Scalextric Digital Pit parts."""
+"""Catalog geometry and topology validation tests for Scalextric track parts."""
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,13 @@ def _load_scalextric_part(tmp_path: Path, part_number: str) -> dict[str, Any]:
         if part.get("part_number") == part_number:
             return part
     raise AssertionError(f"Part {part_number!r} not found in bundled catalog")
+
+
+def _polygon_radii(part: dict[str, Any]) -> tuple[float, float]:
+    """Return (min_radius, max_radius) from origin for all boundary polygon vertices."""
+    polygon = part["surface"]["boundary_polygon"]
+    radii = [math.hypot(float(pt["x"]), float(pt["y"])) for pt in polygon]
+    return min(radii), max(radii)
 
 
 @pytest.mark.parametrize("part_number", PIT_PART_NUMBERS)
@@ -95,3 +103,162 @@ def test_scalextric_digital_pit_dimensions_are_525mm(tmp_path: Path, part_number
 
     # Full 4-layer topology and terminal validation
     assert validate_track_part(part) == []
+
+
+def test_c8222_analogue_powerbase_physical_dimensions_and_electrical(tmp_path: Path) -> None:
+    """C8222 reports 175.0 mm nominal length, 196.0 mm max bounding width, and analogue DC feed."""
+    part = _load_scalextric_part(tmp_path, "C8222")
+    assert validate_track_part(part, allow_legacy=False) == []
+
+    surface = part["surface"]
+    assert surface["length_mm"] == pytest.approx(175.0)
+    assert surface["width_mm"] == pytest.approx(156.0)
+
+    polygon = surface["boundary_polygon"]
+    xs = [float(pt["x"]) for pt in polygon]
+    ys = [float(pt["y"]) for pt in polygon]
+    assert min(xs) == pytest.approx(0.0, abs=1e-6)
+    assert max(xs) == pytest.approx(196.0, abs=1e-6)
+    assert (max(xs) - min(xs)) == pytest.approx(196.0, abs=1e-6)
+    assert min(ys) == pytest.approx(0.0, abs=1e-6)
+    assert max(ys) == pytest.approx(175.0, abs=1e-6)
+    assert (max(ys) - min(ys)) == pytest.approx(175.0, abs=1e-6)
+
+    ports_by_id = {port["port_id"]: port for port in part["ports"]}
+    assert set(ports_by_id) == {"PORT_ENTRY", "PORT_EXIT"}
+    assert ports_by_id["PORT_ENTRY"]["position"]["y"] == pytest.approx(0.0, abs=1e-6)
+    assert ports_by_id["PORT_ENTRY"]["normal"] == {"dx": 0.0, "dy": -1.0}
+    assert ports_by_id["PORT_EXIT"]["position"]["y"] == pytest.approx(175.0, abs=1e-6)
+    assert ports_by_id["PORT_EXIT"]["normal"] == {"dx": 0.0, "dy": 1.0}
+
+    slots_by_id = {slot["slot_id"]: slot for slot in part["slots"]}
+    assert set(slots_by_id) == {"SLOT_L0", "SLOT_L1"}
+    for slot_id, expected_x in (("SLOT_L0", 39.0), ("SLOT_L1", 117.0)):
+        geom = geometry_from_dict(slots_by_id[slot_id]["geometry"])
+        assert geom.length_mm() == pytest.approx(175.0, abs=1e-6)
+        assert slots_by_id[slot_id]["geometry"]["p0"]["x"] == pytest.approx(expected_x, abs=1e-6)
+        assert slots_by_id[slot_id]["geometry"]["p1"]["x"] == pytest.approx(expected_x, abs=1e-6)
+
+    electrical = part["electrical"]
+    assert electrical["is_power_feed"] is True
+    assert electrical["feed_type"] == "analogue_dc"
+    assert electrical["supply_voltage_v"] == pytest.approx(12.0)
+    assert electrical["max_current_a"] == pytest.approx(2.0)
+
+
+def test_c8435_arc_pro_powerbase_physical_dimensions_and_sensors(tmp_path: Path) -> None:
+    """C8435 reports 350.0 mm nominal length, 258.0 mm max bounding width, sensors, and PWM feed."""
+    part = _load_scalextric_part(tmp_path, "C8435")
+    assert validate_track_part(part, allow_legacy=False) == []
+
+    surface = part["surface"]
+    assert surface["length_mm"] == pytest.approx(350.0)
+    assert surface["width_mm"] == pytest.approx(156.0)
+
+    polygon = surface["boundary_polygon"]
+    xs = [float(pt["x"]) for pt in polygon]
+    ys = [float(pt["y"]) for pt in polygon]
+    assert min(xs) == pytest.approx(0.0, abs=1e-6)
+    assert max(xs) == pytest.approx(258.0, abs=1e-6)
+    assert (max(xs) - min(xs)) == pytest.approx(258.0, abs=1e-6)
+    assert min(ys) == pytest.approx(0.0, abs=1e-6)
+    assert max(ys) == pytest.approx(350.0, abs=1e-6)
+    assert (max(ys) - min(ys)) == pytest.approx(350.0, abs=1e-6)
+
+    ports_by_id = {port["port_id"]: port for port in part["ports"]}
+    assert set(ports_by_id) == {"PORT_ENTRY", "PORT_EXIT"}
+    assert ports_by_id["PORT_ENTRY"]["position"]["y"] == pytest.approx(0.0, abs=1e-6)
+    assert ports_by_id["PORT_EXIT"]["position"]["y"] == pytest.approx(350.0, abs=1e-6)
+
+    slots_by_id = {slot["slot_id"]: slot for slot in part["slots"]}
+    for slot_id, expected_x in (("SLOT_L0", 39.0), ("SLOT_L1", 117.0)):
+        geom = geometry_from_dict(slots_by_id[slot_id]["geometry"])
+        assert geom.length_mm() == pytest.approx(350.0, abs=1e-6)
+        assert slots_by_id[slot_id]["geometry"]["p0"]["x"] == pytest.approx(expected_x, abs=1e-6)
+        assert slots_by_id[slot_id]["geometry"]["p1"]["x"] == pytest.approx(expected_x, abs=1e-6)
+
+    sensors = part["interaction"]["sensors"]
+    assert len(sensors) == 2
+    for sensor in sensors:
+        assert sensor["position"]["y"] == pytest.approx(175.0, abs=1e-6)
+        assert sensor["emits_event"] == "lap_trigger"
+
+    electrical = part["electrical"]
+    assert electrical["is_power_feed"] is True
+    assert electrical["feed_type"] == "digital_pwm"
+    assert electrical["supply_voltage_v"] == pytest.approx(15.0)
+    assert electrical["max_current_a"] == pytest.approx(4.0)
+    assert electrical["telemetry_support"] == ["bluetooth_app", "track_sensors"]
+
+
+@pytest.mark.parametrize(
+    ("part_number", "sweep_deg", "r_in", "r_l0", "r_l1", "r_out"),
+    [
+        ("C8201 (J)", 90.0, 144.0, 183.0, 261.0, 300.0),
+        ("C8203 (E)", 22.5, 300.0, 339.0, 417.0, 456.0),
+    ],
+)
+def test_scalextric_curves_c8201_and_c8203_topology_and_arc_lengths(
+    tmp_path: Path,
+    part_number: str,
+    sweep_deg: float,
+    r_in: float,
+    r_l0: float,
+    r_l1: float,
+    r_out: float,
+) -> None:
+    """C8201 (J) and C8203 (E) validate with 0 errors, unit normals, and exact arc lengths."""
+    part = _load_scalextric_part(tmp_path, part_number)
+    assert validate_track_part(part, allow_legacy=False) == []
+    assert part["system_id"] == "scalextric_sport_132"
+    assert part["scales"] == ["1:32"]
+    assert part["system_types"] == ["analogue", "digital"]
+
+    surface = part["surface"]
+    assert surface["width_mm"] == pytest.approx(156.0)
+    assert surface["sweep_angle_deg"] == pytest.approx(sweep_deg)
+
+    min_r, max_r = _polygon_radii(part)
+    assert min_r == pytest.approx(r_in, abs=1e-3)
+    assert max_r == pytest.approx(r_out, abs=1e-3)
+
+    # Unit-length port normals and exact terminal references
+    terminal_ids: set[str] = set()
+    for port in part["ports"]:
+        nx = float(port["normal"]["dx"])
+        ny = float(port["normal"]["dy"])
+        assert math.hypot(nx, ny) == pytest.approx(1.0, abs=1e-5)
+        for terminal in port["terminals"]:
+            terminal_ids.add(terminal["terminal_id"])
+
+    slots_by_id = {slot["slot_id"]: slot for slot in part["slots"]}
+    assert set(slots_by_id) == {"SLOT_L0", "SLOT_L1"}
+    sweep_rad = math.radians(sweep_deg)
+    for slot_id, radius in (("SLOT_L0", r_l0), ("SLOT_L1", r_l1)):
+        slot = slots_by_id[slot_id]
+        assert slot["start_terminal_id"] in terminal_ids
+        assert slot["end_terminal_id"] in terminal_ids
+        geom = geometry_from_dict(slot["geometry"])
+        assert geom.length_mm() == pytest.approx(radius * sweep_rad, abs=1e-2)
+
+
+def test_scalextric_curves_concentric_alignment_with_c8206(tmp_path: Path) -> None:
+    """C8203 matches C8206 radii (300/456 mm) and C8201 outer edge mates C8206 inner edge."""
+    c8201 = _load_scalextric_part(tmp_path, "C8201 (J)")
+    c8203 = _load_scalextric_part(tmp_path, "C8203 (E)")
+    c8206 = _load_scalextric_part(tmp_path, "C8206 (C)")
+
+    r1_in, r1_out = _polygon_radii(c8201)
+    r2_half_in, r2_half_out = _polygon_radii(c8203)
+    r2_std_in, r2_std_out = _polygon_radii(c8206)
+
+    assert r2_half_in == pytest.approx(300.0, abs=1e-3)
+    assert r2_half_out == pytest.approx(456.0, abs=1e-3)
+    assert r2_std_in == pytest.approx(300.0, abs=1e-3)
+    assert r2_std_out == pytest.approx(456.0, abs=1e-3)
+    assert r2_half_in == pytest.approx(r2_std_in, abs=1e-3)
+    assert r2_half_out == pytest.approx(r2_std_out, abs=1e-3)
+
+    assert r1_in == pytest.approx(144.0, abs=1e-3)
+    assert r1_out == pytest.approx(300.0, abs=1e-3)
+    assert r1_out == pytest.approx(r2_std_in, abs=1e-3)

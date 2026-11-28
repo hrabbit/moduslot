@@ -1,7 +1,7 @@
 {
   "schema_version": "2026-11-r1-draft.wip.1",
   "part_number": "C8222",
-  "name": "Analogue Powerbase Straight 350mm",
+  "name": "Analogue Powerbase Straight 175mm",
   "brand": "Scalextric",
   "system_id": "scalextric_sport_132",
   "scales": [
@@ -12,28 +12,44 @@
     "digital"
   ],
   "category": "Powerbase",
-  "description": "Scalextric Sport 1:32 analogue powerbase straight (350.0 mm) with twin 3.5mm controller jacks and DC power socket.",
+  "description": "Scalextric Sport 1:32 analogue powerbase half-straight (175.0 mm length, 156.0 mm roadbed width, 40.0 mm right-side connector pod outset, 196.0 mm total bounding width) with twin 3.5mm controller jacks and DC power socket.",
   "surface": {
     "boundary_polygon": [
       {
-        "x": -78.0,
+        "x": 0.0,
         "y": 0.0
       },
       {
-        "x": 78.0,
+        "x": 156.0,
         "y": 0.0
       },
       {
-        "x": 78.0,
-        "y": 350.0
+        "x": 156.0,
+        "y": 22.0
       },
       {
-        "x": -78.0,
-        "y": 350.0
+        "x": 196.0,
+        "y": 45.0
+      },
+      {
+        "x": 196.0,
+        "y": 132.0
+      },
+      {
+        "x": 156.0,
+        "y": 155.0
+      },
+      {
+        "x": 156.0,
+        "y": 175.0
+      },
+      {
+        "x": 0.0,
+        "y": 175.0
       }
     ],
     "width_mm": 156.0,
-    "length_mm": 350.0,
+    "length_mm": 175.0,
     "thickness_mm": 8.0,
     "sweep_angle_deg": null,
     "finish": {
@@ -45,9 +61,9 @@
   },
   "ports": [
     {
-      "port_id": "PORT_A",
+      "port_id": "PORT_ENTRY",
       "position": {
-        "x": 0.0,
+        "x": 78.0,
         "y": 0.0
       },
       "normal": {
@@ -59,19 +75,19 @@
       "latch_type": "both",
       "terminals": [
         {
-          "terminal_id": "PORT_A_L0",
+          "terminal_id": "T_ENTRY_L0",
           "lane_index": 0,
           "position": {
-            "x": -39.0,
+            "x": 39.0,
             "y": 0.0
           },
           "polarity": "standard"
         },
         {
-          "terminal_id": "PORT_A_L1",
+          "terminal_id": "T_ENTRY_L1",
           "lane_index": 1,
           "position": {
-            "x": 39.0,
+            "x": 117.0,
             "y": 0.0
           },
           "polarity": "standard"
@@ -79,10 +95,10 @@
       ]
     },
     {
-      "port_id": "PORT_B",
+      "port_id": "PORT_EXIT",
       "position": {
-        "x": 0.0,
-        "y": 350.0
+        "x": 78.0,
+        "y": 175.0
       },
       "normal": {
         "dx": 0.0,
@@ -93,20 +109,20 @@
       "latch_type": "both",
       "terminals": [
         {
-          "terminal_id": "PORT_B_L0",
+          "terminal_id": "T_EXIT_L0",
           "lane_index": 0,
           "position": {
-            "x": -39.0,
-            "y": 350.0
+            "x": 39.0,
+            "y": 175.0
           },
           "polarity": "standard"
         },
         {
-          "terminal_id": "PORT_B_L1",
+          "terminal_id": "T_EXIT_L1",
           "lane_index": 1,
           "position": {
-            "x": 39.0,
-            "y": 350.0
+            "x": 117.0,
+            "y": 175.0
           },
           "polarity": "standard"
         }
@@ -116,17 +132,17 @@
   "slots": [
     {
       "slot_id": "SLOT_L0",
-      "start_terminal_id": "PORT_A_L0",
-      "end_terminal_id": "PORT_B_L0",
+      "start_terminal_id": "T_ENTRY_L0",
+      "end_terminal_id": "T_EXIT_L0",
       "geometry": {
         "type": "line",
         "p0": {
-          "x": -39.0,
+          "x": 39.0,
           "y": 0.0
         },
         "p1": {
-          "x": -39.0,
-          "y": 350.0
+          "x": 39.0,
+          "y": 175.0
         }
       },
       "profile": {
@@ -139,17 +155,17 @@
     },
     {
       "slot_id": "SLOT_L1",
-      "start_terminal_id": "PORT_A_L1",
-      "end_terminal_id": "PORT_B_L1",
+      "start_terminal_id": "T_ENTRY_L1",
+      "end_terminal_id": "T_EXIT_L1",
       "geometry": {
         "type": "line",
         "p0": {
-          "x": 39.0,
+          "x": 117.0,
           "y": 0.0
         },
         "p1": {
-          "x": 39.0,
-          "y": 350.0
+          "x": 117.0,
+          "y": 175.0
         }
       },
       "profile": {
@@ -164,5 +180,11 @@
   "interaction": {
     "sensors": [],
     "switches": []
+  },
+  "electrical": {
+    "is_power_feed": true,
+    "feed_type": "analogue_dc",
+    "supply_voltage_v": 12.0,
+    "max_current_a": 2.0
   }
 }

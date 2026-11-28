@@ -35,18 +35,18 @@ def test_c7014_ca_pit_entry_mates_to_c8201_curve_with_opposing_normals_and_align
     curve = engine.place_at_track_head("C8201 (J)")
     assert curve is not None
     assert engine.track_head is not None
-    assert engine.track_head.port_id == "PORT_B"
+    assert engine.track_head.port_id == "PORT_EXIT"
 
     pit = engine.place_at_track_head("C7014 (CA)")
     assert pit is not None
     assert "PORT_ENTRY" in pit.connected_ports
-    assert pit.connected_ports["PORT_ENTRY"] == (curve.instance_id, "PORT_B")
+    assert pit.connected_ports["PORT_ENTRY"] == (curve.instance_id, "PORT_EXIT")
 
     curve_def = engine.get_part_definition("C8201 (J)")
     pit_def = engine.get_part_definition("C7014 (CA)")
     assert curve_def is not None and pit_def is not None
 
-    curve_port = get_port_spec(curve_def, "PORT_B")
+    curve_port = get_port_spec(curve_def, "PORT_EXIT")
     pit_port = get_port_spec(pit_def, "PORT_ENTRY")
     assert curve_port is not None and pit_port is not None
 
@@ -56,11 +56,11 @@ def test_c7014_ca_pit_entry_mates_to_c8201_curve_with_opposing_normals_and_align
     dot = na[0] * nb[0] + na[1] * nb[1]
     assert dot == pytest.approx(-1.0, abs=1e-6)
 
-    # Verify slot terminal pin alignment (C7014 PORT_ENTRY_L0 coincides with C8201 PORT_B_L0)
+    # Verify slot terminal pin alignment (C7014 PORT_ENTRY_L0 coincides with C8201 T_EXIT_L0)
     assert verify_terminal_alignment(
         curve,
         curve_def,
-        "PORT_B",
+        "PORT_EXIT",
         pit,
         pit_def,
         "PORT_ENTRY",
@@ -85,7 +85,7 @@ def test_c7014_cb_right_diverge_selects_outer_lane_for_zero_overlap(tmp_path: Pa
     curve_def = engine.get_part_definition("C8201 (J)")
     pit_def = engine.get_part_definition("C7014 (CB)")
     assert curve_def is not None and pit_def is not None
-    assert verify_terminal_alignment(curve, curve_def, "PORT_B", pit_cb, pit_def, "PORT_ENTRY")
+    assert verify_terminal_alignment(curve, curve_def, "PORT_EXIT", pit_cb, pit_def, "PORT_ENTRY")
 
 
 def test_zero_face_or_bounding_box_corner_snapping(tmp_path: Path) -> None:

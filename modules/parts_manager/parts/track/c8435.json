@@ -11,23 +11,39 @@
     "digital"
   ],
   "category": "Powerbase",
-  "description": "Scalextric Digital 1:32 ARC PRO wireless app-based powerbase straight (350.0 mm) with twin optical start/finish sensors.",
+  "description": "Scalextric Digital 1:32 ARC PRO wireless app-based powerbase straight (350.0 mm length, 156.0 mm roadbed width, 102.0 mm right-side control housing outset, 258.0 mm total bounding width) with twin optical start/finish lap sensors.",
   "surface": {
     "boundary_polygon": [
       {
-        "x": -78.0,
+        "x": 0.0,
         "y": 0.0
       },
       {
-        "x": 78.0,
+        "x": 156.0,
         "y": 0.0
       },
       {
-        "x": 78.0,
+        "x": 156.0,
+        "y": 48.6
+      },
+      {
+        "x": 258.0,
+        "y": 70.0
+      },
+      {
+        "x": 258.0,
+        "y": 238.0
+      },
+      {
+        "x": 156.0,
+        "y": 259.5
+      },
+      {
+        "x": 156.0,
         "y": 350.0
       },
       {
-        "x": -78.0,
+        "x": 0.0,
         "y": 350.0
       }
     ],
@@ -44,9 +60,9 @@
   },
   "ports": [
     {
-      "port_id": "PORT_A",
+      "port_id": "PORT_ENTRY",
       "position": {
-        "x": 0.0,
+        "x": 78.0,
         "y": 0.0
       },
       "normal": {
@@ -58,19 +74,19 @@
       "latch_type": "both",
       "terminals": [
         {
-          "terminal_id": "PORT_A_L0",
+          "terminal_id": "T_ENTRY_L0",
           "lane_index": 0,
           "position": {
-            "x": -39.0,
+            "x": 39.0,
             "y": 0.0
           },
           "polarity": "standard"
         },
         {
-          "terminal_id": "PORT_A_L1",
+          "terminal_id": "T_ENTRY_L1",
           "lane_index": 1,
           "position": {
-            "x": 39.0,
+            "x": 117.0,
             "y": 0.0
           },
           "polarity": "standard"
@@ -78,9 +94,9 @@
       ]
     },
     {
-      "port_id": "PORT_B",
+      "port_id": "PORT_EXIT",
       "position": {
-        "x": 0.0,
+        "x": 78.0,
         "y": 350.0
       },
       "normal": {
@@ -92,19 +108,19 @@
       "latch_type": "both",
       "terminals": [
         {
-          "terminal_id": "PORT_B_L0",
+          "terminal_id": "T_EXIT_L0",
           "lane_index": 0,
           "position": {
-            "x": -39.0,
+            "x": 39.0,
             "y": 350.0
           },
           "polarity": "standard"
         },
         {
-          "terminal_id": "PORT_B_L1",
+          "terminal_id": "T_EXIT_L1",
           "lane_index": 1,
           "position": {
-            "x": 39.0,
+            "x": 117.0,
             "y": 350.0
           },
           "polarity": "standard"
@@ -115,16 +131,16 @@
   "slots": [
     {
       "slot_id": "SLOT_L0",
-      "start_terminal_id": "PORT_A_L0",
-      "end_terminal_id": "PORT_B_L0",
+      "start_terminal_id": "T_ENTRY_L0",
+      "end_terminal_id": "T_EXIT_L0",
       "geometry": {
         "type": "line",
         "p0": {
-          "x": -39.0,
+          "x": 39.0,
           "y": 0.0
         },
         "p1": {
-          "x": -39.0,
+          "x": 39.0,
           "y": 350.0
         }
       },
@@ -138,16 +154,16 @@
     },
     {
       "slot_id": "SLOT_L1",
-      "start_terminal_id": "PORT_A_L1",
-      "end_terminal_id": "PORT_B_L1",
+      "start_terminal_id": "T_ENTRY_L1",
+      "end_terminal_id": "T_EXIT_L1",
       "geometry": {
         "type": "line",
         "p0": {
-          "x": 39.0,
+          "x": 117.0,
           "y": 0.0
         },
         "p1": {
-          "x": 39.0,
+          "x": 117.0,
           "y": 350.0
         }
       },
@@ -166,21 +182,33 @@
         "sensor_id": "SENS_OPT_SF_L0",
         "sensor_type": "ir_optical",
         "position": {
-          "x": -39.0,
+          "x": 39.0,
           "y": 175.0
         },
-        "monitored_slot_id": "SLOT_L0"
+        "monitored_slot_id": "SLOT_L0",
+        "emits_event": "lap_trigger"
       },
       {
         "sensor_id": "SENS_OPT_SF_L1",
         "sensor_type": "ir_optical",
         "position": {
-          "x": 39.0,
+          "x": 117.0,
           "y": 175.0
         },
-        "monitored_slot_id": "SLOT_L1"
+        "monitored_slot_id": "SLOT_L1",
+        "emits_event": "lap_trigger"
       }
     ],
     "switches": []
+  },
+  "electrical": {
+    "is_power_feed": true,
+    "feed_type": "digital_pwm",
+    "supply_voltage_v": 15.0,
+    "max_current_a": 4.0,
+    "telemetry_support": [
+      "bluetooth_app",
+      "track_sensors"
+    ]
   }
 }
