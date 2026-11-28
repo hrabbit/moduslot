@@ -30,6 +30,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QApplication,
     QGraphicsItem,
+    QGraphicsPolygonItem,
     QGraphicsScene,
     QGraphicsSceneMouseEvent,
     QGraphicsView,
@@ -335,6 +336,8 @@ class TrackCanvas(QGraphicsView):
         # Clipboard & Space boundary underlay state
         self._clipboard: dict[str, Any] | None = None
         self._space_underlay: SpaceUnderlayData | None = None
+        self._space_underlay_items: list[QGraphicsPolygonItem] = []
+        self._space_hole_items: list[QGraphicsPolygonItem] = []
         self._overhanging_piece_ids: set[str] = set()
 
         # Initial scale: 0.35 px/mm so standard 345mm straights are crisp and readable
@@ -387,24 +390,94 @@ class TrackCanvas(QGraphicsView):
         return self._space_underlay
 
     @property
+    def space_underlay_items(self) -> list[QGraphicsPolygonItem]:
+        """Return the scene ``QGraphicsPolygonItem``s representing the active Space underlay."""
+        return list(self._space_underlay_items)
+
+    @property
     def overhanging_piece_ids(self) -> frozenset[str]:
         """Return ``instance_id``s of pieces overhanging the active Space boundary."""
         return frozenset(self._overhanging_piece_ids)
+
+    def _clear_space_underlay_items(self) -> None:
+        """Remove all Space boundary and cutout ``QGraphicsPolygonItem``s from the scene."""
+        for item in self._space_underlay_items:
+            if item.scene() is self._scene:
+                self._scene.removeItem(item)
+        self._space_underlay_items.clear()
+        for item in self._space_hole_items:
+            if item.scene() is self._scene:
+                self._scene.removeItem(item)
+        self._space_hole_items.clear()
+
+    def _style_space_underlay_items(self) -> None:
+        """Apply theme-derived fill and dashed border pens to active Space underlay items."""
+        tokens = self._theme_manager.get_tokens()
+        fill_color = QColor(tokens.get("bg_surface", "#111827"))
+        fill_color.setAlpha(51)  # ~20% alpha
+        border_color = QColor(tokens.get("accent_electric", tokens.get("border_subtle", "#38BDF8")))
+        border_color.setAlpha(185)
+        outer_pen = QPen(border_color, 2.0, Qt.PenStyle.DashLine)
+        outer_pen.setCosmetic(True)
+        outer_brush = QBrush(fill_color)
+
+        for item in self._space_underlay_items:
+            item.setBrush(outer_brush)
+            item.setPen(outer_pen)
+
+        hole_fill = QColor(tokens.get("bg_canvas", "#0B0F19"))
+        hole_fill.setAlpha(210)
+        hole_border = QColor("#F59E0B")
+        hole_border.setAlpha(180)
+        hole_pen = QPen(hole_border, 1.6, Qt.PenStyle.DotLine)
+        hole_pen.setCosmetic(True)
+        hole_brush = QBrush(hole_fill)
+
+        for item in self._space_hole_items:
+            item.setBrush(hole_brush)
+            item.setPen(hole_pen)
+
+    def _rebuild_space_underlay_items(self) -> None:
+        """Instantiate ``QGraphicsPolygonItem``s at ``Z = -1000`` for the active Space underlay."""
+        self._clear_space_underlay_items()
+        if self._space_underlay is None or not self._space_underlay.is_valid:
+            return
+
+        for poly_pts in self._space_underlay.outer_polygons:
+            qpoly = QPolygonF([QPointF(x, y) for x, y in poly_pts])
+            poly_item = QGraphicsPolygonItem(qpoly)
+            poly_item.setZValue(-1000.0)
+            poly_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+            self._scene.addItem(poly_item)
+            self._space_underlay_items.append(poly_item)
+
+        for hole_pts in self._space_underlay.hole_polygons:
+            qhole = QPolygonF([QPointF(x, y) for x, y in hole_pts])
+            hole_item = QGraphicsPolygonItem(qhole)
+            hole_item.setZValue(-999.5)
+            hole_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+            self._scene.addItem(hole_item)
+            self._space_hole_items.append(hole_item)
+
+        self._style_space_underlay_items()
 
     def set_space_underlay(self, space_path: Path | None) -> bool:
         """Load and render a Space boundary underlay, or clear when ``space_path`` is None."""
         if space_path is None:
             self._space_underlay = None
+            self._clear_space_underlay_items()
             self._overhanging_piece_ids.clear()
             self.viewport().update()
             return True
         loaded = load_space_underlay(space_path)
         if loaded is None or not loaded.is_valid:
             self._space_underlay = None
+            self._clear_space_underlay_items()
             self._overhanging_piece_ids.clear()
             self.viewport().update()
             return False
         self._space_underlay = loaded
+        self._rebuild_space_underlay_items()
         self._recompute_space_overhangs()
         self.viewport().update()
         return True
@@ -680,6 +753,7 @@ class TrackCanvas(QGraphicsView):
         self.viewport().update()
 
     def _on_theme_changed(self, *_args: object) -> None:
+        self._style_space_underlay_items()
         self.viewport().update()
 
     # ------------------------------------------------------------------
@@ -694,50 +768,7 @@ class TrackCanvas(QGraphicsView):
         if self._show_grid:
             self._draw_grid(painter, rect, tokens)
 
-        if self._space_underlay is not None:
-            self._draw_space_underlay(painter, self._space_underlay, tokens)
-
         self._draw_origin_crosshair(painter, tokens)
-
-    def _draw_space_underlay(
-        self,
-        painter: QPainter,
-        underlay: SpaceUnderlayData,
-        tokens: dict[str, str],
-    ) -> None:
-        """Render the active Space room/table boundary beneath track pieces (Z = -1000)."""
-        scale = max(self.zoom_factor, 1e-4)
-        fill_color = QColor(tokens.get("accent_electric", "#38BDF8"))
-        fill_color.setAlpha(22)
-        border_color = QColor(tokens.get("accent_electric", "#38BDF8"))
-        border_color.setAlpha(180)
-        hole_fill = QColor(tokens.get("bg_canvas", "#0B0F19"))
-        hole_fill.setAlpha(210)
-        hole_border = QColor("#F59E0B")
-        hole_border.setAlpha(180)
-
-        painter.save()
-        outer_path = QPainterPath()
-        outer_path.setFillRule(Qt.FillRule.OddEvenFill)
-        for poly_pts in underlay.outer_polygons:
-            qpoly = QPolygonF([QPointF(x, y) for x, y in poly_pts])
-            outer_path.addPolygon(qpoly)
-            outer_path.closeSubpath()
-        for hole_pts in underlay.hole_polygons:
-            qhole = QPolygonF([QPointF(x, y) for x, y in hole_pts])
-            outer_path.addPolygon(qhole)
-            outer_path.closeSubpath()
-
-        painter.setBrush(QBrush(fill_color))
-        painter.setPen(QPen(border_color, max(1.5, 2.0 / scale), Qt.PenStyle.DashLine))
-        painter.drawPath(outer_path)
-
-        for hole_pts in underlay.hole_polygons:
-            qhole = QPolygonF([QPointF(x, y) for x, y in hole_pts])
-            painter.setBrush(QBrush(hole_fill))
-            painter.setPen(QPen(hole_border, max(1.2, 1.6 / scale), Qt.PenStyle.DotLine))
-            painter.drawPolygon(qhole)
-        painter.restore()
 
     def _draw_grid(self, painter: QPainter, rect: QRectF, tokens: dict[str, str]) -> None:
         step = self._grid_spacing_mm

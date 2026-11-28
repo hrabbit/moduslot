@@ -6,14 +6,12 @@ from pathlib import Path
 from typing import override
 
 import shiboken6
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction, QKeySequence, QUndoStack
 from PySide6.QtWidgets import (
     QFileDialog,
-    QHBoxLayout,
     QMessageBox,
     QSplitter,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -36,6 +34,7 @@ from slotforge.core.i18n import get_i18n
 from slotforge.modules.base import BaseView
 from slotforge.services.event_bus import EventBus, get_event_bus
 from slotforge.ui.button_bar import BUTTON_BAR_ICON_SIZE
+from slotforge.ui.icons import IconManager, get_icon_manager
 
 PALETTE_MIN_WIDTH_PX = 260
 PALETTE_DEFAULT_WIDTH_PX = 280
@@ -108,8 +107,9 @@ class TrackDesignerView(BaseView):
         self.properties_dock = self.properties_widget
 
         # Space boundary underlay toolbar selector
+        self._icon_manager: IconManager = get_icon_manager()
         self.space_selector = SpaceUnderlaySelector()
-        self.space_selector.space_selected.connect(self.canvas.set_space_underlay)
+        self.space_selector.space_selected.connect(self._on_space_selected)
 
         # Wire Palette <-> Engine / UndoStack interactions
         self.palette_widget.part_clicked.connect(self._on_palette_part_clicked)
@@ -131,6 +131,8 @@ class TrackDesignerView(BaseView):
 
         # Create Toolbar & Menu Actions
         self._create_actions()
+        self._refresh_action_icons()
+        self._icon_manager.icons_updated.connect(self._refresh_action_icons)
 
         # Sync dirty state with shell window title via EventBus
         self._td_engine.dirty_changed.connect(self._emit_document_state)
@@ -209,30 +211,33 @@ class TrackDesignerView(BaseView):
         self.action_snap.toggled.connect(self._td_engine.set_snap_enabled)
 
         self.action_center = QAction(
-            i18n.tr("track_designer.toolbar.center", default="Center"),
+            i18n.tr("track_designer.toolbar.center", default="Center on Track"),
             self,
         )
         self.action_center.setToolTip(
             i18n.tr(
                 "track_designer.toolbar.center_tooltip",
-                default="Center viewport on canvas origin",
+                default="Center canvas on active track layout or origin (0, 0)",
             )
         )
-        self.action_center.setProperty("sf_icon_name", "refresh")
-        self.action_center.triggered.connect(self.canvas.center_view)
+        self.action_center.setProperty("sf_icon_name", "search")
+        self.action_center.triggered.connect(self.center_on_track)
 
         self.action_zoom_fit = QAction(
             i18n.tr("track_designer.toolbar.zoom_fit", default="Zoom to Fit"),
             self,
         )
+        self.action_zoom_fit.setShortcut(QKeySequence("Ctrl+0"))
+        self.action_zoom_fit.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.action_zoom_fit.setToolTip(
             i18n.tr(
                 "track_designer.toolbar.zoom_fit_tooltip",
-                default="Fit all placed track pieces in the viewport",
+                default="Zoom to fit all placed track parts (Ctrl+0)",
             )
         )
         self.action_zoom_fit.setProperty("sf_icon_name", "zoom_fit")
-        self.action_zoom_fit.triggered.connect(self.canvas.zoom_to_fit)
+        self.action_zoom_fit.triggered.connect(self.zoom_to_fit)
+        self.addAction(self.action_zoom_fit)
 
         # Edit group actions
         self.action_flip = QAction(
@@ -343,34 +348,63 @@ class TrackDesignerView(BaseView):
         self.action_save_track.triggered.connect(self.save_track_dialog)
         self.addAction(self.action_save_track)
 
-    def create_navigation_segment_widget(self) -> QWidget:
-        """Build a segmented ``[ Center | Zoom to Fit ]`` toolbar control."""
-        container = QWidget()
-        container.setObjectName("SFSegmentedButtonGroup")
-        container.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        layout = QHBoxLayout(container)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
+    def _refresh_action_icons(self) -> None:
+        """Apply or re-tint toolbar action icons from ``IconManager``."""
+        if not shiboken6.isValid(self):
+            return
+        icon_size = QSize(BUTTON_BAR_ICON_SIZE)
+        for action in (
+            self.action_grid,
+            self.action_snap,
+            self.action_zoom_fit,
+            self.action_center,
+            self.action_flip,
+            self.action_toggle_head,
+            self.action_delete,
+        ):
+            if not shiboken6.isValid(action):
+                continue
+            icon_name = action.property("sf_icon_name")
+            if isinstance(icon_name, str) and icon_name.strip():
+                action.setIcon(
+                    self._icon_manager.get_icon(
+                        icon_name.strip(),
+                        color_token="text-primary",
+                        size=icon_size,
+                    )
+                )
 
-        btn_center = QToolButton(container)
-        btn_center.setObjectName("segment_btn_center")
-        btn_center.setDefaultAction(self.action_center)
-        btn_center.setProperty("segmentPosition", "left")
-        btn_center.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        btn_center.setIconSize(BUTTON_BAR_ICON_SIZE)
-        btn_center.setCursor(Qt.CursorShape.PointingHandCursor)
+    def ensure_space_selector(self) -> SpaceUnderlaySelector:
+        """Return a valid, connected ``SpaceUnderlaySelector`` widget for the toolbar."""
+        if not shiboken6.isValid(self.space_selector):
+            self.space_selector = SpaceUnderlaySelector(icon_manager=self._icon_manager)
+            self.space_selector.space_selected.connect(self._on_space_selected)
+            underlay_path = self._td_engine.space_underlay_path
+            if underlay_path:
+                self.space_selector.select_space_path(Path(underlay_path), emit=False)
+        return self.space_selector
 
-        btn_fit = QToolButton(container)
-        btn_fit.setObjectName("segment_btn_zoom_fit")
-        btn_fit.setDefaultAction(self.action_zoom_fit)
-        btn_fit.setProperty("segmentPosition", "right")
-        btn_fit.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        btn_fit.setIconSize(BUTTON_BAR_ICON_SIZE)
-        btn_fit.setCursor(Qt.CursorShape.PointingHandCursor)
+    def center_on_track(self) -> None:
+        """Center viewport on the active track layout bounding center or origin ``(0, 0)``."""
+        bounds = self.canvas.compute_circuit_bounds()
+        if bounds is None or bounds.isEmpty():
+            self.canvas.center_view()
+        else:
+            center = bounds.center()
+            self.canvas.centerOn(center)
+            self.canvas.viewport().update()
 
-        layout.addWidget(btn_center)
-        layout.addWidget(btn_fit)
-        return container
+    def zoom_to_fit(self) -> None:
+        """Zoom the canvas viewport to fit all placed track parts."""
+        self.canvas.zoom_to_fit()
+
+    def _on_space_selected(self, space_path: Path | None) -> None:
+        """Apply selected Space boundary underlay to canvas and persist on the track graph."""
+        loaded = self.canvas.set_space_underlay(space_path)
+        if space_path is not None and loaded:
+            self._td_engine.set_space_underlay_path(space_path)
+        else:
+            self._td_engine.set_space_underlay_path(None)
 
     # ------------------------------------------------------------------
     # Palette, Properties & Command Slots
@@ -446,6 +480,9 @@ class TrackDesignerView(BaseView):
             return False
         self.undo_stack.clear()
         self._td_engine.new_track()
+        self.canvas.set_space_underlay(None)
+        if shiboken6.isValid(self.space_selector):
+            self.space_selector.select_space_path(None, emit=False)
         self.canvas.center_view()
         self._emit_document_state()
         return True
@@ -518,10 +555,20 @@ class TrackDesignerView(BaseView):
 
     @override
     def load_document(self, path: Path) -> bool:
-        """Deserialize a track layout from ``path``."""
+        """Deserialize a track layout from ``path`` and restore its Space underlay if present."""
         ok = self._td_engine.load_track(path)
         if ok:
             self.undo_stack.clear()
+            underlay_raw = self._td_engine.space_underlay_path
+            underlay_path = Path(underlay_raw) if underlay_raw else None
+            if underlay_path is not None and underlay_path.is_file():
+                self.canvas.set_space_underlay(underlay_path)
+                if shiboken6.isValid(self.space_selector):
+                    self.space_selector.select_space_path(underlay_path, emit=False)
+            else:
+                self.canvas.set_space_underlay(None)
+                if shiboken6.isValid(self.space_selector):
+                    self.space_selector.select_space_path(None, emit=False)
             self.canvas.zoom_to_fit()
             self._emit_document_state()
         return ok

@@ -1700,6 +1700,20 @@ class TrackDesignerEngine(BaseEngine):
         self._refresh_ghost_preview()
         return new_pieces
 
+    @property
+    def space_underlay_path(self) -> str | None:
+        """Return the persisted Space underlay JSON path for the active layout, if any."""
+        return self._graph.space_underlay_path
+
+    def set_space_underlay_path(self, space_path: Path | str | None) -> None:
+        """Store or clear the active Space underlay JSON path on the circuit graph."""
+        normalized = str(space_path).strip() if space_path is not None else None
+        if not normalized:
+            normalized = None
+        if self._graph.space_underlay_path != normalized:
+            self._graph.space_underlay_path = normalized
+            self._set_dirty(True)
+
     def new_track(self) -> None:
         """Reset the circuit graph, selection, Track Head, and document path."""
         self._graph.clear()

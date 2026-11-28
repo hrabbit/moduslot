@@ -70,7 +70,6 @@ class TrackDesignerModule(BaseModule):
 
     def __init__(self, metadata) -> None:
         super().__init__(metadata)
-        self._nav_segment_widget: QWidget | None = None
 
     @property
     def properties_widget(self) -> TrackPropertiesDock | None:
@@ -165,26 +164,24 @@ class TrackDesignerModule(BaseModule):
 
     @override
     def get_toolbar_actions(self) -> list[QAction | QWidget]:
-        """Return ordered toolbar actions with segmented nav controls and Space selector."""
+        """Return ordered toolbar actions with Spaces-parity icons and Space selector."""
         if not isinstance(self._view, TrackDesignerView):
             return []
-        if self._nav_segment_widget is None or not shiboken6.isValid(self._nav_segment_widget):
-            self._nav_segment_widget = self._view.create_navigation_segment_widget()
-        items: list[QAction | QWidget] = [
+        selector = self._view.ensure_space_selector()
+        selector.refresh_spaces()
+        return [
             self._view.action_grid,
             self._view.action_snap,
             make_toolbar_separator(self._view),
-            self._nav_segment_widget,
+            self._view.action_zoom_fit,
+            self._view.action_center,
             make_toolbar_separator(self._view),
             self._view.action_flip,
             self._view.action_toggle_head,
             self._view.action_delete,
+            make_toolbar_separator(self._view),
+            selector,
         ]
-        if shiboken6.isValid(self._view.space_selector):
-            self._view.space_selector.refresh_spaces()
-            items.append(make_toolbar_separator(self._view))
-            items.append(self._view.space_selector)
-        return items
 
     @override
     def get_menu_items(self) -> dict[str, list[QAction]]:

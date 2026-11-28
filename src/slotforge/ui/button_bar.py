@@ -290,8 +290,10 @@ class SFButtonBar(QToolBar):
         for action in self._registered_actions:
             self._tint_action_icon(action)
         for widget in self._injected_widgets:
-            if shiboken6.isValid(widget) and isinstance(widget, SFSegmentedButtonGroup):
-                widget.refresh_icons()
+            if shiboken6.isValid(widget):
+                refresher = getattr(widget, "refresh_icons", None)
+                if callable(refresher):
+                    refresher()
         self.update()
 
     def set_button_style(self, style_mode: str | Qt.ToolButtonStyle) -> None:
@@ -355,7 +357,9 @@ class SFButtonBar(QToolBar):
                     widget.setIconSize(BUTTON_BAR_ICON_SIZE)
             elif isinstance(item, QWidget):
                 self._apply_style_to_widget_tree(item)
-                self.addWidget(item)
+                widget_action = self.addWidget(item)
+                widget_action.setVisible(True)
+                widget_action.setEnabled(item.isEnabled())
                 item.show()
                 self._injected_widgets.append(item)
                 self._action_count += 1

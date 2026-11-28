@@ -10,9 +10,12 @@ from typing import Any
 
 import shiboken6
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtWidgets import QComboBox, QWidget
+from PySide6.QtGui import QStandardItemModel
+from PySide6.QtWidgets import QComboBox, QFileDialog, QWidget
 
 from slotforge.core import paths
+from slotforge.core.config import get_config_manager
+from slotforge.core.i18n import get_i18n
 from slotforge.core.logger import get_logger
 from slotforge.ui.icons import IconManager, get_icon_manager
 
@@ -20,6 +23,10 @@ _logger = get_logger("modules.track_designer.space_selector")
 
 SPACE_SELECTOR_MIN_WIDTH_PX = 160
 NONE_UNDERLAY_LABEL = "None (No Underlay)"
+OPEN_SPACE_FILE_LABEL = "Open Space File..."
+RECENT_SPACES_HEADER = "--- Recent Spaces ---"
+OPEN_SPACE_FILE_SENTINEL = "__open_space_file__"
+RECENT_HEADER_SENTINEL = "__recent_spaces_header__"
 
 
 @dataclass(frozen=True)
@@ -243,6 +250,22 @@ def point_inside_space(x: float, y: float, underlay: SpaceUnderlayData) -> bool:
     return not any(_point_in_polygon(x, y, hole) for hole in underlay.hole_polygons)
 
 
+def _space_display_name(json_path: Path) -> str:
+    """Return a clean human-readable display label for a Space JSON file."""
+    display_name = json_path.stem
+    if display_name.endswith(".space"):
+        display_name = display_name[: -len(".space")]
+    try:
+        raw = json.loads(json_path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            candidate = str(raw.get("name", "")).strip()
+            if candidate:
+                display_name = candidate
+    except (OSError, json.JSONDecodeError):
+        pass
+    return display_name
+
+
 def discover_space_files(spaces_dir: Path | None = None) -> list[tuple[str, Path]]:
     """Scan ``~/.slotforge/documents/spaces/*.json`` and return sorted ``(name, path)`` pairs."""
     directory = spaces_dir if spaces_dir is not None else paths.get_spaces_dir()
@@ -252,22 +275,13 @@ def discover_space_files(spaces_dir: Path | None = None) -> list[tuple[str, Path
     for json_path in sorted(directory.glob("*.json")):
         if not json_path.is_file():
             continue
-        display_name = json_path.stem
-        try:
-            raw = json.loads(json_path.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                candidate = str(raw.get("name", "")).strip()
-                if candidate:
-                    display_name = candidate
-        except (OSError, json.JSONDecodeError):
-            pass
-        entries.append((display_name, json_path))
+        entries.append((_space_display_name(json_path), json_path))
     entries.sort(key=lambda item: item[0].lower())
     return entries
 
 
 class SpaceUnderlaySelector(QComboBox):
-    """Toolbar ``QComboBox`` for selecting a saved Space boundary underlay."""
+    """Toolbar ``QComboBox`` for selecting a recent Space or loading any Space JSON file."""
 
     space_selected = Signal(object)
 
@@ -281,11 +295,13 @@ class SpaceUnderlaySelector(QComboBox):
         super().__init__(parent)
         self.setObjectName("SpaceUnderlaySelector")
         self.setMinimumWidth(SPACE_SELECTOR_MIN_WIDTH_PX)
-        self.setToolTip("Select a saved Space boundary underlay")
+        self.setToolTip("Select a recent Space underlay or open a Space JSON file")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
         self._spaces_dir = spaces_dir
         self._icon_manager = icon_manager if icon_manager is not None else get_icon_manager()
+        self._recent_paths: list[Path] = []
+        self._active_space_path: Path | None = None
         self._icon_manager.icons_updated.connect(self.refresh_icons)
 
         self.currentIndexChanged.connect(self._on_index_changed)
@@ -295,7 +311,11 @@ class SpaceUnderlaySelector(QComboBox):
     def selected_space_path(self) -> Path | None:
         """Return the ``Path`` of the currently selected Space JSON, or ``None``."""
         data = self.currentData()
-        if isinstance(data, str) and data.strip():
+        if (
+            isinstance(data, str)
+            and data.strip()
+            and data not in {OPEN_SPACE_FILE_SENTINEL, RECENT_HEADER_SENTINEL}
+        ):
             return Path(data)
         return None
 
@@ -306,32 +326,176 @@ class SpaceUnderlaySelector(QComboBox):
             size=QSize(16, 16),
         )
 
+    def _open_file_icon(self):
+        return self._icon_manager.get_icon(
+            "file_open",
+            color_token="text-primary",
+            size=QSize(16, 16),
+        )
+
+    def _collect_recent_entries(self) -> list[tuple[str, Path]]:
+        """Merge user-opened recent spaces, Spaces MRU history, and saved space files."""
+        seen: set[Path] = set()
+        entries: list[tuple[str, Path]] = []
+
+        def _append_path(candidate: Path) -> None:
+            resolved = candidate.resolve()
+            if resolved in seen or not candidate.is_file():
+                return
+            seen.add(resolved)
+            entries.append((_space_display_name(candidate), candidate))
+
+        for recent_path in self._recent_paths:
+            _append_path(recent_path)
+
+        if self._spaces_dir is None:
+            raw_recent = get_config_manager().get("spaces", "recent_files", [])
+            if isinstance(raw_recent, list):
+                for raw in raw_recent:
+                    if isinstance(raw, str) and raw.strip():
+                        _append_path(Path(raw))
+
+        for _name, json_path in discover_space_files(self._spaces_dir):
+            _append_path(json_path)
+
+        return entries
+
+    def _add_disabled_header(self, label: str) -> None:
+        self.addItem(label, RECENT_HEADER_SENTINEL)
+        model = self.model()
+        if isinstance(model, QStandardItemModel):
+            item = model.item(self.count() - 1)
+            if item is not None:
+                item.setFlags(Qt.ItemFlag.NoItemFlags)
+
     def refresh_icons(self) -> None:
         """Re-tint combo box icons when the active SlotForge theme changes."""
         if not shiboken6.isValid(self):
             return
-        icon = self._space_icon()
+        space_icon = self._space_icon()
+        open_icon = self._open_file_icon()
         for idx in range(self.count()):
-            self.setItemIcon(idx, icon)
+            data = self.itemData(idx)
+            if data == RECENT_HEADER_SENTINEL:
+                continue
+            if data == OPEN_SPACE_FILE_SENTINEL:
+                self.setItemIcon(idx, open_icon)
+            else:
+                self.setItemIcon(idx, space_icon)
 
     def refresh_spaces(self) -> None:
-        """Populate ``None (No Underlay)`` plus all saved Spaces from disk."""
-        prev_data = self.currentData()
-        icon = self._space_icon()
+        """Populate None, Open Space File..., separator header, and recent Space entries."""
+        prev_path = self._active_space_path
+        space_icon = self._space_icon()
+        open_icon = self._open_file_icon()
+        i18n = get_i18n()
 
         self.blockSignals(True)
         self.clear()
-        self.addItem(icon, NONE_UNDERLAY_LABEL, None)
-        for name, json_path in discover_space_files(self._spaces_dir):
-            self.addItem(icon, name, str(json_path))
+        self.addItem(
+            space_icon,
+            i18n.tr("track_designer.space_selector.none", default=NONE_UNDERLAY_LABEL),
+            None,
+        )
+        self.addItem(
+            open_icon,
+            i18n.tr("track_designer.space_selector.open_file", default=OPEN_SPACE_FILE_LABEL),
+            OPEN_SPACE_FILE_SENTINEL,
+        )
+
+        recent_entries = self._collect_recent_entries()
+        if recent_entries:
+            self._add_disabled_header(
+                i18n.tr("track_designer.space_selector.recent_header", default=RECENT_SPACES_HEADER)
+            )
+            for name, json_path in recent_entries:
+                self.addItem(space_icon, name, str(json_path))
 
         restored_idx = 0
-        if isinstance(prev_data, str) and prev_data:
-            found = self.findData(prev_data)
+        if prev_path is not None:
+            found = self.findData(str(prev_path))
             if found >= 0:
                 restored_idx = found
+            else:
+                self._active_space_path = None
         self.setCurrentIndex(restored_idx)
         self.blockSignals(False)
 
-    def _on_index_changed(self, _index: int) -> None:
-        self.space_selected.emit(self.selected_space_path)
+    def add_recent_space(self, space_path: Path) -> None:
+        """Register ``space_path`` at the top of the selector's recent spaces list."""
+        resolved = space_path.resolve()
+        self._recent_paths = [p for p in self._recent_paths if p.resolve() != resolved]
+        self._recent_paths.insert(0, space_path)
+
+    def select_space_path(self, space_path: Path | None, *, emit: bool = False) -> bool:
+        """Programmatically select ``space_path`` (or ``None``) in the dropdown."""
+        if space_path is None:
+            self._active_space_path = None
+            self.blockSignals(True)
+            self.setCurrentIndex(0)
+            self.blockSignals(False)
+            if emit:
+                self.space_selected.emit(None)
+            return True
+
+        if not space_path.is_file():
+            return False
+
+        self.add_recent_space(space_path)
+        self._active_space_path = space_path
+        self.refresh_spaces()
+        idx = self.findData(str(space_path))
+        if idx >= 0:
+            self.blockSignals(True)
+            self.setCurrentIndex(idx)
+            self.blockSignals(False)
+        if emit:
+            self.space_selected.emit(space_path)
+        return True
+
+    def open_space_file_dialog(self) -> Path | None:
+        """Open a native file dialog to pick any Space JSON file from disk."""
+        start_dir = self._spaces_dir if self._spaces_dir is not None else paths.get_spaces_dir()
+        i18n = get_i18n()
+        selected, _ = QFileDialog.getOpenFileName(
+            self,
+            i18n.tr("track_designer.space_selector.dialog_title", default="Select Space File"),
+            str(start_dir),
+            "Space Files (*.json *.space.json);;All Files (*)",
+        )
+        if not selected:
+            return None
+        chosen = Path(selected)
+        self.select_space_path(chosen, emit=True)
+        return chosen
+
+    def _restore_active_index(self) -> None:
+        """Restore the combo box visual selection to ``_active_space_path`` without emitting."""
+        self.blockSignals(True)
+        target_idx = 0
+        if self._active_space_path is not None:
+            found = self.findData(str(self._active_space_path))
+            if found >= 0:
+                target_idx = found
+        self.setCurrentIndex(target_idx)
+        self.blockSignals(False)
+
+    def _on_index_changed(self, index: int) -> None:
+        data = self.itemData(index)
+        if data == RECENT_HEADER_SENTINEL:
+            self._restore_active_index()
+            return
+        if data == OPEN_SPACE_FILE_SENTINEL:
+            chosen = self.open_space_file_dialog()
+            if chosen is None:
+                self._restore_active_index()
+            return
+        if isinstance(data, str) and data.strip():
+            self._active_space_path = Path(data)
+            self.space_selected.emit(self._active_space_path)
+            return
+        self._active_space_path = None
+        self.space_selected.emit(None)
+
+
+SpaceUnderlaySelectorWidget = SpaceUnderlaySelector

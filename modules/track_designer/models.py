@@ -237,6 +237,7 @@ class TrackCircuitGraph:
     def __init__(self) -> None:
         self._pieces: dict[str, PlacedPiece] = {}
         self._seq: int = 0
+        self.space_underlay_path: str | None = None
 
     def next_instance_id(self) -> str:
         """Generate a unique sequential instance identifier (``piece_1``, ``piece_2``, ...)."""
@@ -304,6 +305,7 @@ class TrackCircuitGraph:
         """Remove all pieces from the circuit graph."""
         self._pieces.clear()
         self._seq = 0
+        self.space_underlay_path = None
 
     def connect_ports(
         self,
@@ -572,6 +574,7 @@ class TrackCircuitGraph:
         """Serialize the circuit graph into a JSON-compatible document dictionary."""
         return {
             "schema_version": "1.0",
+            "space_underlay_path": self.space_underlay_path,
             "pieces": [piece.to_dict() for piece in self._pieces.values()],
         }
 
@@ -579,6 +582,9 @@ class TrackCircuitGraph:
     def from_dict(cls, data: dict[str, Any]) -> TrackCircuitGraph:
         """Deserialize a ``TrackCircuitGraph`` from a document dictionary."""
         graph = cls()
+        raw_underlay = data.get("space_underlay_path")
+        if isinstance(raw_underlay, str) and raw_underlay.strip():
+            graph.space_underlay_path = raw_underlay.strip()
         raw_pieces = data.get("pieces", [])
         if isinstance(raw_pieces, list):
             for entry in raw_pieces:
