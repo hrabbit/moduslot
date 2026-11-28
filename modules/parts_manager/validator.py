@@ -1,4 +1,4 @@
-"""Universal Track Part Specification v2.4 normalization and schema validator."""
+"""Universal Track Part Specification v2.5 normalization and Tier 1–5 schema validator."""
 
 from __future__ import annotations
 
@@ -11,9 +11,11 @@ from typing import Any
 from modules.parts_manager.geometry import Point2D, Vector2D, geometry_from_dict
 from modules.parts_manager.models import (
     SPEC_VERSION,
+    Assembly,
     Brand,
     ElectricalLayer,
     TrackPart,
+    TrackSet,
     TrackSystem,
     _dedupe_strings,
 )
@@ -22,20 +24,28 @@ __all__ = [
     "SPEC_VERSION",
     "VALID_FEED_TYPES",
     "VALID_SCALES",
+    "VALID_SET_ENTITY_TYPES",
     "VALID_SYSTEM_TYPES",
+    "Assembly",
     "Brand",
     "ElectricalLayer",
     "TrackPart",
+    "TrackSet",
     "TrackSystem",
     "format_scales",
     "format_system_types",
+    "get_assembly_schema_path",
     "get_brand_schema_path",
     "get_schema_path",
+    "get_trackset_schema_path",
     "get_tracksystem_schema_path",
+    "load_assembly_schema",
     "load_brand_schema",
     "load_schema",
+    "load_trackset_schema",
     "load_tracksystem_schema",
     "normalize_part_metadata",
+    "validate_assembly",
     "validate_brand",
     "validate_electrical_layer",
     "validate_layer_1",
@@ -43,6 +53,7 @@ __all__ = [
     "validate_layer_3",
     "validate_layer_4",
     "validate_track_part",
+    "validate_track_set",
     "validate_track_system",
     "validate_v23_metadata",
 ]
@@ -50,47 +61,70 @@ __all__ = [
 VALID_SCALES: tuple[str, ...] = ("1:24", "1:32", "1:43", "1:64", "1:87", "custom")
 VALID_SYSTEM_TYPES: tuple[str, ...] = ("analogue", "digital")
 VALID_FEED_TYPES: tuple[str, ...] = ("analogue_dc", "digital_pwm", "isolated")
+VALID_SET_ENTITY_TYPES: tuple[str, ...] = ("set", "track_set")
 
 _SCHEMAS_DIR = Path(__file__).resolve().parent / "schemas"
 _SCHEMA_PATH = _SCHEMAS_DIR / "track_part.schema.json"
 _BRAND_SCHEMA_PATH = _SCHEMAS_DIR / "brand.schema.json"
 _TRACKSYSTEM_SCHEMA_PATH = _SCHEMAS_DIR / "tracksystem.schema.json"
+_ASSEMBLY_SCHEMA_PATH = _SCHEMAS_DIR / "assembly.schema.json"
+_TRACKSET_SCHEMA_PATH = _SCHEMAS_DIR / "track_set.schema.json"
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
 def get_schema_path() -> Path:
-    """Return the path to the bundled v2.4 track part JSON schema."""
+    """Return the path to the bundled v2.5 Tier 3 TrackPart JSON schema."""
     return _SCHEMA_PATH
 
 
 def load_schema() -> dict[str, Any]:
-    """Load and return the v2.4 track part JSON schema dictionary."""
+    """Load and return the v2.5 Tier 3 TrackPart JSON schema dictionary."""
     return json.loads(_SCHEMA_PATH.read_text(encoding="utf-8"))
 
 
 def get_brand_schema_path() -> Path:
-    """Return the path to the bundled v2.4 Brand JSON schema."""
+    """Return the path to the bundled v2.5 Tier 1 Brand JSON schema."""
     return _BRAND_SCHEMA_PATH
 
 
 def load_brand_schema() -> dict[str, Any]:
-    """Load and return the v2.4 Brand JSON schema dictionary."""
+    """Load and return the v2.5 Tier 1 Brand JSON schema dictionary."""
     return json.loads(_BRAND_SCHEMA_PATH.read_text(encoding="utf-8"))
 
 
 def get_tracksystem_schema_path() -> Path:
-    """Return the path to the bundled v2.4 TrackSystem JSON schema."""
+    """Return the path to the bundled v2.5 Tier 2 TrackSystem JSON schema."""
     return _TRACKSYSTEM_SCHEMA_PATH
 
 
 def load_tracksystem_schema() -> dict[str, Any]:
-    """Load and return the v2.4 TrackSystem JSON schema dictionary."""
+    """Load and return the v2.5 Tier 2 TrackSystem JSON schema dictionary."""
     return json.loads(_TRACKSYSTEM_SCHEMA_PATH.read_text(encoding="utf-8"))
 
 
+def get_assembly_schema_path() -> Path:
+    """Return the path to the bundled v2.5 Tier 4 Assembly JSON schema."""
+    return _ASSEMBLY_SCHEMA_PATH
+
+
+def load_assembly_schema() -> dict[str, Any]:
+    """Load and return the v2.5 Tier 4 Assembly JSON schema dictionary."""
+    return json.loads(_ASSEMBLY_SCHEMA_PATH.read_text(encoding="utf-8"))
+
+
+def get_trackset_schema_path() -> Path:
+    """Return the path to the bundled v2.5 Tier 5 TrackSet JSON schema."""
+    return _TRACKSET_SCHEMA_PATH
+
+
+def load_trackset_schema() -> dict[str, Any]:
+    """Load and return the v2.5 Tier 5 TrackSet JSON schema dictionary."""
+    return json.loads(_TRACKSET_SCHEMA_PATH.read_text(encoding="utf-8"))
+
+
 def normalize_part_metadata(data: dict[str, Any]) -> dict[str, Any]:
-    """Normalize legacy scalar ``scale`` / ``system_type`` into v2.3/v2.4 array fields.
+    """Normalize legacy scalar ``scale`` / ``system_type`` into v2.3+ array fields.
 
     Returns a deep-copied dictionary guaranteed to contain ``scales`` and ``system_types``
     as non-empty lists of strings when defaults or legacy values are available.
@@ -139,7 +173,7 @@ def format_system_types(part: dict[str, Any]) -> str:
 
 
 def validate_brand(data: dict[str, Any]) -> list[str]:
-    """Validate a Tier -1 Brand dictionary against Specification v2.4."""
+    """Validate a Tier 1 Brand dictionary against Specification v2.5."""
     if not isinstance(data, dict):
         return ["Brand definition must be a JSON object."]
 
@@ -167,7 +201,7 @@ def validate_brand(data: dict[str, Any]) -> list[str]:
 
 
 def validate_track_system(data: dict[str, Any]) -> list[str]:
-    """Validate a Tier 0 TrackSystem dictionary against Specification v2.4."""
+    """Validate a Tier 2 TrackSystem dictionary against Specification v2.5."""
     if not isinstance(data, dict):
         return ["TrackSystem definition must be a JSON object."]
 
@@ -243,7 +277,7 @@ def validate_track_system(data: dict[str, Any]) -> list[str]:
 
 
 def validate_v23_metadata(data: dict[str, Any], *, allow_legacy: bool = False) -> list[str]:
-    """Validate v2.3/v2.4 ``scales`` and ``system_types`` array metadata."""
+    """Validate v2.3+ ``scales`` and ``system_types`` array metadata."""
     target = normalize_part_metadata(data) if allow_legacy else data
     errors: list[str] = []
 
@@ -590,7 +624,7 @@ def validate_layer_4(data: dict[str, Any], slot_ids: set[str]) -> list[str]:
 
 
 def validate_track_part(data: dict[str, Any], *, allow_legacy: bool = True) -> list[str]:
-    """Validate a track part dictionary against v2.4 metadata and Layers 1–4."""
+    """Validate a Tier 3 TrackPart dictionary against v2.5 metadata and Layers 1–4."""
     if not isinstance(data, dict):
         return ["Part definition must be a JSON object."]
 
@@ -602,4 +636,98 @@ def validate_track_part(data: dict[str, Any], *, allow_legacy: bool = True) -> l
     layer3_errors, slot_ids = validate_layer_3(data, terminal_ids)
     errors.extend(layer3_errors)
     errors.extend(validate_layer_4(data, slot_ids))
+    return errors
+
+
+def validate_assembly(data: dict[str, Any], *, allow_legacy: bool = True) -> list[str]:
+    """Validate a Tier 4 compound Assembly dictionary against Specification v2.5."""
+    if not isinstance(data, dict):
+        return ["Assembly definition must be a JSON object."]
+
+    errors: list[str] = []
+    if data.get("is_assembly") is not True:
+        errors.append("Assembly: 'is_assembly' must be true.")
+
+    sys_id = data.get("system_id")
+    if not isinstance(sys_id, str) or not sys_id.strip():
+        errors.append("Assembly: missing or empty required field 'system_id'.")
+
+    info = data.get("assembly_info")
+    if not isinstance(info, dict):
+        errors.append("Assembly: missing or invalid 'assembly_info' object.")
+    else:
+        comp_parts = info.get("component_parts")
+        if not isinstance(comp_parts, list) or len(comp_parts) < 2:
+            errors.append("Assembly: assembly_info.component_parts must list at least 2 parts.")
+        joint_offsets = info.get("joint_offsets_y")
+        if joint_offsets is not None:
+            if not isinstance(joint_offsets, list):
+                errors.append("Assembly: assembly_info.joint_offsets_y must be a list of numbers.")
+            else:
+                for idx, val in enumerate(joint_offsets):
+                    if isinstance(val, bool):
+                        errors.append(f"Assembly: joint_offsets_y[{idx}] must be numeric.")
+                    else:
+                        try:
+                            float(val)
+                        except (TypeError, ValueError):
+                            errors.append(f"Assembly: joint_offsets_y[{idx}] must be numeric.")
+
+    errors.extend(validate_track_part(data, allow_legacy=allow_legacy))
+    return errors
+
+
+def validate_track_set(data: dict[str, Any]) -> list[str]:
+    """Validate a Tier 5 commercial boxed TrackSet dictionary against Specification v2.5."""
+    if not isinstance(data, dict):
+        return ["TrackSet definition must be a JSON object."]
+
+    errors: list[str] = []
+    entity_type = str(data.get("entity_type", "")).strip().lower()
+    if entity_type not in VALID_SET_ENTITY_TYPES:
+        errors.append(
+            f"TrackSet: 'entity_type' must be one of {VALID_SET_ENTITY_TYPES} "
+            f"(got {entity_type!r})."
+        )
+
+    for req in ("set_number", "name"):
+        val = data.get(req)
+        if not isinstance(val, str) or not val.strip():
+            errors.append(f"TrackSet: missing or empty required field '{req}'.")
+
+    if not data.get("brand") and not data.get("brand_id"):
+        errors.append("TrackSet: must declare 'brand' or 'brand_id'.")
+
+    inventory = data.get("inventory")
+    if not isinstance(inventory, list) or not inventory:
+        errors.append("TrackSet: 'inventory' must be a non-empty BOM array.")
+    else:
+        for idx, entry in enumerate(inventory):
+            if not isinstance(entry, dict):
+                errors.append(f"TrackSet: inventory[{idx}] must be an object.")
+                continue
+            pnum = entry.get("part_number")
+            if not isinstance(pnum, str) or not pnum.strip():
+                errors.append(f"TrackSet: inventory[{idx}] missing 'part_number'.")
+            qty = entry.get("quantity")
+            if isinstance(qty, bool) or not isinstance(qty, int) or qty < 1:
+                errors.append(f"TrackSet: inventory[{idx}].quantity must be an integer >= 1.")
+
+    packaging = data.get("packaging")
+    if packaging is not None:
+        if not isinstance(packaging, dict):
+            errors.append("TrackSet: 'packaging' must be an object.")
+        else:
+            for dim in ("box_length_mm", "box_width_mm", "box_height_mm", "weight_g"):
+                raw = packaging.get(dim)
+                if raw is not None:
+                    if isinstance(raw, bool):
+                        errors.append(f"TrackSet: packaging.{dim} must be numeric.")
+                    else:
+                        try:
+                            if float(raw) <= 0.0:
+                                errors.append(f"TrackSet: packaging.{dim} must be > 0.")
+                        except (TypeError, ValueError):
+                            errors.append(f"TrackSet: packaging.{dim} must be numeric.")
+
     return errors

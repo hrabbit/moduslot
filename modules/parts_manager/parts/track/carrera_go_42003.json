@@ -1,8 +1,8 @@
 {
-  "schema_version": "2026-11-r1-draft.wip.1",
+  "schema_version": "2.5",
   "part_number": "42003",
   "name": "Digital 143 Lane Changer Left 342mm",
-  "brand": "Carrera GO!!!",
+  "brand": "Carrera",
   "scales": [
     "1:43"
   ],
@@ -240,5 +240,6 @@
         "actuation_type": "solenoid"
       }
     ]
-  }
+  },
+  "system_id": "carrera_go"
 }

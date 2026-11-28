@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://slotforge.dev/schemas/track_part.v2.4.schema.json",
-  "title": "Universal Slot Car Track Part Specification v2.4",
-  "description": "Four-layer parametric track part specification supporting Tier 0 TrackSystem references, multi-scale/multi-system inheritance, compound assemblies, and Layer 4 electrical powerbase metadata.",
+  "$id": "https://slotforge.dev/schemas/track_part.v2.5.schema.json",
+  "title": "Universal Slot Car Track Part Specification v2.5 — Tier 3 TrackPart",
+  "description": "Tier 3 Atomic 4-Layer Track Part specification linking to a Tier 2 TrackSystem via system_id with optional Layer 4 electrical powerbase metadata (Schema 6.3).",
   "type": "object",
   "required": [
     "part_number",
@@ -26,12 +26,12 @@
     },
     "system_id": {
       "type": ["string", "null"],
-      "description": "Upward relational reference to a Tier 0 TrackSystem standard.",
+      "description": "Upward foreign key reference to a Tier 2 TrackSystem standard.",
       "minLength": 1
     },
     "is_assembly": {
       "type": "boolean",
-      "description": "True when this part represents a Tier 2 compound multi-piece assembly.",
+      "description": "False for Tier 3 atomic parts; True for Tier 4 compound multi-piece assemblies.",
       "default": false
     },
     "part_number": {
@@ -51,7 +51,7 @@
     },
     "scales": {
       "type": "array",
-      "description": "Supported slot car scales for this track part (inherited from TrackSystem when omitted).",
+      "description": "Supported slot car scales for this track part (inherited from Tier 2 TrackSystem when omitted).",
       "minItems": 1,
       "uniqueItems": true,
       "items": {
@@ -61,7 +61,7 @@
     },
     "system_types": {
       "type": "array",
-      "description": "Supported electrical/control systems for this track part (inherited from TrackSystem when omitted).",
+      "description": "Supported electrical/control systems for this track part (inherited from Tier 2 TrackSystem when omitted).",
       "minItems": 1,
       "uniqueItems": true,
       "default": ["analogue", "digital"],

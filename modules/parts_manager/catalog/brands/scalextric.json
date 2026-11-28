@@ -1,8 +1,13 @@
 {
-  "schema_version": "2.4",
+  "schema_version": "2.5",
   "brand_id": "scalextric",
   "name": "Scalextric",
   "company_name": "Hornby Hobbies Ltd",
+  "trademarks": [
+    "Scalextric",
+    "Scalextric Sport",
+    "Scalextric ARC"
+  ],
   "headquarters": "Margate, Kent, United Kingdom",
   "website": "https://uk.scalextric.com",
   "ui_presentation": {

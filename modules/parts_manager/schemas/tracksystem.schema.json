@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://slotforge.dev/schemas/tracksystem.v2.4.schema.json",
-  "title": "Universal Slot Car Track Part Specification v2.4 — Tier 0 TrackSystem",
-  "description": "Manufacturing System Standard defining tooling geometry defaults and electrical simulation baselines.",
+  "$id": "https://slotforge.dev/schemas/tracksystem.v2.5.schema.json",
+  "title": "Universal Slot Car Track Part Specification v2.5 — Tier 2 TrackSystem",
+  "description": "Tier 2 Manufacturing System Standard defining tooling geometry defaults and electrical simulation baselines (Schema 6.2).",
   "type": "object",
   "required": [
     "schema_version",
@@ -26,7 +26,8 @@
     },
     "brand_id": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "description": "Upward foreign key reference to a Tier 1 Brand entity."
     },
     "name": {
       "type": "string",

@@ -1,11 +1,11 @@
-"""Universal Track Part Specification v2.4 relational data models.
+"""Universal Track Part Specification v2.5 Five-Tier Compositional Hierarchy models.
 
-Implements the Five-Tier Relational Hierarchy:
-- Tier -1: Corporate Brand Identity (`Brand`)
-- Tier 0: Manufacturing System Standards (`TrackSystem`)
-- Tier 1: Atomic Track Parts (`TrackPart`) with optional Layer 4 `ElectricalLayer`
-- Tier 2: Compound Assemblies (`TrackPart` with `is_assembly=True`)
-- Tier 3: Packaged Commercial Sets (handled as dict manifests by the catalog engine)
+Implements the normalized Five-Tier Compositional Hierarchy (Tiers 1–5):
+- Tier 1: Corporate Brand Identity (`Brand`)
+- Tier 2: Track Systems (`TrackSystem`) — tooling standards & electrical baselines
+- Tier 3: Atomic Track Parts (`TrackPart`) with optional Layer 4 `ElectricalLayer`
+- Tier 4: Compound Assemblies (`Assembly`, `is_assembly=True`)
+- Tier 5: Commercial Boxed Sets (`TrackSet`, `entity_type="set"`)
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import copy
 from dataclasses import dataclass, field
 from typing import Any
 
-SPEC_VERSION = "2.4"
+SPEC_VERSION = "2.5"
 
 
 def _dedupe_strings(values: list[str]) -> list[str]:
@@ -29,12 +29,13 @@ def _dedupe_strings(values: list[str]) -> list[str]:
 
 @dataclass
 class Brand:
-    """Tier -1 Corporate Brand Identity entity."""
+    """Tier 1 Corporate Brand Identity entity (Schema 6.1)."""
 
     schema_version: str
     brand_id: str
     name: str
     company_name: str | None = None
+    trademarks: list[str] = field(default_factory=list)
     headquarters: str | None = None
     website: str | None = None
     ui_presentation: dict[str, Any] = field(default_factory=dict)
@@ -59,8 +60,14 @@ class Brand:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Brand:
-        """Deserialize a ``Brand`` instance from a v2.4 JSON dictionary."""
+        """Deserialize a ``Brand`` instance from a v2.5 JSON dictionary."""
         ui_pres = data.get("ui_presentation")
+        raw_tm = data.get("trademarks", [])
+        trademarks = (
+            _dedupe_strings([str(t).strip() for t in raw_tm if str(t).strip()])
+            if isinstance(raw_tm, list)
+            else []
+        )
         return cls(
             schema_version=str(data.get("schema_version", SPEC_VERSION)),
             brand_id=str(data.get("brand_id", "")).strip(),
@@ -68,6 +75,7 @@ class Brand:
             company_name=(
                 str(data["company_name"]).strip() if data.get("company_name") is not None else None
             ),
+            trademarks=trademarks,
             headquarters=(
                 str(data["headquarters"]).strip() if data.get("headquarters") is not None else None
             ),
@@ -76,7 +84,7 @@ class Brand:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        """Serialize this ``Brand`` instance into a v2.4 JSON dictionary."""
+        """Serialize this ``Brand`` instance into a v2.5 JSON dictionary."""
         payload: dict[str, Any] = {
             "schema_version": self.schema_version,
             "brand_id": self.brand_id,
@@ -85,6 +93,8 @@ class Brand:
         }
         if self.company_name is not None:
             payload["company_name"] = self.company_name
+        if self.trademarks:
+            payload["trademarks"] = list(self.trademarks)
         if self.headquarters is not None:
             payload["headquarters"] = self.headquarters
         if self.website is not None:
@@ -94,7 +104,7 @@ class Brand:
 
 @dataclass
 class TrackSystem:
-    """Tier 0 Manufacturing System Standard with tooling defaults and electrical baselines."""
+    """Tier 2 Track System Standard with tooling defaults and electrical baselines (Schema 6.2)."""
 
     schema_version: str
     system_id: str
@@ -107,7 +117,7 @@ class TrackSystem:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> TrackSystem:
-        """Deserialize a ``TrackSystem`` instance from a v2.4 JSON dictionary."""
+        """Deserialize a ``TrackSystem`` instance from a v2.5 JSON dictionary."""
         raw_scales = data.get("scales", [])
         scales = (
             _dedupe_strings([str(s).strip() for s in raw_scales if str(s).strip()])
@@ -134,7 +144,7 @@ class TrackSystem:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        """Serialize this ``TrackSystem`` instance into a v2.4 JSON dictionary."""
+        """Serialize this ``TrackSystem`` instance into a v2.5 JSON dictionary."""
         return {
             "schema_version": self.schema_version,
             "system_id": self.system_id,
@@ -200,7 +210,7 @@ class ElectricalLayer:
 
 @dataclass
 class TrackPart:
-    """Specification v2.4 TrackPart model with system inheritance and Layer 4 electricals."""
+    """Tier 3 Atomic TrackPart model with system inheritance and Layer 4 electricals."""
 
     part_number: str
     name: str
@@ -232,7 +242,7 @@ class TrackPart:
         *,
         track_system: TrackSystem | None = None,
     ) -> TrackPart:
-        """Deserialize a ``TrackPart`` from a v2.4, v2.3, or legacy scalar dictionary.
+        """Deserialize a ``TrackPart`` from a v2.5, v2.4, v2.3, or legacy scalar dictionary.
 
         When ``track_system`` is provided and ``scales`` / ``system_types`` are omitted
         in ``data``, values default from ``track_system``.
@@ -319,7 +329,7 @@ class TrackPart:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        """Serialize this ``TrackPart`` into a v2.4 dictionary."""
+        """Serialize this ``TrackPart`` into a v2.5 dictionary."""
         payload: dict[str, Any] = {
             "schema_version": self.schema_version,
             "part_number": self.part_number,
@@ -344,4 +354,176 @@ class TrackPart:
             payload["qualified_id"] = self.qualified_id
         if self.electrical is not None:
             payload["electrical"] = self.electrical.to_dict()
+        return payload
+
+
+@dataclass
+class Assembly(TrackPart):
+    """Tier 4 Compound Multi-Piece Assembly with internal joints and unified ports (Schema 6.4)."""
+
+    is_assembly: bool = True
+    assembly_info: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def component_parts(self) -> list[Any]:
+        """Return the ordered list of sub-component parts comprising this assembly."""
+        raw = self.assembly_info.get("component_parts", [])
+        return list(raw) if isinstance(raw, list) else []
+
+    @property
+    def joint_offsets_y(self) -> list[float]:
+        """Return longitudinal internal joint Y-offsets in millimeters."""
+        raw = self.assembly_info.get("joint_offsets_y", [])
+        return [float(v) for v in raw] if isinstance(raw, list) else []
+
+    @classmethod
+    def from_dict(
+        cls,
+        data: dict[str, Any],
+        *,
+        track_system: TrackSystem | None = None,
+    ) -> Assembly:
+        """Deserialize an ``Assembly`` from a v2.5 compound assembly JSON dictionary."""
+        base = TrackPart.from_dict(data, track_system=track_system)
+        raw_info = data.get("assembly_info")
+        assembly_info = copy.deepcopy(raw_info) if isinstance(raw_info, dict) else {}
+        return cls(
+            part_number=base.part_number,
+            name=base.name,
+            brand=base.brand,
+            category=base.category,
+            scales=base.scales,
+            system_types=base.system_types,
+            schema_version=base.schema_version,
+            system_id=base.system_id,
+            is_assembly=True,
+            description=base.description,
+            catalog_sku=base.catalog_sku,
+            qualified_id=base.qualified_id,
+            surface=base.surface,
+            ports=base.ports,
+            slots=base.slots,
+            interaction=base.interaction,
+            electrical=base.electrical,
+            assembly_info=assembly_info,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this ``Assembly`` into a v2.5 dictionary."""
+        payload = super().to_dict()
+        payload["is_assembly"] = True
+        payload["assembly_info"] = copy.deepcopy(self.assembly_info)
+        return payload
+
+
+@dataclass
+class TrackSet:
+    """Tier 5 Commercial Boxed Set with BOM inventory, packaging, and layouts (Schema 6.5)."""
+
+    set_number: str
+    name: str
+    brand: str = "Unknown"
+    entity_type: str = "set"
+    schema_version: str = SPEC_VERSION
+    brand_id: str | None = None
+    system_id: str | None = None
+    scales: list[str] = field(default_factory=lambda: ["1:32"])
+    system_types: list[str] = field(default_factory=lambda: ["analogue"])
+    description: str = ""
+    packaging: dict[str, Any] = field(default_factory=dict)
+    inventory: list[dict[str, Any]] = field(default_factory=list)
+    accessories: list[Any] = field(default_factory=list)
+    layouts: list[dict[str, Any]] = field(default_factory=list)
+
+    @classmethod
+    def from_dict(
+        cls,
+        data: dict[str, Any],
+        *,
+        track_system: TrackSystem | None = None,
+    ) -> TrackSet:
+        """Deserialize a ``TrackSet`` from a v2.5 (or legacy ``track_set``) JSON dictionary."""
+        raw_scales = data.get("scales")
+        if isinstance(raw_scales, list) and raw_scales:
+            scales = _dedupe_strings([str(s).strip() for s in raw_scales if str(s).strip()])
+        elif "scale" in data and str(data["scale"]).strip():
+            scales = [str(data["scale"]).strip()]
+        elif track_system is not None and track_system.scales:
+            scales = list(track_system.scales)
+        else:
+            scales = ["1:32"]
+
+        raw_sys = data.get("system_types")
+        if isinstance(raw_sys, list) and raw_sys:
+            system_types = _dedupe_strings(
+                [str(s).strip().lower() for s in raw_sys if str(s).strip()]
+            )
+        elif "system_type" in data and str(data["system_type"]).strip():
+            system_types = [str(data["system_type"]).strip().lower()]
+        elif track_system is not None and track_system.system_types:
+            system_types = list(track_system.system_types)
+        else:
+            system_types = ["analogue"]
+
+        raw_brand_id = data.get("brand_id")
+        brand_id = (
+            str(raw_brand_id).strip()
+            if isinstance(raw_brand_id, str) and raw_brand_id.strip()
+            else (track_system.brand_id if track_system is not None else None)
+        )
+        raw_system_id = data.get("system_id")
+        system_id = (
+            str(raw_system_id).strip()
+            if isinstance(raw_system_id, str) and raw_system_id.strip()
+            else (track_system.system_id if track_system is not None else None)
+        )
+
+        set_number = str(data.get("set_number") or data.get("id") or "UNKNOWN").strip()
+        return cls(
+            set_number=set_number,
+            name=str(data.get("name", set_number)),
+            brand=str(data.get("brand", "Unknown")),
+            entity_type=str(data.get("entity_type", "set") or "set"),
+            schema_version=str(data.get("schema_version", SPEC_VERSION)),
+            brand_id=brand_id,
+            system_id=system_id,
+            scales=scales,
+            system_types=system_types,
+            description=str(data.get("description", "")),
+            packaging=copy.deepcopy(data.get("packaging", {}))
+            if isinstance(data.get("packaging"), dict)
+            else {},
+            inventory=copy.deepcopy(data.get("inventory", []))
+            if isinstance(data.get("inventory"), list)
+            else [],
+            accessories=copy.deepcopy(data.get("accessories", []))
+            if isinstance(data.get("accessories"), list)
+            else [],
+            layouts=copy.deepcopy(data.get("layouts", []))
+            if isinstance(data.get("layouts"), list)
+            else [],
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this ``TrackSet`` into a v2.5 JSON dictionary."""
+        payload: dict[str, Any] = {
+            "schema_version": self.schema_version,
+            "entity_type": self.entity_type,
+            "set_number": self.set_number,
+            "name": self.name,
+            "brand": self.brand,
+            "scales": list(self.scales),
+            "system_types": list(self.system_types),
+            "description": self.description,
+            "packaging": copy.deepcopy(self.packaging),
+            "inventory": copy.deepcopy(self.inventory),
+        }
+        if self.brand_id is not None:
+            payload["brand_id"] = self.brand_id
+        if self.system_id is not None:
+            payload["system_id"] = self.system_id
+        if self.accessories:
+            payload["accessories"] = copy.deepcopy(self.accessories)
+        if self.layouts:
+            payload["layouts"] = copy.deepcopy(self.layouts)
         return payload

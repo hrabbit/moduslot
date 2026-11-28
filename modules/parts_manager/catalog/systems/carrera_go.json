@@ -1,0 +1,35 @@
+{
+  "schema_version": "2.5",
+  "system_id": "carrera_go",
+  "brand_id": "carrera",
+  "name": "Carrera GO!!!",
+  "scales": [
+    "1:43",
+    "1:64"
+  ],
+  "system_types": [
+    "analogue",
+    "digital"
+  ],
+  "geometry_defaults": {
+    "track_width_mm": 114.0,
+    "lane_spacing_mm": 57.0,
+    "track_thickness_mm": 8.0,
+    "slot_profile": {
+      "slot_width_mm": 2.0,
+      "slot_depth_mm": 5.5
+    },
+    "conductor_rails": {
+      "rail_width_mm": 1.0,
+      "rail_inset_from_slot_edge_mm": 4.0,
+      "material": "plated_steel"
+    }
+  },
+  "electrical_baseline": {
+    "nominal_supply_voltage_v": 14.8,
+    "max_recommended_current_a": 0.7,
+    "linear_rail_resistance_ohms_per_m": 0.24,
+    "joint_contact_resistance_ohms": 0.030,
+    "max_permissible_voltage_drop_v": 2.0
+  }
+}

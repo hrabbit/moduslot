@@ -1,8 +1,8 @@
 {
-  "schema_version": "2026-11-r1-draft.wip.1",
+  "schema_version": "2.5",
   "part_number": "61603",
   "name": "1/3 Straight 114mm",
-  "brand": "Carrera GO!!!",
+  "brand": "Carrera",
   "scales": [
     "1:43"
   ],
@@ -162,5 +162,6 @@
   "interaction": {
     "sensors": [],
     "switches": []
-  }
+  },
+  "system_id": "carrera_go"
 }

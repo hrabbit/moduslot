@@ -1432,7 +1432,9 @@ class PartsManagerView(BaseView):
             criteria["system"] = system
 
         parts = self._parts_engine.get_catalog(criteria or None)
-        self._populate_tree(parts)
+        set_criteria = {k: v for k, v in criteria.items() if k != "category"}
+        sets = [] if "category" in criteria else self._parts_engine.get_sets(set_criteria or None)
+        self._populate_tree(parts, sets)
 
     @staticmethod
     def _make_brand_pill_icon(hex_color: str) -> QIcon:
@@ -1450,45 +1452,86 @@ class PartsManagerView(BaseView):
         painter.end()
         return QIcon(pix)
 
-    def _populate_tree(self, parts: list[dict[str, Any]]) -> None:
+    @staticmethod
+    def _resolve_tree_system_label(item: dict[str, Any], brand_name: str) -> str:
+        resolved_sys = item.get("resolved_system")
+        if isinstance(resolved_sys, dict) and resolved_sys.get("name"):
+            return str(resolved_sys["name"])
+        if item.get("system_id"):
+            return str(item["system_id"])
+        raw_scales = item.get("scales")
+        if isinstance(raw_scales, list) and raw_scales:
+            scale_str = ", ".join(str(s).strip() for s in raw_scales if str(s).strip())
+        else:
+            scale_str = str(item.get("scale", "Standard")).strip() or "Standard"
+        return f"{brand_name} ({scale_str})"
+
+    def _populate_tree(
+        self,
+        parts: list[dict[str, Any]],
+        sets: list[dict[str, Any]] | None = None,
+    ) -> None:
         self.catalog_tree.blockSignals(True)
         self.catalog_tree.clear()
 
+        registered_brands = self._parts_engine.get_brands()
+        registered_by_id = {str(b["brand_id"]).lower(): b for b in registered_brands}
+        registered_by_name = {str(b["name"]).strip().lower(): b for b in registered_brands}
+
+        def resolve_brand(item: dict[str, Any]) -> tuple[str, str] | None:
+            resolved_brand = item.get("resolved_brand")
+            if isinstance(resolved_brand, dict) and resolved_brand.get("name"):
+                ui_pres = resolved_brand.get("ui_presentation", {})
+                color = (
+                    str(ui_pres["brand_color_primary"])
+                    if isinstance(ui_pres, dict) and ui_pres.get("brand_color_primary")
+                    else "#0284C7"
+                )
+                return str(resolved_brand["name"]), color
+
+            if registered_brands:
+                raw_bid = str(item.get("brand_id", "")).strip().lower()
+                raw_bname = str(item.get("brand", "")).strip().lower()
+                matched = registered_by_id.get(raw_bid) or registered_by_name.get(raw_bname)
+                if matched is None:
+                    return None
+                ui_pres = matched.get("ui_presentation", {})
+                color = (
+                    str(ui_pres["brand_color_primary"])
+                    if isinstance(ui_pres, dict) and ui_pres.get("brand_color_primary")
+                    else "#0284C7"
+                )
+                return str(matched["name"]), color
+
+            return str(item.get("brand", "Unknown")), "#0284C7"
+
         hierarchy: dict[str, dict[str, dict[str, list[dict[str, Any]]]]] = {}
+        sets_hierarchy: dict[str, dict[str, list[dict[str, Any]]]] = {}
         brand_colors: dict[str, str] = {}
+        displayed_parts_count = 0
 
         for part in parts:
-            brand = str(part.get("brand", "Unknown"))
+            resolved = resolve_brand(part)
+            if resolved is None:
+                continue
+            brand, primary_color = resolved
+            brand_colors[brand] = primary_color
             category = str(part.get("category", "Uncategorized"))
-
-            resolved_brand = part.get("resolved_brand")
-            if isinstance(resolved_brand, dict):
-                ui_pres = resolved_brand.get("ui_presentation", {})
-                if isinstance(ui_pres, dict) and ui_pres.get("brand_color_primary"):
-                    brand_colors[brand] = str(ui_pres["brand_color_primary"])
-            elif brand not in brand_colors:
-                brand_record = self._parts_engine.get_brand(brand)
-                if isinstance(brand_record, dict):
-                    ui_pres = brand_record.get("ui_presentation", {})
-                    if isinstance(ui_pres, dict) and ui_pres.get("brand_color_primary"):
-                        brand_colors[brand] = str(ui_pres["brand_color_primary"])
-
-            resolved_sys = part.get("resolved_system")
-            if isinstance(resolved_sys, dict) and resolved_sys.get("name"):
-                system_label = str(resolved_sys["name"])
-            elif part.get("system_id"):
-                system_label = str(part["system_id"])
-            else:
-                raw_scales = part.get("scales")
-                if isinstance(raw_scales, list) and raw_scales:
-                    scale_str = ", ".join(str(s).strip() for s in raw_scales if str(s).strip())
-                else:
-                    scale_str = str(part.get("scale", "Standard")).strip() or "Standard"
-                system_label = f"{brand} ({scale_str})"
-
+            system_label = self._resolve_tree_system_label(part, brand)
             hierarchy.setdefault(brand, {}).setdefault(system_label, {}).setdefault(
                 category, []
             ).append(part)
+            displayed_parts_count += 1
+
+        for track_set in sets or []:
+            resolved = resolve_brand(track_set)
+            if resolved is None:
+                continue
+            brand, primary_color = resolved
+            brand_colors[brand] = primary_color
+            system_label = self._resolve_tree_system_label(track_set, brand)
+            sets_hierarchy.setdefault(brand, {}).setdefault(system_label, []).append(track_set)
+            hierarchy.setdefault(brand, {}).setdefault(system_label, {})
 
         first_leaf: QTreeWidgetItem | None = None
         for brand in sorted(hierarchy.keys()):
@@ -1496,12 +1539,15 @@ class PartsManagerView(BaseView):
             primary_color = brand_colors.get(brand, "#0284C7")
             brand_item.setIcon(0, self._make_brand_pill_icon(primary_color))
             brand_item.setData(0, Qt.ItemDataRole.UserRole + 1, primary_color)
+            brand_item.setData(0, Qt.ItemDataRole.UserRole + 2, "brand")
             self.catalog_tree.addTopLevelItem(brand_item)
             for system_label in sorted(hierarchy[brand].keys()):
                 system_item = QTreeWidgetItem([system_label])
+                system_item.setData(0, Qt.ItemDataRole.UserRole + 2, "system")
                 brand_item.addChild(system_item)
                 for category in sorted(hierarchy[brand][system_label].keys()):
                     cat_item = QTreeWidgetItem([category])
+                    cat_item.setData(0, Qt.ItemDataRole.UserRole + 2, "category")
                     system_item.addChild(cat_item)
                     for part in hierarchy[brand][system_label][category]:
                         part_num = str(part.get("part_number", part.get("id", "")))
@@ -1509,13 +1555,22 @@ class PartsManagerView(BaseView):
                         origin_tag = " [User]" if part.get("origin") == "user" else ""
                         leaf = QTreeWidgetItem([f"{part_num} — {name}{origin_tag}"])
                         leaf.setData(0, Qt.ItemDataRole.UserRole, str(part["id"]))
+                        leaf.setData(0, Qt.ItemDataRole.UserRole + 2, "part")
                         cat_item.addChild(leaf)
                         if first_leaf is None:
                             first_leaf = leaf
+                for track_set in sets_hierarchy.get(brand, {}).get(system_label, []):
+                    set_name = str(
+                        track_set.get("name", track_set.get("set_number", track_set.get("id", "")))
+                    )
+                    set_leaf = QTreeWidgetItem([f"Set: {set_name}"])
+                    set_leaf.setData(0, Qt.ItemDataRole.UserRole, f"set:{track_set['id']}")
+                    set_leaf.setData(0, Qt.ItemDataRole.UserRole + 2, "set")
+                    system_item.addChild(set_leaf)
 
         self.catalog_tree.expandAll()
         self.catalog_tree.blockSignals(False)
-        self.catalog_count_label.setText(f"{len(parts)} parts")
+        self.catalog_count_label.setText(f"{displayed_parts_count} parts")
 
         if self._selected_part is None and first_leaf is not None:
             self.catalog_tree.setCurrentItem(first_leaf)
@@ -1530,6 +1585,11 @@ class PartsManagerView(BaseView):
             return
         part_id = current.data(0, Qt.ItemDataRole.UserRole)
         if isinstance(part_id, str) and part_id:
+            if part_id.startswith("set:"):
+                track_set = self._parts_engine.get_set(part_id[4:])
+                if track_set is not None and shiboken6.isValid(self._dock):
+                    self._dock.set_part(track_set)
+                return
             self._parts_engine.select_part(part_id)
 
     def _scroll_to_widget(self, target: QWidget) -> None:

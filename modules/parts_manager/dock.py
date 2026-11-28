@@ -326,11 +326,17 @@ class PartsSpecificationsDock(QWidget):
         self._populate_electrical_card(part)
 
     def _populate_header(self, part: dict[str, Any]) -> None:
-        brand = str(part.get("brand", "Unknown"))
-        part_num = str(part.get("part_number", part.get("id", "")))
+        resolved_brand = part.get("resolved_brand")
+        if isinstance(resolved_brand, dict) and resolved_brand.get("name"):
+            brand = str(resolved_brand["name"])
+        else:
+            brand = str(part.get("brand", "Unknown"))
+        part_num = str(part.get("part_number") or part.get("set_number") or part.get("id", ""))
         name = str(part.get("name", part_num))
         scales = format_scales(part)
-        category = str(part.get("category", "—"))
+        entity_type = str(part.get("entity_type", "")).strip().lower()
+        default_cat = "Boxed Set" if entity_type in {"set", "track_set"} else "—"
+        category = str(part.get("category") or default_cat)
         system = format_system_types(part)
         qualified_id = str(part.get("qualified_id", part.get("id", "—")))
 

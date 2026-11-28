@@ -1,0 +1,54 @@
+{
+  "schema_version": "2.5",
+  "entity_type": "set",
+  "set_number": "62552",
+  "name": "Carrera GO!!! DTM Speed Challenge Boxed Set",
+  "brand": "Carrera",
+  "brand_id": "carrera",
+  "system_id": "carrera_go",
+  "scales": [
+    "1:43"
+  ],
+  "system_types": [
+    "analogue"
+  ],
+  "description": "Carrera GO!!! 1:43 starter racing set under the Carrera corporate brand featuring 114.0 mm roadbed straights, R1 90-degree turns, and turbo hand controllers.",
+  "packaging": {
+    "box_length_mm": 580.0,
+    "box_width_mm": 400.0,
+    "box_height_mm": 100.0,
+    "weight_g": 3600.0,
+    "ean": "4007486625525"
+  },
+  "inventory": [
+    {
+      "part_number": "61602",
+      "quantity": 6,
+      "description": "Standard Straight 342mm"
+    },
+    {
+      "part_number": "61609",
+      "quantity": 4,
+      "description": "Curve 1/90° Sections"
+    },
+    {
+      "part_number": "61610",
+      "quantity": 2,
+      "description": "Curve 1/45° Sections"
+    }
+  ],
+  "accessories": [
+    "2x Carrera GO!!! Turbo Speed Hand Controllers",
+    "2x 1:43 DTM Touring Race Cars",
+    "14.8V 0.7A Analogue Power Transformer"
+  ],
+  "layouts": [
+    {
+      "name": "DTM Speed Challenge Oval",
+      "footprint_length_mm": 1750.0,
+      "footprint_width_mm": 1220.0,
+      "running_length_mm": 4900.0,
+      "description": "4.9 m 1:43 Carrera GO!!! circuit."
+    }
+  ]
+}

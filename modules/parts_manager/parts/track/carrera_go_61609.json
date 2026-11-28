@@ -1,8 +1,8 @@
 {
-  "schema_version": "2026-11-r1-draft.wip.1",
+  "schema_version": "2.5",
   "part_number": "61609",
   "name": "Curve R1 90\u00b0",
-  "brand": "Carrera GO!!!",
+  "brand": "Carrera",
   "scales": [
     "1:43"
   ],
@@ -408,5 +408,6 @@
   "interaction": {
     "sensors": [],
     "switches": []
-  }
+  },
+  "system_id": "carrera_go"
 }

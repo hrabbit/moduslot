@@ -17,8 +17,10 @@ from modules.parts_manager.geometry import (
 from modules.parts_manager.models import Brand, TrackSystem
 from modules.parts_manager.validator import (
     normalize_part_metadata,
+    validate_assembly,
     validate_brand,
     validate_track_part,
+    validate_track_set,
     validate_track_system,
 )
 from slotforge.core import paths
@@ -37,10 +39,9 @@ def _slugify(value: str) -> str:
 
 
 def _is_track_set(data: dict[str, Any]) -> bool:
-    """Return True if ``data`` represents a boxed track set rather than an individual part."""
-    return str(data.get("entity_type", "")).lower() == "track_set" or (
-        "set_number" in data and "surface" not in data
-    )
+    """Return True if ``data`` represents a Tier 5 boxed track set."""
+    entity_type = str(data.get("entity_type", "")).strip().lower()
+    return entity_type in {"set", "track_set"} or ("set_number" in data and "surface" not in data)
 
 
 def _compute_slot_lengths(part: dict[str, Any]) -> None:
@@ -80,9 +81,13 @@ def _item_systems(item: dict[str, Any]) -> list[str]:
 
 
 def _infer_legacy_system_id(brand: str, scales: list[str]) -> str | None:
-    """Infer a v2.4 ``system_id`` for legacy v2.2/v2.3 parts lacking an explicit link."""
+    """Infer a v2.5 ``system_id`` for legacy parts lacking an explicit link."""
     brand_lower = brand.strip().lower()
     scale_set = {s.strip() for s in scales}
+    if brand_lower in {"carrera go", "carrera go!!!"} or (
+        brand_lower == "carrera" and bool(scale_set & {"1:43", "1:64"})
+    ):
+        return "carrera_go"
     if brand_lower == "carrera" and bool(scale_set & {"1:24", "1:32"}):
         return "carrera_standard_124_132"
     if brand_lower == "scalextric" and "1:32" in scale_set:
@@ -217,6 +222,7 @@ class PartsManagerEngine(BaseEngine):
         user_catalog = self.get_user_catalog_dir()
         (user_catalog / "brands").mkdir(parents=True, exist_ok=True)
         (user_catalog / "systems").mkdir(parents=True, exist_ok=True)
+        (user_catalog / "sets").mkdir(parents=True, exist_ok=True)
         (user_catalog / "parts" / "track").mkdir(parents=True, exist_ok=True)
         (user_catalog / "parts" / "sets").mkdir(parents=True, exist_ok=True)
         return user_root
@@ -245,18 +251,20 @@ class PartsManagerEngine(BaseEngine):
             self._by_system_id.clear()
             self._by_category.clear()
 
-            # Tier -1: Brands (bundled then user overrides)
+            # Tier 1: Brands (bundled then user overrides)
             self._scan_brands(bundled_catalog / "brands")
             self._scan_brands(user_catalog / "brands")
 
-            # Tier 0: TrackSystems (bundled then user overrides)
+            # Tier 2: TrackSystems (bundled then user overrides)
             self._scan_systems(bundled_catalog / "systems")
             self._scan_systems(user_catalog / "systems")
 
-            # Tier 1–3: Parts and Sets (bundled then user extensions)
+            # Tier 3–5: Parts, Assemblies, and Sets (bundled then user extensions)
             self._scan_tier(bundled_catalog / "parts", origin="bundled")
+            self._scan_tier(bundled_catalog / "sets", origin="bundled")
             self._scan_tier(bundled_parts, origin="bundled")
             self._scan_tier(user_catalog / "parts", origin="user")
+            self._scan_tier(user_catalog / "sets", origin="user")
             self._scan_tier(user_parts, origin="user")
 
             self._rebuild_indexes()
@@ -347,6 +355,11 @@ class PartsManagerEngine(BaseEngine):
     ) -> Brand | None:
         if system is not None and system.brand_id in self._brands:
             return self._brands[system.brand_id]
+        raw_brand_id = part.get("brand_id")
+        if isinstance(raw_brand_id, str) and raw_brand_id.strip():
+            bid = raw_brand_id.strip().lower()
+            if bid in self._brands:
+                return self._brands[bid]
         brand_name = str(part.get("brand", "")).strip().lower()
         brand_slug = _slugify(brand_name) if brand_name else ""
         if brand_slug in self._brands:
@@ -425,9 +438,9 @@ class PartsManagerEngine(BaseEngine):
             part["resolved_system"] = system.to_dict()
 
         if brand is not None:
+            part["brand_id"] = brand.brand_id
+            part["brand"] = brand.name
             part["resolved_brand"] = brand.to_dict()
-            if not part.get("brand") or part.get("brand") == "Unknown":
-                part["brand"] = brand.name
 
         part["inherited_fields"] = inherited_fields
 
@@ -584,8 +597,16 @@ class PartsManagerEngine(BaseEngine):
         ports = part.get("ports", [])
         return copy.deepcopy(ports) if isinstance(ports, list) else []
 
+    def get_assemblies(
+        self,
+        filter_criteria: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return Tier 4 compound assemblies matching ``filter_criteria``."""
+        parts = self.get_catalog(filter_criteria)
+        return [part for part in parts if bool(part.get("is_assembly"))]
+
     def get_sets(self, filter_criteria: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-        """Return boxed track sets matching ``filter_criteria`` (or all sets if omitted)."""
+        """Return Tier 5 boxed track sets matching ``filter_criteria`` (or all sets if omitted)."""
         with self._lock:
             sets = list(self._sets.values())
             if filter_criteria:
@@ -597,6 +618,16 @@ class PartsManagerEngine(BaseEngine):
                 )
             )
             return [copy.deepcopy(item) for item in sets]
+
+    def get_set(self, set_id: str) -> dict[str, Any] | None:
+        """Return a deep copy of the Tier 5 boxed set for ``set_id``, or ``None``."""
+        with self._lock:
+            if set_id in self._sets:
+                return copy.deepcopy(self._sets[set_id])
+            for track_set in self._sets.values():
+                if track_set.get("set_number") == set_id:
+                    return copy.deepcopy(track_set)
+            return None
 
     def select_part(self, part_id: str) -> dict[str, Any] | None:
         """Select a part by ID and emit ``part_selected`` if found."""
@@ -613,8 +644,14 @@ class PartsManagerEngine(BaseEngine):
         return self._selected_part_id
 
     def validate_part(self, data: dict[str, Any]) -> list[str]:
-        """Validate a part JSON dictionary against Specification v2.4 and Layers 1–4.
+        """Validate a Tier 3/4 part JSON dictionary against Specification v2.5 and Layers 1–4.
 
         Returns an empty list when compliant, or a list of descriptive error strings.
         """
+        if isinstance(data, dict) and data.get("is_assembly") is True:
+            return validate_assembly(data, allow_legacy=True)
         return validate_track_part(data, allow_legacy=True)
+
+    def validate_set(self, data: dict[str, Any]) -> list[str]:
+        """Validate a Tier 5 boxed set JSON dictionary against Specification v2.5."""
+        return validate_track_set(data)

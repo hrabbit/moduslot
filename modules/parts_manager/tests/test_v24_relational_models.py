@@ -178,8 +178,8 @@ def test_bundled_v24_brands_systems_and_part_resolution(isolated_runtime_root: P
 
     systems = engine.get_systems()
     sys_ids = {s["system_id"] for s in systems}
-    assert {"carrera_standard_124_132", "scalextric_sport_132"} <= sys_ids
-    assert len(engine.get_systems(brand_id="carrera")) == 1
+    assert {"carrera_standard_124_132", "carrera_go", "scalextric_sport_132"} <= sys_ids
+    assert len(engine.get_systems(brand_id="carrera")) == 2
     assert engine.get_system("nonexistent") is None
 
     # Bundled parts carry system_id and resolved brand/system/electrical_baseline

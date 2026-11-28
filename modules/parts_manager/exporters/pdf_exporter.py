@@ -405,9 +405,16 @@ def export_part_to_pdf(part: TrackPart | dict[str, Any], output_path: Path | str
     writer.setPageMargins(QMarginsF(12.0, 12.0, 12.0, 12.0), QPageLayout.Unit.Millimeter)
     writer.setResolution(_PDF_DPI)
 
-    brand = str(part_dict.get("brand", "Unknown"))
+    resolved_brand_raw = part_dict.get("resolved_brand")
+    if isinstance(resolved_brand_raw, dict) and resolved_brand_raw.get("name"):
+        brand = str(resolved_brand_raw["name"])
+    else:
+        brand = str(part_dict.get("brand", "Unknown"))
     sku = str(
-        part_dict.get("catalog_sku") or part_dict.get("part_number") or part_dict.get("id", "PART")
+        part_dict.get("catalog_sku")
+        or part_dict.get("part_number")
+        or part_dict.get("set_number")
+        or part_dict.get("id", "PART")
     )
     name = str(part_dict.get("name", sku))
     writer.setTitle(f"{brand} {sku} — {name}")
@@ -445,7 +452,7 @@ def export_part_to_pdf(part: TrackPart | dict[str, Any], output_path: Path | str
         scales_str = format_scales(part_dict)
         systems_str = format_system_types(part_dict)
         category = str(part_dict.get("category", "Uncategorized"))
-        revision = str(part_dict.get("schema_version", "2.4"))
+        revision = str(part_dict.get("schema_version", "2.5"))
         meta_font = QFont("Sans", 8)
         painter.setFont(meta_font)
         painter.setPen(_COLOR_HEADER_SUB)
@@ -458,7 +465,7 @@ def export_part_to_pdf(part: TrackPart | dict[str, Any], output_path: Path | str
             ),
         )
 
-        # v2.4 Corporate Brand Entity & System Standard subtitle line
+        # v2.5 Tier 1 Corporate Brand Entity & Tier 2 System Standard subtitle line
         resolved_brand = part_dict.get("resolved_brand")
         resolved_system = part_dict.get("resolved_system")
         sub_parts: list[str] = []
@@ -473,11 +480,11 @@ def export_part_to_pdf(part: TrackPart | dict[str, Any], output_path: Path | str
         if isinstance(resolved_system, dict) and resolved_system.get("name"):
             sys_title = str(resolved_system["name"])
             if sys_id:
-                sub_parts.append(f"System Standard: {sys_title} [{sys_id}]")
+                sub_parts.append(f"System: {sys_title} [{sys_id}]")
             else:
-                sub_parts.append(f"System Standard: {sys_title}")
+                sub_parts.append(f"System: {sys_title}")
         elif sys_id:
-            sub_parts.append(f"System Standard: {sys_id}")
+            sub_parts.append(f"System: {sys_id}")
 
         if sub_parts:
             sub_font = QFont("Sans", 7)
@@ -753,7 +760,7 @@ def export_part_to_pdf(part: TrackPart | dict[str, Any], output_path: Path | str
         painter.drawText(
             QRectF(margin_x, footer_y, content_w, 18.0),
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-            "Universal Track Part Specification v2.4",
+            "Universal Track Part Specification v2.5",
         )
     finally:
         painter.end()
