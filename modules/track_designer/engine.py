@@ -1,0 +1,798 @@
+"""Decoupled Track Head, magnetic placement, and circuit management engine."""
+
+from __future__ import annotations
+
+import copy
+import json
+import math
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import QObject, Signal
+
+from modules.track_designer.models import (
+    OpenPortInfo,
+    PlacedPiece,
+    TrackCircuitGraph,
+    TrackHead,
+    compute_mated_transform,
+)
+from slotforge.core.logger import get_logger
+from slotforge.modules.base import BaseEngine
+
+_logger = get_logger("modules.track_designer.engine")
+
+DEFAULT_SNAP_THRESHOLD_MM = 25.0
+DEFAULT_GRID_SPACING_MM = 50.0
+
+
+@dataclass(frozen=True)
+class GhostPreview:
+    """Transient placement preview rendered on the canvas during hover or drag."""
+
+    part_number: str
+    part_def: dict[str, Any]
+    position: tuple[float, float]
+    rotation_deg: float
+    is_flipped: bool
+    snapped_port: OpenPortInfo | None = None
+
+
+def _extract_port_local_pose(
+    part_def: dict[str, Any],
+    port_id: str | None = None,
+) -> tuple[str, tuple[float, float], tuple[float, float]] | None:
+    """Return ``(port_id, (lx, ly), (ndx, ndy))`` for ``port_id`` or the first port."""
+    raw_ports = part_def.get("ports", [])
+    if not isinstance(raw_ports, list) or not raw_ports:
+        return None
+
+    chosen: dict[str, Any] | None = None
+    if port_id is not None:
+        for port in raw_ports:
+            if isinstance(port, dict) and str(port.get("port_id", "")) == port_id:
+                chosen = port
+                break
+    if chosen is None:
+        for port in raw_ports:
+            if isinstance(port, dict) and str(port.get("port_id", "")).strip():
+                chosen = port
+                break
+    if chosen is None:
+        return None
+
+    pid = str(chosen.get("port_id", "")).strip()
+    pos = chosen.get("position", {})
+    nrm = chosen.get("normal", {})
+    lx = float(pos.get("x", 0.0)) if isinstance(pos, dict) else 0.0
+    ly = float(pos.get("y", 0.0)) if isinstance(pos, dict) else 0.0
+    ndx = float(nrm.get("dx", 0.0)) if isinstance(nrm, dict) else 0.0
+    ndy = float(nrm.get("dy", -1.0)) if isinstance(nrm, dict) else -1.0
+    return (pid, (lx, ly), (ndx, ndy))
+
+
+def _choose_primary_exit_port(
+    piece: PlacedPiece,
+    part_def: dict[str, Any],
+    graph: TrackCircuitGraph,
+    exclude_port_id: str | None = None,
+) -> OpenPortInfo | None:
+    """Choose the preferred open exit port on ``piece`` (prefers ports after entry)."""
+    open_ports = graph.get_open_ports(piece.instance_id, part_def)
+    if not open_ports:
+        return None
+    if exclude_port_id is not None:
+        for port in open_ports:
+            if port.port_id != exclude_port_id:
+                return port
+    # Prefer the second port (exit) over the first (entry) when both are open
+    if len(open_ports) >= 2:
+        return open_ports[1]
+    return open_ports[0]
+
+
+class TrackDesignerEngine(BaseEngine):
+    """Background computational engine for Track Designer placement and topology.
+
+    Executes cleanly without referencing any PySide6 GUI widgets.
+    """
+
+    circuit_changed = Signal()
+    track_head_changed = Signal(object)
+    selection_changed = Signal(object)
+    ghost_preview_changed = Signal(object)
+    dirty_changed = Signal(bool)
+
+    def __init__(
+        self,
+        parts_engine: Any = None,
+        snap_threshold_mm: float = DEFAULT_SNAP_THRESHOLD_MM,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._parts_engine: Any = parts_engine
+        self._graph = TrackCircuitGraph()
+        self._track_head: TrackHead | None = None
+        self._selected_piece_id: str | None = None
+        self._candidate_part_number: str | None = None
+        self._candidate_flipped: bool = False
+        self._ghost_preview: GhostPreview | None = None
+        self._snap_enabled: bool = True
+        self._snap_threshold_mm: float = float(snap_threshold_mm)
+        self._dirty: bool = False
+        self._current_file_path: Path | None = None
+
+    # ------------------------------------------------------------------
+    # Parts Catalog Integration
+    # ------------------------------------------------------------------
+    def set_parts_engine(self, parts_engine: Any) -> None:
+        """Bind the runtime ``PartsManagerEngine`` instance."""
+        self._parts_engine = parts_engine
+
+    @property
+    def parts_engine(self) -> Any:
+        """Return the bound ``PartsManagerEngine`` instance, if available."""
+        return self._parts_engine
+
+    def get_brands(self) -> list[dict[str, Any]]:
+        """Query Tier 1 Brands from ``parts_manager``."""
+        if self._parts_engine is None or not hasattr(self._parts_engine, "get_brands"):
+            return []
+        return list(self._parts_engine.get_brands())
+
+    def get_systems(self, brand_id: str | None = None) -> list[dict[str, Any]]:
+        """Query Tier 2 TrackSystems from ``parts_manager``, optionally filtered by Brand."""
+        if self._parts_engine is None or not hasattr(self._parts_engine, "get_systems"):
+            return []
+        return list(self._parts_engine.get_systems(brand_id=brand_id))
+
+    def get_parts(
+        self,
+        brand_id: str | None = None,
+        system_id: str | None = None,
+        category: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Query Tier 3 TrackParts from ``parts_manager`` matching filter criteria."""
+        if self._parts_engine is None or not hasattr(self._parts_engine, "get_catalog"):
+            return []
+        criteria: dict[str, Any] = {}
+        if brand_id:
+            criteria["brand_id"] = brand_id
+        if system_id:
+            criteria["system_id"] = system_id
+        if category:
+            criteria["category"] = category
+        return list(self._parts_engine.get_catalog(criteria or None))
+
+    def get_part_definition(self, part_number: str) -> dict[str, Any] | None:
+        """Look up a full Tier 3 part definition dictionary by part number or ID."""
+        if self._parts_engine is None or not hasattr(self._parts_engine, "get_part"):
+            return None
+        result = self._parts_engine.get_part(part_number)
+        return result if isinstance(result, dict) else None
+
+    # ------------------------------------------------------------------
+    # State Properties
+    # ------------------------------------------------------------------
+    @property
+    def graph(self) -> TrackCircuitGraph:
+        """Return the active ``TrackCircuitGraph``."""
+        return self._graph
+
+    @property
+    def track_head(self) -> TrackHead | None:
+        """Return the active ``TrackHead``, or ``None`` if no open head is active."""
+        return self._track_head
+
+    @property
+    def selected_piece_id(self) -> str | None:
+        """Return the ``instance_id`` of the currently selected piece, or ``None``."""
+        return self._selected_piece_id
+
+    @property
+    def ghost_preview(self) -> GhostPreview | None:
+        """Return the current ``GhostPreview``, or ``None``."""
+        return self._ghost_preview
+
+    @property
+    def candidate_flipped(self) -> bool:
+        """Return True when the hovered/next candidate piece is laterally flipped."""
+        return self._candidate_flipped
+
+    @property
+    def snap_enabled(self) -> bool:
+        """Return True when magnetic port snapping is enabled."""
+        return self._snap_enabled
+
+    def set_snap_enabled(self, enabled: bool) -> None:
+        """Enable or disable magnetic port snapping."""
+        self._snap_enabled = bool(enabled)
+
+    @property
+    def snap_threshold_mm(self) -> float:
+        """Return the magnetic snap capture radius in millimeters."""
+        return self._snap_threshold_mm
+
+    @property
+    def is_dirty(self) -> bool:
+        """Return True when the active circuit has unsaved modifications."""
+        return self._dirty
+
+    @property
+    def current_file_path(self) -> Path | None:
+        """Return the file path of the currently open/saved track document."""
+        return self._current_file_path
+
+    def _set_dirty(self, dirty: bool) -> None:
+        flag = bool(dirty)
+        if flag != self._dirty:
+            self._dirty = flag
+            self.dirty_changed.emit(self._dirty)
+
+    def _set_track_head(self, head: TrackHead | None) -> None:
+        self._track_head = head
+        self.track_head_changed.emit(head)
+
+    # ------------------------------------------------------------------
+    # Track Head Management
+    # ------------------------------------------------------------------
+    def set_track_head(self, instance_id: str, port_id: str) -> TrackHead | None:
+        """Explicitly set the active Track Head to an open port on ``instance_id``."""
+        piece = self._graph.get_piece(instance_id)
+        if piece is None:
+            return None
+        part_def = self.get_part_definition(piece.part_number)
+        if part_def is None:
+            return None
+        for open_port in self._graph.get_open_ports(instance_id, part_def):
+            if open_port.port_id == port_id:
+                head = TrackHead(
+                    instance_id=open_port.instance_id,
+                    port_id=open_port.port_id,
+                    world_pos=open_port.world_pos,
+                    world_normal=open_port.world_normal,
+                )
+                self._set_track_head(head)
+                self._refresh_ghost_preview()
+                return head
+        return None
+
+    def _advance_track_head_to_piece(
+        self,
+        piece: PlacedPiece,
+        part_def: dict[str, Any],
+        exclude_port_id: str | None = None,
+    ) -> TrackHead | None:
+        exit_port = _choose_primary_exit_port(
+            piece,
+            part_def,
+            self._graph,
+            exclude_port_id=exclude_port_id,
+        )
+        if exit_port is None:
+            # Fall back to any remaining open port in the circuit
+            remaining = self._graph.get_all_open_ports(self.get_part_definition)
+            if remaining:
+                first = remaining[0]
+                head = TrackHead(
+                    instance_id=first.instance_id,
+                    port_id=first.port_id,
+                    world_pos=first.world_pos,
+                    world_normal=first.world_normal,
+                )
+                self._set_track_head(head)
+                return head
+            self._set_track_head(None)
+            return None
+
+        head = TrackHead(
+            instance_id=exit_port.instance_id,
+            port_id=exit_port.port_id,
+            world_pos=exit_port.world_pos,
+            world_normal=exit_port.world_normal,
+        )
+        self._set_track_head(head)
+        return head
+
+    def toggle_track_head(self) -> TrackHead | None:
+        """Transfer the active Track Head to the opposite open port (``H`` key).
+
+        Prefers another open port on the same piece; if the current piece has only one
+        open port, cycles to the next open port in the same island or overall circuit.
+        """
+        all_open = self._graph.get_all_open_ports(self.get_part_definition)
+        if not all_open:
+            self._set_track_head(None)
+            self._refresh_ghost_preview()
+            return None
+
+        if self._track_head is None:
+            target = all_open[0]
+        else:
+            current_id = self._track_head.instance_id
+            current_port = self._track_head.port_id
+            same_piece_others = [
+                p for p in all_open if p.instance_id == current_id and p.port_id != current_port
+            ]
+            if same_piece_others:
+                target = same_piece_others[0]
+            else:
+                # Cycle across island open ports first, then all open ports
+                island_ids = set(self._graph.traverse_island(current_id))
+                island_open = [p for p in all_open if p.instance_id in island_ids]
+                pool = island_open if len(island_open) > 1 else all_open
+                current_idx = next(
+                    (
+                        idx
+                        for idx, p in enumerate(pool)
+                        if p.instance_id == current_id and p.port_id == current_port
+                    ),
+                    -1,
+                )
+                target = pool[(current_idx + 1) % len(pool)]
+
+        head = TrackHead(
+            instance_id=target.instance_id,
+            port_id=target.port_id,
+            world_pos=target.world_pos,
+            world_normal=target.world_normal,
+        )
+        self._set_track_head(head)
+        self._refresh_ghost_preview()
+        return head
+
+    def select_piece(
+        self,
+        instance_id: str | None,
+        click_pos: tuple[float, float] | None = None,
+    ) -> None:
+        """Select ``instance_id`` (or clear selection) and update Track Head if open."""
+        if instance_id is not None and self._graph.get_piece(instance_id) is None:
+            instance_id = None
+
+        self._selected_piece_id = instance_id
+        self.selection_changed.emit(instance_id)
+
+        if instance_id is not None:
+            piece = self._graph.get_piece(instance_id)
+            assert piece is not None
+            part_def = self.get_part_definition(piece.part_number)
+            open_ports = self._graph.get_open_ports(instance_id, part_def)
+            if open_ports:
+                if click_pos is not None:
+                    cx, cy = click_pos
+                    closest = min(
+                        open_ports,
+                        key=lambda p: math.hypot(p.world_pos[0] - cx, p.world_pos[1] - cy),
+                    )
+                else:
+                    closest = open_ports[-1]
+                self._set_track_head(
+                    TrackHead(
+                        instance_id=closest.instance_id,
+                        port_id=closest.port_id,
+                        world_pos=closest.world_pos,
+                        world_normal=closest.world_normal,
+                    )
+                )
+                self._refresh_ghost_preview()
+
+    # ------------------------------------------------------------------
+    # Placement & Snapping
+    # ------------------------------------------------------------------
+    def find_nearest_open_port(
+        self,
+        x: float,
+        y: float,
+        max_distance_mm: float | None = None,
+    ) -> OpenPortInfo | None:
+        """Return the closest open port within ``max_distance_mm`` of ``(x, y)``, or ``None``."""
+        threshold = self._snap_threshold_mm if max_distance_mm is None else float(max_distance_mm)
+        best: OpenPortInfo | None = None
+        best_dist = threshold
+        for open_port in self._graph.get_all_open_ports(self.get_part_definition):
+            dist = math.hypot(open_port.world_pos[0] - x, open_port.world_pos[1] - y)
+            if dist <= best_dist:
+                best_dist = dist
+                best = open_port
+        return best
+
+    def _build_piece_for_head(
+        self,
+        part_def: dict[str, Any],
+        target_pos: tuple[float, float],
+        target_normal: tuple[float, float],
+        is_flipped: bool,
+    ) -> tuple[tuple[float, float], float, str | None]:
+        """Compute ``(position, rotation_deg, entry_port_id)`` mated to a target port."""
+        entry = _extract_port_local_pose(part_def)
+        if entry is None:
+            return (target_pos, 0.0, None)
+        entry_port_id, local_pos, local_normal = entry
+        pos, rot_deg = compute_mated_transform(
+            local_port_pos=local_pos,
+            local_port_normal=local_normal,
+            target_world_pos=target_pos,
+            target_world_normal=target_normal,
+            is_flipped=is_flipped,
+        )
+        return (pos, rot_deg, entry_port_id)
+
+    def place_at_track_head(
+        self,
+        part_number: str,
+        *,
+        is_flipped: bool | None = None,
+    ) -> PlacedPiece | None:
+        """Append ``part_number`` at the active Track Head, or at ``(0, 0)`` fallback."""
+        part_def = self.get_part_definition(part_number)
+        if part_def is None:
+            _logger.warning("Cannot place unknown part %r.", part_number)
+            return None
+
+        flipped = self._candidate_flipped if is_flipped is None else bool(is_flipped)
+        canonical_part_num = str(part_def.get("part_number") or part_number)
+        system_id = str(part_def.get("system_id") or "")
+        brand_id = str(part_def.get("brand_id") or "")
+
+        active_head = self._track_head
+        if active_head is not None and self._graph.get_piece(active_head.instance_id) is not None:
+            pos, rot_deg, entry_port_id = self._build_piece_for_head(
+                part_def,
+                active_head.world_pos,
+                active_head.world_normal,
+                flipped,
+            )
+            piece = PlacedPiece(
+                instance_id=self._graph.next_instance_id(),
+                part_number=canonical_part_num,
+                system_id=system_id,
+                brand_id=brand_id,
+                position=pos,
+                rotation_deg=rot_deg,
+                is_flipped=flipped,
+            )
+            self._graph.add_piece(piece)
+            if entry_port_id is not None:
+                self._graph.connect_ports(
+                    active_head.instance_id,
+                    active_head.port_id,
+                    piece.instance_id,
+                    entry_port_id,
+                )
+            self._advance_track_head_to_piece(piece, part_def, exclude_port_id=entry_port_id)
+        else:
+            # Canvas center fallback (0, 0) as root of a new track island
+            piece = PlacedPiece(
+                instance_id=self._graph.next_instance_id(),
+                part_number=canonical_part_num,
+                system_id=system_id,
+                brand_id=brand_id,
+                position=(0.0, 0.0),
+                rotation_deg=0.0,
+                is_flipped=flipped,
+            )
+            self._graph.add_piece(piece)
+            self._advance_track_head_to_piece(piece, part_def)
+
+        self._selected_piece_id = piece.instance_id
+        self._set_dirty(True)
+        self.selection_changed.emit(piece.instance_id)
+        self.circuit_changed.emit()
+        self._refresh_ghost_preview()
+        return piece
+
+    def place_at_position(
+        self,
+        part_number: str,
+        x: float,
+        y: float,
+        *,
+        is_flipped: bool | None = None,
+        snap: bool | None = None,
+    ) -> PlacedPiece | None:
+        """Instantiate ``part_number`` at ``(x, y)`` with optional magnetic port snapping."""
+        part_def = self.get_part_definition(part_number)
+        if part_def is None:
+            _logger.warning("Cannot drop unknown part %r.", part_number)
+            return None
+
+        flipped = self._candidate_flipped if is_flipped is None else bool(is_flipped)
+        use_snap = self._snap_enabled if snap is None else bool(snap)
+        canonical_part_num = str(part_def.get("part_number") or part_number)
+        system_id = str(part_def.get("system_id") or "")
+        brand_id = str(part_def.get("brand_id") or "")
+
+        snap_port = self.find_nearest_open_port(x, y) if use_snap else None
+        if snap_port is not None:
+            pos, rot_deg, entry_port_id = self._build_piece_for_head(
+                part_def,
+                snap_port.world_pos,
+                snap_port.world_normal,
+                flipped,
+            )
+            piece = PlacedPiece(
+                instance_id=self._graph.next_instance_id(),
+                part_number=canonical_part_num,
+                system_id=system_id,
+                brand_id=brand_id,
+                position=pos,
+                rotation_deg=rot_deg,
+                is_flipped=flipped,
+            )
+            self._graph.add_piece(piece)
+            if entry_port_id is not None:
+                self._graph.connect_ports(
+                    snap_port.instance_id,
+                    snap_port.port_id,
+                    piece.instance_id,
+                    entry_port_id,
+                )
+            self._advance_track_head_to_piece(piece, part_def, exclude_port_id=entry_port_id)
+        else:
+            piece = PlacedPiece(
+                instance_id=self._graph.next_instance_id(),
+                part_number=canonical_part_num,
+                system_id=system_id,
+                brand_id=brand_id,
+                position=(float(x), float(y)),
+                rotation_deg=0.0,
+                is_flipped=flipped,
+            )
+            self._graph.add_piece(piece)
+            self._advance_track_head_to_piece(piece, part_def)
+
+        self._selected_piece_id = piece.instance_id
+        self._set_dirty(True)
+        self.selection_changed.emit(piece.instance_id)
+        self.circuit_changed.emit()
+        self._refresh_ghost_preview()
+        return piece
+
+    # ------------------------------------------------------------------
+    # Ghost Preview & Flipping (F)
+    # ------------------------------------------------------------------
+    def _refresh_ghost_preview(self) -> None:
+        if self._candidate_part_number is None:
+            if self._ghost_preview is not None:
+                self._ghost_preview = None
+                self.ghost_preview_changed.emit(None)
+            return
+
+        part_def = self.get_part_definition(self._candidate_part_number)
+        if part_def is None:
+            self._ghost_preview = None
+            self.ghost_preview_changed.emit(None)
+            return
+
+        active_head = self._track_head
+        if active_head is not None and self._graph.get_piece(active_head.instance_id) is not None:
+            pos, rot_deg, _entry = self._build_piece_for_head(
+                part_def,
+                active_head.world_pos,
+                active_head.world_normal,
+                self._candidate_flipped,
+            )
+            snapped = OpenPortInfo(
+                instance_id=active_head.instance_id,
+                port_id=active_head.port_id,
+                world_pos=active_head.world_pos,
+                world_normal=active_head.world_normal,
+            )
+        else:
+            pos = (0.0, 0.0)
+            rot_deg = 0.0
+            snapped = None
+
+        self._ghost_preview = GhostPreview(
+            part_number=str(part_def.get("part_number") or self._candidate_part_number),
+            part_def=part_def,
+            position=pos,
+            rotation_deg=rot_deg,
+            is_flipped=self._candidate_flipped,
+            snapped_port=snapped,
+        )
+        self.ghost_preview_changed.emit(self._ghost_preview)
+
+    def set_ghost_candidate(self, part_number: str | None) -> GhostPreview | None:
+        """Activate or clear the hover ghost preview for ``part_number``."""
+        self._candidate_part_number = part_number
+        self._refresh_ghost_preview()
+        return self._ghost_preview
+
+    def clear_ghost_candidate(self) -> None:
+        """Dismiss any active ghost preview."""
+        self.set_ghost_candidate(None)
+
+    def set_drag_ghost(self, part_number: str, x: float, y: float) -> GhostPreview | None:
+        """Compute a live drag-and-drop ghost preview at cursor ``(x, y)``."""
+        part_def = self.get_part_definition(part_number)
+        if part_def is None:
+            return None
+        snap_port = self.find_nearest_open_port(x, y) if self._snap_enabled else None
+        if snap_port is not None:
+            pos, rot_deg, _entry = self._build_piece_for_head(
+                part_def,
+                snap_port.world_pos,
+                snap_port.world_normal,
+                self._candidate_flipped,
+            )
+        else:
+            pos = (float(x), float(y))
+            rot_deg = 0.0
+
+        self._ghost_preview = GhostPreview(
+            part_number=str(part_def.get("part_number") or part_number),
+            part_def=part_def,
+            position=pos,
+            rotation_deg=rot_deg,
+            is_flipped=self._candidate_flipped,
+            snapped_port=snap_port,
+        )
+        self.ghost_preview_changed.emit(self._ghost_preview)
+        return self._ghost_preview
+
+    def flip_active(self) -> bool:
+        """Flip the hovered candidate piece or currently selected placed piece (``F`` key).
+
+        - If a palette ghost candidate is active, toggles ``candidate_flipped`` in real time.
+        - Otherwise, if a placed piece is selected, laterally inverts it around its connected
+          entry anchor (preserving the mated joint) or its entry port if standalone.
+        """
+        if self._candidate_part_number is not None:
+            self._candidate_flipped = not self._candidate_flipped
+            self._refresh_ghost_preview()
+            return True
+
+        if self._selected_piece_id is None:
+            self._candidate_flipped = not self._candidate_flipped
+            return False
+
+        return self.flip_placed_piece(self._selected_piece_id)
+
+    def flip_placed_piece(self, instance_id: str) -> bool:
+        """Invert ``instance_id`` laterally around its connected anchor (or entry port)."""
+        piece = self._graph.get_piece(instance_id)
+        if piece is None:
+            return False
+        part_def = self.get_part_definition(piece.part_number)
+        if part_def is None:
+            return False
+
+        # Determine anchor port: prefer a connected port, otherwise entry port
+        anchor_port_id: str | None = None
+        if piece.connected_ports:
+            anchor_port_id = next(iter(piece.connected_ports.keys()))
+        else:
+            entry = _extract_port_local_pose(part_def)
+            if entry is not None:
+                anchor_port_id = entry[0]
+
+        if anchor_port_id is not None:
+            pose = _extract_port_local_pose(part_def, anchor_port_id)
+            if pose is not None:
+                _pid, local_pos, local_normal = pose
+                world_pos = piece.world_point(local_pos[0], local_pos[1])
+                world_normal = piece.world_normal(local_normal[0], local_normal[1])
+                # We want the flipped piece's anchor port to keep the EXACT same
+                # world_pos and world_normal, which is equivalent to mating against
+                # -world_normal!
+                new_flipped = not piece.is_flipped
+                new_pos, new_rot = compute_mated_transform(
+                    local_port_pos=local_pos,
+                    local_port_normal=local_normal,
+                    target_world_pos=world_pos,
+                    target_world_normal=(-world_normal[0], -world_normal[1]),
+                    is_flipped=new_flipped,
+                )
+                piece.is_flipped = new_flipped
+                piece.position = new_pos
+                piece.rotation_deg = new_rot
+            else:
+                piece.is_flipped = not piece.is_flipped
+        else:
+            piece.is_flipped = not piece.is_flipped
+
+        # Refresh track head if it was on this piece
+        if self._track_head is not None and self._track_head.instance_id == instance_id:
+            self.set_track_head(instance_id, self._track_head.port_id)
+
+        self._set_dirty(True)
+        self.circuit_changed.emit()
+        return True
+
+    # ------------------------------------------------------------------
+    # Deletion & Document Persistence
+    # ------------------------------------------------------------------
+    def remove_piece(self, instance_id: str) -> bool:
+        """Delete ``instance_id`` from the circuit and update selection & Track Head."""
+        removed = self._graph.remove_piece(instance_id)
+        if removed is None:
+            return False
+
+        if self._selected_piece_id == instance_id:
+            self._selected_piece_id = None
+            self.selection_changed.emit(None)
+
+        if self._track_head is not None and self._track_head.instance_id == instance_id:
+            remaining_open = self._graph.get_all_open_ports(self.get_part_definition)
+            if remaining_open:
+                last = remaining_open[-1]
+                self._set_track_head(
+                    TrackHead(
+                        instance_id=last.instance_id,
+                        port_id=last.port_id,
+                        world_pos=last.world_pos,
+                        world_normal=last.world_normal,
+                    )
+                )
+            else:
+                self._set_track_head(None)
+
+        self._set_dirty(True)
+        self.circuit_changed.emit()
+        self._refresh_ghost_preview()
+        return True
+
+    def delete_selected(self) -> bool:
+        """Delete the currently selected piece, if any."""
+        if self._selected_piece_id is None:
+            return False
+        return self.remove_piece(self._selected_piece_id)
+
+    def new_track(self) -> None:
+        """Reset the circuit graph, selection, Track Head, and document path."""
+        self._graph.clear()
+        self._selected_piece_id = None
+        self._candidate_flipped = False
+        self._current_file_path = None
+        self._set_track_head(None)
+        self._set_dirty(False)
+        self.selection_changed.emit(None)
+        self.circuit_changed.emit()
+        self._refresh_ghost_preview()
+
+    def save_track(self, path: Path) -> bool:
+        """Serialize the active circuit graph to ``path`` as JSON."""
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            payload = self._graph.to_dict()
+            path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            self._current_file_path = path
+            self._set_dirty(False)
+            return True
+        except OSError as exc:
+            _logger.error("Failed to save track layout to %s: %s", path, exc)
+            return False
+
+    def load_track(self, path: Path) -> bool:
+        """Load a circuit graph from a JSON layout file at ``path``."""
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                return False
+            self._graph = TrackCircuitGraph.from_dict(copy.deepcopy(raw))
+            self._current_file_path = path
+            self._selected_piece_id = None
+            open_ports = self._graph.get_all_open_ports(self.get_part_definition)
+            if open_ports:
+                last = open_ports[-1]
+                self._set_track_head(
+                    TrackHead(
+                        instance_id=last.instance_id,
+                        port_id=last.port_id,
+                        world_pos=last.world_pos,
+                        world_normal=last.world_normal,
+                    )
+                )
+            else:
+                self._set_track_head(None)
+            self._set_dirty(False)
+            self.selection_changed.emit(None)
+            self.circuit_changed.emit()
+            self._refresh_ghost_preview()
+            return True
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            _logger.error("Failed to load track layout from %s: %s", path, exc)
+            return False

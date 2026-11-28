@@ -500,7 +500,8 @@ def test_discover_all_workspace_modules_without_sys_path(
     discovered_ids = {meta.id for meta in discovered}
 
     assert errors == []
-    assert discovered_ids == {"dashboard", "parts_manager", "spaces"}
+    assert discovered_ids == {"dashboard", "parts_manager", "spaces", "track_designer"}
 
     load_order = manager.resolve_load_order()
-    assert set(load_order) == {"dashboard", "parts_manager", "spaces"}
+    assert set(load_order) == {"dashboard", "parts_manager", "spaces", "track_designer"}
+    assert load_order.index("parts_manager") < load_order.index("track_designer")

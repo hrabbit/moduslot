@@ -1,0 +1,390 @@
+"""Primary Track Designer view hosting the 2D layout canvas and Parts Palette."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import override
+
+import shiboken6
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtWidgets import (
+    QDockWidget,
+    QFileDialog,
+    QHBoxLayout,
+    QMessageBox,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from modules.track_designer.canvas import TrackCanvas
+from modules.track_designer.engine import DEFAULT_GRID_SPACING_MM, TrackDesignerEngine
+from modules.track_designer.palette import PartsPaletteWidget
+from slotforge.core import paths
+from slotforge.core.config import get_config_manager
+from slotforge.core.i18n import get_i18n
+from slotforge.modules.base import BaseView
+from slotforge.services.event_bus import EventBus, get_event_bus
+from slotforge.ui.button_bar import BUTTON_BAR_ICON_SIZE
+
+
+def _read_grid_spacing_preference() -> float:
+    """Read grid spacing in mm from user preferences, defaulting to 50 mm."""
+    cfg = get_config_manager()
+    section = cfg.get_section(
+        "track_designer",
+        defaults={"grid_spacing_mm": DEFAULT_GRID_SPACING_MM},
+    )
+    try:
+        return max(5.0, float(section.get("grid_spacing_mm", DEFAULT_GRID_SPACING_MM)))
+    except (TypeError, ValueError):
+        return DEFAULT_GRID_SPACING_MM
+
+
+class TrackDesignerView(BaseView):
+    """Central visual workspace for the Track Designer module."""
+
+    def __init__(
+        self,
+        engine: TrackDesignerEngine,
+        event_bus: EventBus | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(engine=engine, parent=parent)
+        self.setObjectName("TrackDesignerView")
+        self._td_engine = engine
+        self._event_bus = event_bus if event_bus is not None else get_event_bus()
+
+        i18n = get_i18n()
+
+        # Central 2D CAD Canvas
+        self.canvas = TrackCanvas(
+            engine=engine,
+            grid_spacing_mm=_read_grid_spacing_preference(),
+            parent=self,
+        )
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.canvas, 1)
+
+        # Floatable / Dockable Parts Palette
+        self.palette = PartsPaletteWidget(engine=engine)
+        self.palette_dock = QDockWidget(
+            i18n.tr("track_designer.palette.title", default="Parts Palette")
+        )
+        self.palette_dock.setObjectName("TrackDesignerPartsPaletteDock")
+        self.palette_dock.setAllowedAreas(
+            Qt.DockWidgetArea.LeftDockWidgetArea | Qt.DockWidgetArea.RightDockWidgetArea
+        )
+        self.palette_dock.setFeatures(
+            QDockWidget.DockWidgetFeature.DockWidgetMovable
+            | QDockWidget.DockWidgetFeature.DockWidgetFloatable
+            | QDockWidget.DockWidgetFeature.DockWidgetClosable
+        )
+        self.palette_dock.setMinimumWidth(260)
+        self.palette_dock.setWidget(self.palette)
+
+        # Wire Palette <-> Engine interactions
+        self.palette.part_clicked.connect(self._on_palette_part_clicked)
+        self.palette.part_hovered.connect(self._td_engine.set_ghost_candidate)
+        self.palette.part_unhovered.connect(self._td_engine.clear_ghost_candidate)
+        self.palette.flip_requested.connect(self._td_engine.flip_active)
+        self.palette.toggle_head_requested.connect(self._td_engine.toggle_track_head)
+
+        # Create Toolbar & Menu Actions
+        self._create_actions()
+
+        # Sync dirty state with shell window title via EventBus
+        self._td_engine.dirty_changed.connect(self._emit_document_state)
+        self.canvas.grid_toggled.connect(self.action_grid.setChecked)
+
+    def _create_actions(self) -> None:
+        i18n = get_i18n()
+
+        # View group actions
+        self.action_grid = QAction(
+            i18n.tr("track_designer.toolbar.grid", default="Grid"),
+            self,
+        )
+        self.action_grid.setCheckable(True)
+        self.action_grid.setChecked(self.canvas.show_grid)
+        self.action_grid.setToolTip(
+            i18n.tr(
+                "track_designer.toolbar.grid_tooltip",
+                default="Toggle background coordinate grid",
+            )
+        )
+        self.action_grid.setProperty("sf_icon_name", "view_2d")
+        self.action_grid.toggled.connect(self.canvas.set_show_grid)
+
+        self.action_snap = QAction(
+            i18n.tr("track_designer.toolbar.snap", default="Snap"),
+            self,
+        )
+        self.action_snap.setCheckable(True)
+        self.action_snap.setChecked(self._td_engine.snap_enabled)
+        self.action_snap.setToolTip(
+            i18n.tr(
+                "track_designer.toolbar.snap_tooltip",
+                default="Toggle magnetic port snapping",
+            )
+        )
+        self.action_snap.setProperty("sf_icon_name", "tool_snap")
+        self.action_snap.toggled.connect(self._td_engine.set_snap_enabled)
+
+        self.action_center = QAction(
+            i18n.tr("track_designer.toolbar.center", default="Center"),
+            self,
+        )
+        self.action_center.setToolTip(
+            i18n.tr(
+                "track_designer.toolbar.center_tooltip",
+                default="Center viewport on canvas origin",
+            )
+        )
+        self.action_center.setProperty("sf_icon_name", "refresh")
+        self.action_center.triggered.connect(self.canvas.center_view)
+
+        self.action_zoom_fit = QAction(
+            i18n.tr("track_designer.toolbar.zoom_fit", default="Zoom to Fit"),
+            self,
+        )
+        self.action_zoom_fit.setToolTip(
+            i18n.tr(
+                "track_designer.toolbar.zoom_fit_tooltip",
+                default="Fit all placed track pieces in the viewport",
+            )
+        )
+        self.action_zoom_fit.setProperty("sf_icon_name", "zoom_fit")
+        self.action_zoom_fit.triggered.connect(self.canvas.zoom_to_fit)
+
+        # Edit group actions
+        self.action_flip = QAction(
+            i18n.tr("track_designer.toolbar.flip", default="Flip (F)"),
+            self,
+        )
+        self.action_flip.setToolTip(
+            i18n.tr(
+                "track_designer.toolbar.flip_tooltip",
+                default="Flip candidate or selected track piece laterally (F)",
+            )
+        )
+        self.action_flip.setProperty("sf_icon_name", "redo")
+        self.action_flip.triggered.connect(self._td_engine.flip_active)
+
+        self.action_toggle_head = QAction(
+            i18n.tr("track_designer.toolbar.toggle_head", default="Toggle Head (H)"),
+            self,
+        )
+        self.action_toggle_head.setToolTip(
+            i18n.tr(
+                "track_designer.toolbar.toggle_head_tooltip",
+                default="Transfer active Track Head to the opposite open port (H)",
+            )
+        )
+        self.action_toggle_head.setProperty("sf_icon_name", "send")
+        self.action_toggle_head.triggered.connect(self._td_engine.toggle_track_head)
+
+        self.action_delete = QAction(
+            i18n.tr("track_designer.toolbar.delete", default="Delete"),
+            self,
+        )
+        self.action_delete.setToolTip(
+            i18n.tr(
+                "track_designer.toolbar.delete_tooltip",
+                default="Delete selected track piece (Del)",
+            )
+        )
+        self.action_delete.setProperty("sf_icon_name", "delete")
+        self.action_delete.triggered.connect(self._td_engine.delete_selected)
+
+        # Palette group action
+        self.action_toggle_palette = QAction(
+            i18n.tr("track_designer.toolbar.toggle_palette", default="Toggle Palette"),
+            self,
+        )
+        self.action_toggle_palette.setCheckable(True)
+        self.action_toggle_palette.setChecked(True)
+        self.action_toggle_palette.setToolTip(
+            i18n.tr(
+                "track_designer.toolbar.toggle_palette_tooltip",
+                default="Show or hide the Parts Palette dock",
+            )
+        )
+        self.action_toggle_palette.setProperty("sf_icon_name", "parts_manager")
+        self.action_toggle_palette.toggled.connect(self._on_toggle_palette)
+        self.palette_dock.visibilityChanged.connect(self._sync_palette_toggle_state)
+
+        # File menu actions
+        self.action_new_track = QAction(
+            i18n.tr("track_designer.menu.new_track", default="New Track"),
+            self,
+        )
+        self.action_new_track.setShortcut(QKeySequence.StandardKey.New)
+        self.action_new_track.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.action_new_track.setProperty("sf_icon_name", "file_new")
+        self.action_new_track.triggered.connect(self.new_track)
+        self.addAction(self.action_new_track)
+
+        self.action_open_track = QAction(
+            i18n.tr("track_designer.menu.open_track", default="Open Track..."),
+            self,
+        )
+        self.action_open_track.setShortcut(QKeySequence.StandardKey.Open)
+        self.action_open_track.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.action_open_track.setProperty("sf_icon_name", "file_open")
+        self.action_open_track.triggered.connect(self.open_track_dialog)
+        self.addAction(self.action_open_track)
+
+        self.action_save_track = QAction(
+            i18n.tr("track_designer.menu.save_track", default="Save Track"),
+            self,
+        )
+        self.action_save_track.setShortcut(QKeySequence.StandardKey.Save)
+        self.action_save_track.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.action_save_track.setProperty("sf_icon_name", "file_save")
+        self.action_save_track.triggered.connect(self.save_track_dialog)
+        self.addAction(self.action_save_track)
+
+    def create_navigation_segment_widget(self) -> QWidget:
+        """Build a segmented ``[ Center | Zoom to Fit ]`` toolbar control."""
+        container = QWidget()
+        container.setObjectName("SFSegmentedButtonGroup")
+        container.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        layout = QHBoxLayout(container)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+
+        btn_center = QToolButton(container)
+        btn_center.setObjectName("segment_btn_center")
+        btn_center.setDefaultAction(self.action_center)
+        btn_center.setProperty("segmentPosition", "left")
+        btn_center.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        btn_center.setIconSize(BUTTON_BAR_ICON_SIZE)
+        btn_center.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        btn_fit = QToolButton(container)
+        btn_fit.setObjectName("segment_btn_zoom_fit")
+        btn_fit.setDefaultAction(self.action_zoom_fit)
+        btn_fit.setProperty("segmentPosition", "right")
+        btn_fit.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        btn_fit.setIconSize(BUTTON_BAR_ICON_SIZE)
+        btn_fit.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        layout.addWidget(btn_center)
+        layout.addWidget(btn_fit)
+        return container
+
+    # ------------------------------------------------------------------
+    # Palette & Document Lifecycle Slots
+    # ------------------------------------------------------------------
+    def _on_palette_part_clicked(self, part_number: str) -> None:
+        self._td_engine.place_at_track_head(part_number)
+
+    def _on_toggle_palette(self, visible: bool) -> None:
+        if shiboken6.isValid(self.palette_dock):
+            self.palette_dock.setVisible(visible)
+
+    def _sync_palette_toggle_state(self, visible: bool) -> None:
+        if shiboken6.isValid(self.action_toggle_palette):
+            self.action_toggle_palette.blockSignals(True)
+            self.action_toggle_palette.setChecked(visible)
+            self.action_toggle_palette.blockSignals(False)
+
+    def _emit_document_state(self, _dirty: bool | None = None) -> None:
+        self._event_bus.document_state_changed.emit()
+
+    def get_document_name(self) -> str | None:
+        """Return active filename, ``Untitled.json`` when non-empty/dirty, or ``None``."""
+        if self._td_engine.current_file_path is not None:
+            return self._td_engine.current_file_path.name
+        if self._td_engine.is_dirty or len(self._td_engine.graph) > 0:
+            return "Untitled.json"
+        return None
+
+    def new_track(self) -> bool:
+        """Start a fresh empty circuit after checking unsaved changes."""
+        if self.is_dirty() and not self.prompt_save_dialog():
+            return False
+        self._td_engine.new_track()
+        self.canvas.center_view()
+        self._emit_document_state()
+        return True
+
+    def open_track_dialog(self) -> bool:
+        """Prompt user for a saved track layout JSON and load it."""
+        if self.is_dirty() and not self.prompt_save_dialog():
+            return False
+        docs_dir = paths.get_documents_dir()
+        selected, _ = QFileDialog.getOpenFileName(
+            self,
+            "Open Track Layout",
+            str(docs_dir),
+            "SlotForge Track (*.json);;All Files (*)",
+        )
+        if not selected:
+            return False
+        return self.load_document(Path(selected))
+
+    def save_track_dialog(self) -> bool:
+        """Save to current path or prompt for a destination filename."""
+        target = self._td_engine.current_file_path
+        if target is None:
+            docs_dir = paths.get_documents_dir()
+            selected, _ = QFileDialog.getSaveFileName(
+                self,
+                "Save Track Layout",
+                str(docs_dir / "track_layout.json"),
+                "SlotForge Track (*.json);;All Files (*)",
+            )
+            if not selected:
+                return False
+            target = Path(selected)
+        return self.save_document(target)
+
+    def prompt_save_dialog(self) -> bool:
+        """Prompt user to save, discard, or cancel unsaved changes.
+
+        Returns ``True`` if safe to proceed (saved or discarded), ``False`` if cancelled.
+        """
+        if not self.is_dirty():
+            return True
+        choice = QMessageBox.question(
+            self,
+            "Unsaved Track Changes",
+            "The current track layout has unsaved changes. Save before continuing?",
+            QMessageBox.StandardButton.Save
+            | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Save,
+        )
+        if choice == QMessageBox.StandardButton.Cancel:
+            return False
+        if choice == QMessageBox.StandardButton.Save:
+            return self.save_track_dialog()
+        return True
+
+    @override
+    def is_dirty(self) -> bool:
+        """Return True if the active track layout has unsaved changes."""
+        return self._td_engine.is_dirty
+
+    @override
+    def save_document(self, path: Path) -> bool:
+        """Serialize the active track layout to ``path``."""
+        ok = self._td_engine.save_track(path)
+        if ok:
+            self._emit_document_state()
+        return ok
+
+    @override
+    def load_document(self, path: Path) -> bool:
+        """Deserialize a track layout from ``path``."""
+        ok = self._td_engine.load_track(path)
+        if ok:
+            self.canvas.zoom_to_fit()
+            self._emit_document_state()
+        return ok
