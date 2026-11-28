@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
 from pathlib import Path
 from typing import override
 
 import shiboken6
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QAction, QKeySequence, QUndoStack
+from PySide6.QtCore import QFileSystemWatcher, QSize, Qt
+from PySide6.QtGui import QAction, QKeySequence, QShowEvent, QUndoStack
 from PySide6.QtWidgets import (
     QFileDialog,
     QMessageBox,
@@ -38,6 +40,24 @@ from slotforge.ui.icons import IconManager, get_icon_manager
 
 PALETTE_MIN_WIDTH_PX = 260
 PALETTE_DEFAULT_WIDTH_PX = 280
+
+
+def _paths_match(path_a: Path, path_b: Path) -> bool:
+    """Return True when ``path_a`` and ``path_b`` refer to the same file on disk."""
+    try:
+        return os.path.samefile(path_a, path_b)
+    except OSError:
+        return os.path.normcase(os.path.abspath(str(path_a))) == os.path.normcase(
+            os.path.abspath(str(path_b))
+        )
+
+
+def _file_content_digest(path: Path) -> bytes | None:
+    """Return SHA-256 digest of ``path`` bytes, or ``None`` if unreadable."""
+    try:
+        return hashlib.sha256(path.read_bytes()).digest()
+    except OSError:
+        return None
 
 
 def _read_grid_spacing_preference() -> float:
@@ -106,8 +126,15 @@ class TrackDesignerView(BaseView):
         self.properties_panel = self.properties_widget
         self.properties_dock = self.properties_widget
 
-        # Space boundary underlay toolbar selector
+        # Space boundary underlay toolbar selector & real-time live sync
         self._icon_manager: IconManager = get_icon_manager()
+        self.active_underlay_path: Path | None = None
+        self._underlay_loaded_mtime: float | None = None
+        self._underlay_loaded_digest: bytes | None = None
+        self._space_file_watcher = QFileSystemWatcher(self)
+        self._space_file_watcher.fileChanged.connect(self._on_space_file_changed)
+        self._event_bus.space_saved.connect(self._on_space_saved_event)
+        self._event_bus.active_module_changed.connect(self._on_active_module_changed)
         self.space_selector = SpaceUnderlaySelector()
         self.space_selector.space_selected.connect(self._on_space_selected)
 
@@ -398,13 +425,122 @@ class TrackDesignerView(BaseView):
         """Zoom the canvas viewport to fit all placed track parts."""
         self.canvas.zoom_to_fit()
 
+    def _set_watched_underlay(self, space_path: Path | None) -> None:
+        """Update the active underlay path, mtime snapshot, and ``QFileSystemWatcher``."""
+        watched_files = self._space_file_watcher.files()
+        if watched_files:
+            self._space_file_watcher.removePaths(watched_files)
+
+        if space_path is None:
+            self.active_underlay_path = None
+            self._underlay_loaded_mtime = None
+            self._underlay_loaded_digest = None
+            return
+
+        resolved = Path(os.path.abspath(str(space_path)))
+        self.active_underlay_path = resolved
+        if resolved.is_file():
+            self._space_file_watcher.addPath(str(resolved))
+            self._underlay_loaded_mtime = os.path.getmtime(resolved)
+            self._underlay_loaded_digest = _file_content_digest(resolved)
+        else:
+            self._underlay_loaded_mtime = None
+            self._underlay_loaded_digest = None
+
     def _on_space_selected(self, space_path: Path | None) -> None:
         """Apply selected Space boundary underlay to canvas and persist on the track graph."""
         loaded = self.canvas.set_space_underlay(space_path)
         if space_path is not None and loaded:
             self._td_engine.set_space_underlay_path(space_path)
+            self._set_watched_underlay(space_path)
         else:
             self._td_engine.set_space_underlay_path(None)
+            self._set_watched_underlay(None)
+
+    def reload_active_underlay(self) -> bool:
+        """Reload the active Space underlay geometry, collision checks, and notify via toast."""
+        if self.active_underlay_path is None or not self.active_underlay_path.is_file():
+            return False
+
+        loaded = self.canvas.set_space_underlay(self.active_underlay_path)
+        if not loaded:
+            return False
+
+        self._underlay_loaded_mtime = os.path.getmtime(self.active_underlay_path)
+        self._underlay_loaded_digest = _file_content_digest(self.active_underlay_path)
+        abs_path = str(self.active_underlay_path)
+        if abs_path not in self._space_file_watcher.files():
+            self._space_file_watcher.addPath(abs_path)
+
+        if shiboken6.isValid(self.space_selector):
+            self.space_selector.refresh_spaces()
+
+        space_name = (
+            self.canvas.space_underlay.name
+            if self.canvas.space_underlay is not None
+            else self.active_underlay_path.stem
+        )
+        i18n = get_i18n()
+        title = i18n.tr("track_designer.space_sync.updated_title", default="Space Updated")
+        message = i18n.tr(
+            "track_designer.space_sync.updated_message",
+            default="Space underlay '{name}' reloaded.",
+        ).format(name=space_name)
+        self._event_bus.toast_requested.emit(title, message, "info")
+        return True
+
+    def _on_space_saved_event(self, file_path: str) -> None:
+        """React immediately to ``EventBus.space_saved`` when it matches the active underlay."""
+        if not shiboken6.isValid(self) or not file_path:
+            return
+        if self.active_underlay_path is None:
+            return
+        if _paths_match(self.active_underlay_path, Path(file_path)):
+            self.reload_active_underlay()
+
+    def _on_space_file_changed(self, file_path: str) -> None:
+        """React to external on-disk modifications reported by ``QFileSystemWatcher``."""
+        if not shiboken6.isValid(self) or self.active_underlay_path is None:
+            return
+        if not _paths_match(self.active_underlay_path, Path(file_path)):
+            return
+
+        abs_path = str(self.active_underlay_path)
+        if self.active_underlay_path.is_file() and abs_path not in self._space_file_watcher.files():
+            self._space_file_watcher.addPath(abs_path)
+
+        if not self.active_underlay_path.is_file():
+            return
+
+        current_digest = _file_content_digest(self.active_underlay_path)
+        if (
+            self._underlay_loaded_digest is not None
+            and current_digest is not None
+            and current_digest == self._underlay_loaded_digest
+        ):
+            return
+        self.reload_active_underlay()
+
+    def _check_underlay_freshness(self) -> bool:
+        """Reload the active Space underlay if its disk mtime changed while inactive."""
+        if self.active_underlay_path is None or not self.active_underlay_path.is_file():
+            return False
+        current_mtime = os.path.getmtime(self.active_underlay_path)
+        if self._underlay_loaded_mtime is None or current_mtime > self._underlay_loaded_mtime:
+            return self.reload_active_underlay()
+        return False
+
+    def _on_active_module_changed(self, module_id: str) -> None:
+        """Verify underlay freshness when switching back into the Track Designer module."""
+        if not shiboken6.isValid(self):
+            return
+        if module_id == "track_designer":
+            self._check_underlay_freshness()
+
+    @override
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        self._check_underlay_freshness()
 
     # ------------------------------------------------------------------
     # Palette, Properties & Command Slots
@@ -433,6 +569,7 @@ class TrackDesignerView(BaseView):
         super().on_activated()
         if shiboken6.isValid(self.space_selector):
             self.space_selector.refresh_spaces()
+        self._check_underlay_freshness()
 
     def _on_palette_part_clicked(self, part_number: str) -> None:
         self.undo_stack.push(PlacePartCommand(self._td_engine, part_number))
@@ -481,6 +618,7 @@ class TrackDesignerView(BaseView):
         self.undo_stack.clear()
         self._td_engine.new_track()
         self.canvas.set_space_underlay(None)
+        self._set_watched_underlay(None)
         if shiboken6.isValid(self.space_selector):
             self.space_selector.select_space_path(None, emit=False)
         self.canvas.center_view()
@@ -562,11 +700,13 @@ class TrackDesignerView(BaseView):
             underlay_raw = self._td_engine.space_underlay_path
             underlay_path = Path(underlay_raw) if underlay_raw else None
             if underlay_path is not None and underlay_path.is_file():
-                self.canvas.set_space_underlay(underlay_path)
+                loaded_underlay = self.canvas.set_space_underlay(underlay_path)
+                self._set_watched_underlay(underlay_path if loaded_underlay else None)
                 if shiboken6.isValid(self.space_selector):
                     self.space_selector.select_space_path(underlay_path, emit=False)
             else:
                 self.canvas.set_space_underlay(None)
+                self._set_watched_underlay(None)
                 if shiboken6.isValid(self.space_selector):
                     self.space_selector.select_space_path(None, emit=False)
             self.canvas.zoom_to_fit()

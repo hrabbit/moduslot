@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any, override
 
@@ -405,6 +406,7 @@ class SpacesView(BaseView):
             self._spaces_engine.compute_summary(self.document)
             self.update_area_status()
             self._event_bus.document_state_changed.emit()
+            self._event_bus.space_saved.emit(os.path.abspath(str(path)))
             self._event_bus.toast_requested.emit(
                 "Spaces",
                 f"Saved space: {path.name}",

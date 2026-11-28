@@ -41,5 +41,7 @@
   "track_designer.properties.none": "No pieces selected",
   "track_designer.properties.rotation_angle": "Rotation Angle",
   "track_designer.properties.apply": "Apply",
-  "track_designer.context.set_track_head": "Set as Track Head"
+  "track_designer.context.set_track_head": "Set as Track Head",
+  "track_designer.space_sync.updated_title": "Space Updated",
+  "track_designer.space_sync.updated_message": "Space underlay '{name}' reloaded."
 }

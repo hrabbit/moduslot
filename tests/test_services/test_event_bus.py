@@ -18,12 +18,14 @@ def test_event_bus_signals_and_payloads(qapp: QApplication, qtbot: QtBot) -> Non
     modules: list[str] = []
     mqtt_states: list[str] = []
     inspector_states: list[bool] = []
+    saved_spaces: list[str] = []
 
     bus.toast_requested.connect(lambda t, m, lvl: toasts.append((t, m, lvl)))
     bus.status_badge_updated.connect(lambda bid, txt: badges.append((bid, txt)))
     bus.active_module_changed.connect(modules.append)
     bus.mqtt_status_changed.connect(mqtt_states.append)
     bus.message_inspector_toggled.connect(inspector_states.append)
+    bus.space_saved.connect(saved_spaces.append)
 
     with qtbot.waitSignal(bus.toast_requested, timeout=1000) as toast_blocker:
         bus.toast_requested.emit("Lap Recorded", "Lane 1: 4.321s", "success")
@@ -45,11 +47,16 @@ def test_event_bus_signals_and_payloads(qapp: QApplication, qtbot: QtBot) -> Non
         bus.message_inspector_toggled.emit(True)
     assert inspector_blocker.args == [True]
 
+    with qtbot.waitSignal(bus.space_saved, timeout=1000) as space_blocker:
+        bus.space_saved.emit("/tmp/spaces/garage.json")
+    assert space_blocker.args == ["/tmp/spaces/garage.json"]
+
     assert toasts == [("Lap Recorded", "Lane 1: 4.321s", "success")]
     assert badges == [("race_engine", "RUNNING")]
     assert modules == ["dashboard"]
     assert mqtt_states == ["connected"]
     assert inspector_states == [True]
+    assert saved_spaces == ["/tmp/spaces/garage.json"]
 
 
 def test_event_bus_singleton_and_reset(qapp: QApplication) -> None:
