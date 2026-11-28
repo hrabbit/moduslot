@@ -105,7 +105,7 @@ def _extract_boundary_points(part_def: dict[str, Any]) -> list[tuple[float, floa
 
 def _sample_slot_polylines(
     slot: dict[str, Any],
-    num_samples: int = 32,
+    num_samples: int = 48,
 ) -> tuple[list[tuple[float, float]], list[tuple[float, float]], list[tuple[float, float]]]:
     """Sample slot centerline and left/right conductor rails in local mm."""
     geom_raw = slot.get("geometry")
@@ -117,14 +117,15 @@ def _sample_slot_polylines(
         return [], [], []
 
     profile = slot.get("profile", {})
-    inset = float(profile.get("rail_inset_mm", 6.0)) if isinstance(profile, dict) else 6.0
+    inset = float(profile.get("rail_inset_mm", 8.0)) if isinstance(profile, dict) else 8.0
     half_inset = 0.5 * inset
 
     center: list[tuple[float, float]] = []
     left_rail: list[tuple[float, float]] = []
     right_rail: list[tuple[float, float]] = []
 
-    steps = max(2, num_samples)
+    min_steps = 48 if geom_raw.get("type") in ("cubic_bezier", "composite") else 2
+    steps = max(min_steps, num_samples)
     for idx in range(steps):
         t = idx / (steps - 1)
         pt = evaluator.point_at(t)
@@ -908,7 +909,7 @@ class TrackCanvas(QGraphicsView):
             for slot in slots:
                 if not isinstance(slot, dict):
                     continue
-                center_pts, left_pts, right_pts = _sample_slot_polylines(slot, num_samples=28)
+                center_pts, left_pts, right_pts = _sample_slot_polylines(slot, num_samples=48)
                 for rail_pts in (left_pts, right_pts):
                     if len(rail_pts) >= 2:
                         path = QPainterPath()
@@ -980,7 +981,7 @@ class TrackCanvas(QGraphicsView):
             for slot in slots:
                 if not isinstance(slot, dict):
                     continue
-                center_pts, _l, _r = _sample_slot_polylines(slot, num_samples=24)
+                center_pts, _l, _r = _sample_slot_polylines(slot, num_samples=36)
                 if len(center_pts) >= 2:
                     cpath = QPainterPath()
                     first = transform_local_point(

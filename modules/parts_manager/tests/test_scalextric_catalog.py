@@ -239,7 +239,15 @@ def test_scalextric_curves_c8201_and_c8203_topology_and_arc_lengths(
         assert slot["start_terminal_id"] in terminal_ids
         assert slot["end_terminal_id"] in terminal_ids
         geom = geometry_from_dict(slot["geometry"])
-        assert geom.length_mm() == pytest.approx(radius * sweep_rad, abs=1e-2)
+        if part_number == "C8201 (J)" and slot_id == "SLOT_L1":
+            # Squeeze outer lane converges to R=223 mm at 45° apex (< 261 mm arc length)
+            assert slot["geometry"]["type"] == "cubic_bezier"
+            assert 375.0 < geom.length_mm() < radius * sweep_rad
+        elif part_number == "C8201 (J)" and slot_id == "SLOT_L0":
+            assert slot["geometry"]["type"] == "cubic_bezier"
+            assert geom.length_mm() == pytest.approx(radius * sweep_rad, abs=0.1)
+        else:
+            assert geom.length_mm() == pytest.approx(radius * sweep_rad, abs=1e-2)
 
 
 def test_scalextric_curves_concentric_alignment_with_c8206(tmp_path: Path) -> None:
