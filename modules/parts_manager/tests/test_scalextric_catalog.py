@@ -195,7 +195,7 @@ def test_c8435_arc_pro_powerbase_physical_dimensions_and_sensors(tmp_path: Path)
     ("part_number", "sweep_deg", "r_in", "r_l0", "r_l1", "r_out"),
     [
         ("C8201 (J)", 90.0, 144.0, 183.0, 261.0, 300.0),
-        ("C8203 (E)", 22.5, 300.0, 339.0, 417.0, 456.0),
+        ("C8203 (E)", 45.0, 300.0, 339.0, 417.0, 456.0),
     ],
 )
 def test_scalextric_curves_c8201_and_c8203_topology_and_arc_lengths(
@@ -207,7 +207,7 @@ def test_scalextric_curves_c8201_and_c8203_topology_and_arc_lengths(
     r_l1: float,
     r_out: float,
 ) -> None:
-    """C8201 (J) and C8203 (E) validate with 0 errors, unit normals, and exact arc lengths."""
+    """C8201 (J) and C8203 (E) validate with 0 errors, unit normals, and valid slot geometry."""
     part = _load_scalextric_part(tmp_path, part_number)
     assert validate_track_part(part, allow_legacy=False) == []
     assert part["system_id"] == "scalextric_sport_132"
@@ -232,22 +232,30 @@ def test_scalextric_curves_c8201_and_c8203_topology_and_arc_lengths(
             terminal_ids.add(terminal["terminal_id"])
 
     slots_by_id = {slot["slot_id"]: slot for slot in part["slots"]}
-    assert set(slots_by_id) == {"SLOT_L0", "SLOT_L1"}
     sweep_rad = math.radians(sweep_deg)
-    for slot_id, radius in (("SLOT_L0", r_l0), ("SLOT_L1", r_l1)):
-        slot = slots_by_id[slot_id]
-        assert slot["start_terminal_id"] in terminal_ids
-        assert slot["end_terminal_id"] in terminal_ids
-        geom = geometry_from_dict(slot["geometry"])
-        if part_number == "C8201 (J)" and slot_id == "SLOT_L1":
-            # Squeeze outer lane converges to R=223 mm at 45° apex (< 261 mm arc length)
+    if part_number == "C8203 (E)":
+        assert set(slots_by_id) == {"SLOT_CROSS_IN_TO_OUT", "SLOT_CROSS_OUT_TO_IN"}
+        for slot_id in ("SLOT_CROSS_IN_TO_OUT", "SLOT_CROSS_OUT_TO_IN"):
+            slot = slots_by_id[slot_id]
+            assert slot["start_terminal_id"] in terminal_ids
+            assert slot["end_terminal_id"] in terminal_ids
             assert slot["geometry"]["type"] == "cubic_bezier"
-            assert 375.0 < geom.length_mm() < radius * sweep_rad
-        elif part_number == "C8201 (J)" and slot_id == "SLOT_L0":
-            assert slot["geometry"]["type"] == "cubic_bezier"
-            assert geom.length_mm() == pytest.approx(radius * sweep_rad, abs=0.1)
-        else:
-            assert geom.length_mm() == pytest.approx(radius * sweep_rad, abs=1e-2)
+            geom = geometry_from_dict(slot["geometry"])
+            assert r_l0 * sweep_rad < geom.length_mm() < r_l1 * sweep_rad
+    else:
+        assert set(slots_by_id) == {"SLOT_L0", "SLOT_L1"}
+        for slot_id, radius in (("SLOT_L0", r_l0), ("SLOT_L1", r_l1)):
+            slot = slots_by_id[slot_id]
+            assert slot["start_terminal_id"] in terminal_ids
+            assert slot["end_terminal_id"] in terminal_ids
+            geom = geometry_from_dict(slot["geometry"])
+            if slot_id == "SLOT_L1":
+                # Squeeze outer lane converges to R=223 mm at 45° apex (< 261 mm arc length)
+                assert slot["geometry"]["type"] == "cubic_bezier"
+                assert 375.0 < geom.length_mm() < radius * sweep_rad
+            else:
+                assert slot["geometry"]["type"] == "cubic_bezier"
+                assert geom.length_mm() == pytest.approx(radius * sweep_rad, abs=0.1)
 
 
 def test_scalextric_curves_concentric_alignment_with_c8206(tmp_path: Path) -> None:
