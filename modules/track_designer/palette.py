@@ -12,12 +12,14 @@ from PySide6.QtGui import (
     QDrag,
     QEnterEvent,
     QFont,
+    QHideEvent,
     QKeyEvent,
     QMouseEvent,
     QPainter,
     QPaintEvent,
     QPen,
     QPolygonF,
+    QShowEvent,
 )
 from PySide6.QtWidgets import (
     QApplication,
@@ -216,6 +218,7 @@ class PartsPaletteWidget(QWidget):
     part_unhovered = Signal()
     flip_requested = Signal()
     toggle_head_requested = Signal()
+    visibility_changed = Signal(bool)
 
     def __init__(
         self,
@@ -412,6 +415,16 @@ class PartsPaletteWidget(QWidget):
 
     def _on_system_changed(self, _index: int) -> None:
         self._populate_parts()
+
+    @override
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        self.visibility_changed.emit(True)
+
+    @override
+    def hideEvent(self, event: QHideEvent) -> None:
+        super().hideEvent(event)
+        self.visibility_changed.emit(False)
 
     @override
     def keyPressEvent(self, event: QKeyEvent) -> None:

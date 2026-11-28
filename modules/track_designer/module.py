@@ -140,7 +140,7 @@ class TrackDesignerModule(BaseModule):
         return ("Track Properties", panel)
 
     def get_ribbon_groups(self) -> list[dict[str, object]]:
-        """Return structured View, Edit, and Palette ribbon action groups."""
+        """Return structured View and Edit ribbon action groups."""
         if not isinstance(self._view, TrackDesignerView):
             return []
         return [
@@ -151,7 +151,6 @@ class TrackDesignerModule(BaseModule):
                     self._view.action_snap,
                     self._view.action_center,
                     self._view.action_zoom_fit,
-                    self._view.action_toggle_properties,
                 ],
             },
             {
@@ -162,22 +161,16 @@ class TrackDesignerModule(BaseModule):
                     self._view.action_delete,
                 ],
             },
-            {
-                "title": "Palette",
-                "actions": [
-                    self._view.action_toggle_palette,
-                ],
-            },
         ]
 
     @override
     def get_toolbar_actions(self) -> list[QAction | QWidget]:
-        """Return ordered toolbar actions including segmented ``[ Center | Zoom to Fit ]``."""
+        """Return ordered toolbar actions with segmented nav controls and Space selector."""
         if not isinstance(self._view, TrackDesignerView):
             return []
         if self._nav_segment_widget is None or not shiboken6.isValid(self._nav_segment_widget):
             self._nav_segment_widget = self._view.create_navigation_segment_widget()
-        return [
+        items: list[QAction | QWidget] = [
             self._view.action_grid,
             self._view.action_snap,
             make_toolbar_separator(self._view),
@@ -186,10 +179,12 @@ class TrackDesignerModule(BaseModule):
             self._view.action_flip,
             self._view.action_toggle_head,
             self._view.action_delete,
-            make_toolbar_separator(self._view),
-            self._view.action_toggle_palette,
-            self._view.action_toggle_properties,
         ]
+        if shiboken6.isValid(self._view.space_selector):
+            self._view.space_selector.refresh_spaces()
+            items.append(make_toolbar_separator(self._view))
+            items.append(self._view.space_selector)
+        return items
 
     @override
     def get_menu_items(self) -> dict[str, list[QAction]]:
@@ -205,6 +200,8 @@ class TrackDesignerModule(BaseModule):
             "Edit": [
                 self._view.action_undo,
                 self._view.action_redo,
+                self._view.action_copy,
+                self._view.action_paste,
                 self._view.action_flip,
                 self._view.action_delete,
             ],

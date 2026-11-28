@@ -29,6 +29,7 @@ from modules.track_designer.commands import (
 from modules.track_designer.dock import TrackPropertiesDock
 from modules.track_designer.engine import DEFAULT_GRID_SPACING_MM, TrackDesignerEngine
 from modules.track_designer.palette import PartsPaletteWidget
+from modules.track_designer.space_selector import SpaceUnderlaySelector
 from slotforge.core import paths
 from slotforge.core.config import get_config_manager
 from slotforge.core.i18n import get_i18n
@@ -106,12 +107,17 @@ class TrackDesignerView(BaseView):
         self.properties_panel = self.properties_widget
         self.properties_dock = self.properties_widget
 
+        # Space boundary underlay toolbar selector
+        self.space_selector = SpaceUnderlaySelector()
+        self.space_selector.space_selected.connect(self.canvas.set_space_underlay)
+
         # Wire Palette <-> Engine / UndoStack interactions
         self.palette_widget.part_clicked.connect(self._on_palette_part_clicked)
         self.palette_widget.part_hovered.connect(self._td_engine.set_ghost_candidate)
         self.palette_widget.part_unhovered.connect(self._td_engine.clear_ghost_candidate)
         self.palette_widget.flip_requested.connect(self._on_flip_requested)
         self.palette_widget.toggle_head_requested.connect(self._td_engine.toggle_track_head)
+        self.palette_widget.visibility_changed.connect(self._on_palette_visibility_changed)
 
         # Wire Properties Dock <-> Canvas ghost & UndoStack commands
         self.properties_widget.rotation_preview_changed.connect(
@@ -152,6 +158,25 @@ class TrackDesignerView(BaseView):
         self.action_redo.setProperty("sf_icon_name", "redo")
         self.addAction(self.action_redo)
 
+        # Copy / Paste actions
+        self.action_copy = QAction(
+            i18n.tr("track_designer.menu.copy", default="Copy"),
+            self,
+        )
+        self.action_copy.setShortcut(QKeySequence("Ctrl+C"))
+        self.action_copy.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.action_copy.triggered.connect(self.canvas.copy_selected_parts)
+        self.addAction(self.action_copy)
+
+        self.action_paste = QAction(
+            i18n.tr("track_designer.menu.paste", default="Paste"),
+            self,
+        )
+        self.action_paste.setShortcut(QKeySequence("Ctrl+V"))
+        self.action_paste.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.action_paste.triggered.connect(lambda: self.canvas.paste_parts())
+        self.addAction(self.action_paste)
+
         # View group actions
         self.action_grid = QAction(
             i18n.tr("track_designer.toolbar.grid", default="Grid"),
@@ -177,7 +202,7 @@ class TrackDesignerView(BaseView):
         self.action_snap.setToolTip(
             i18n.tr(
                 "track_designer.toolbar.snap_tooltip",
-                default="Toggle magnetic port snapping",
+                default="Toggle Port Snapping",
             )
         )
         self.action_snap.setProperty("sf_icon_name", "tool_snap")
@@ -217,10 +242,10 @@ class TrackDesignerView(BaseView):
         self.action_flip.setToolTip(
             i18n.tr(
                 "track_designer.toolbar.flip_tooltip",
-                default="Flip candidate or selected track piece laterally (F)",
+                default="Flip Part (F) — Invert curve/lateral direction around entry anchor",
             )
         )
-        self.action_flip.setProperty("sf_icon_name", "redo")
+        self.action_flip.setProperty("sf_icon_name", "flip_horizontal")
         self.action_flip.triggered.connect(self._on_flip_requested)
 
         self.action_toggle_head = QAction(
@@ -230,10 +255,10 @@ class TrackDesignerView(BaseView):
         self.action_toggle_head.setToolTip(
             i18n.tr(
                 "track_designer.toolbar.toggle_head_tooltip",
-                default="Transfer active Track Head to the opposite open port (H)",
+                default="Toggle Track Head (H) — Switch building direction to opposite open port",
             )
         )
-        self.action_toggle_head.setProperty("sf_icon_name", "send")
+        self.action_toggle_head.setProperty("sf_icon_name", "track_head")
         self.action_toggle_head.triggered.connect(self._td_engine.toggle_track_head)
 
         self.action_delete = QAction(
@@ -249,13 +274,15 @@ class TrackDesignerView(BaseView):
         self.action_delete.setProperty("sf_icon_name", "delete")
         self.action_delete.triggered.connect(self._on_delete_requested)
 
-        # Palette & Properties dock toggle actions
+        # Palette & Properties View menu toggle actions
         self.action_toggle_palette = QAction(
-            i18n.tr("track_designer.toolbar.toggle_palette", default="Toggle Palette"),
+            i18n.tr("track_designer.menu.parts_palette", default="Parts Palette"),
             self,
         )
         self.action_toggle_palette.setCheckable(True)
         self.action_toggle_palette.setChecked(True)
+        self.action_toggle_palette.setShortcut(QKeySequence("Ctrl+Alt+P"))
+        self.action_toggle_palette.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.action_toggle_palette.setToolTip(
             i18n.tr(
                 "track_designer.toolbar.toggle_palette_tooltip",
@@ -264,13 +291,18 @@ class TrackDesignerView(BaseView):
         )
         self.action_toggle_palette.setProperty("sf_icon_name", "parts_manager")
         self.action_toggle_palette.toggled.connect(self.toggle_palette)
+        self.addAction(self.action_toggle_palette)
 
         self.action_toggle_properties = QAction(
-            i18n.tr("track_designer.toolbar.toggle_properties", default="Toggle Properties"),
+            i18n.tr("track_designer.menu.track_properties", default="Track Properties"),
             self,
         )
         self.action_toggle_properties.setCheckable(True)
         self.action_toggle_properties.setChecked(True)
+        self.action_toggle_properties.setShortcut(QKeySequence("Ctrl+Alt+T"))
+        self.action_toggle_properties.setShortcutContext(
+            Qt.ShortcutContext.WidgetWithChildrenShortcut
+        )
         self.action_toggle_properties.setToolTip(
             i18n.tr(
                 "track_designer.toolbar.toggle_properties_tooltip",
@@ -354,6 +386,19 @@ class TrackDesignerView(BaseView):
             self.action_toggle_palette.setChecked(target)
             self.action_toggle_palette.blockSignals(False)
         return target
+
+    def _on_palette_visibility_changed(self, visible: bool) -> None:
+        if not shiboken6.isValid(self) or not shiboken6.isValid(self.action_toggle_palette):
+            return
+        self.action_toggle_palette.blockSignals(True)
+        self.action_toggle_palette.setChecked(bool(visible))
+        self.action_toggle_palette.blockSignals(False)
+
+    @override
+    def on_activated(self) -> None:
+        super().on_activated()
+        if shiboken6.isValid(self.space_selector):
+            self.space_selector.refresh_spaces()
 
     def _on_palette_part_clicked(self, part_number: str) -> None:
         self.undo_stack.push(PlacePartCommand(self._td_engine, part_number))

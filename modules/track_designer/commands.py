@@ -180,3 +180,31 @@ class ChangeLayerCommand(_TrackSnapshotCommand):
     @override
     def _apply_initial(self) -> None:
         self._engine.change_pieces_layer(self._instance_ids, self._action)
+
+
+class PastePartsCommand(_TrackSnapshotCommand):
+    """Paste one or more serialized track pieces onto the circuit with optional port snapping."""
+
+    def __init__(
+        self,
+        engine: TrackDesignerEngine,
+        payload: dict[str, Any],
+        anchor_pos: tuple[float, float],
+        *,
+        snap: bool | None = None,
+    ) -> None:
+        count = len(payload.get("pieces", [])) if isinstance(payload, dict) else 0
+        label = "Paste Piece" if count == 1 else f"Paste {count} Pieces"
+        super().__init__(engine, label)
+        self._payload = payload
+        self._anchor_pos = (float(anchor_pos[0]), float(anchor_pos[1]))
+        self._snap = snap
+        self.pasted_pieces: list[PlacedPiece] = []
+
+    @override
+    def _apply_initial(self) -> None:
+        self.pasted_pieces = self._engine.paste_pieces(
+            self._payload,
+            self._anchor_pos,
+            snap=self._snap,
+        )

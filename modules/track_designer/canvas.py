@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any, override
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QByteArray, QMimeData, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QBrush,
     QColor,
+    QCursor,
     QDragEnterEvent,
     QDragLeaveEvent,
     QDragMoveEvent,
@@ -26,6 +28,7 @@ from PySide6.QtGui import (
     QWheelEvent,
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QGraphicsItem,
     QGraphicsScene,
     QGraphicsSceneMouseEvent,
@@ -40,6 +43,7 @@ from modules.track_designer.commands import (
     DeletePartsCommand,
     FlipPartCommand,
     MovePartsCommand,
+    PastePartsCommand,
     PlacePartCommand,
     RotatePartsCommand,
 )
@@ -64,10 +68,16 @@ from modules.track_designer.rotation_handle import (
 )
 from modules.track_designer.snap_indicator import SnapIndicatorItem
 from modules.track_designer.snapping import TerminalSnapCandidate
+from modules.track_designer.space_selector import (
+    SpaceUnderlayData,
+    load_space_underlay,
+    point_inside_space,
+)
 from slotforge.core.i18n import get_i18n
 from slotforge.core.theme import ThemeManager, get_theme_manager
 
 MIME_TYPE_SLOTFORGE_PART = "application/x-slotforge-part"
+MIME_TYPE_SLOTFORGE_PARTS = "application/x-slotforge-parts"
 
 _SCENE_EXTENT = 25000.0
 _MIN_ZOOM = 0.04
@@ -322,6 +332,11 @@ class TrackCanvas(QGraphicsView):
         self._rotation_start_scene_pos: QPointF | None = None
         self._rotation_preview_delta_deg: float | None = None
 
+        # Clipboard & Space boundary underlay state
+        self._clipboard: dict[str, Any] | None = None
+        self._space_underlay: SpaceUnderlayData | None = None
+        self._overhanging_piece_ids: set[str] = set()
+
         # Initial scale: 0.35 px/mm so standard 345mm straights are crisp and readable
         self.scale(0.35, 0.35)
         self.centerOn(0.0, 0.0)
@@ -365,6 +380,107 @@ class TrackCanvas(QGraphicsView):
     def snap_indicator_items(self) -> list[SnapIndicatorItem]:
         """Return all active Layer 2 ``SnapIndicatorItem`` scene items."""
         return list(self._snap_indicator_items)
+
+    @property
+    def space_underlay(self) -> SpaceUnderlayData | None:
+        """Return the active Space boundary underlay data, or ``None``."""
+        return self._space_underlay
+
+    @property
+    def overhanging_piece_ids(self) -> frozenset[str]:
+        """Return ``instance_id``s of pieces overhanging the active Space boundary."""
+        return frozenset(self._overhanging_piece_ids)
+
+    def set_space_underlay(self, space_path: Path | None) -> bool:
+        """Load and render a Space boundary underlay, or clear when ``space_path`` is None."""
+        if space_path is None:
+            self._space_underlay = None
+            self._overhanging_piece_ids.clear()
+            self.viewport().update()
+            return True
+        loaded = load_space_underlay(space_path)
+        if loaded is None or not loaded.is_valid:
+            self._space_underlay = None
+            self._overhanging_piece_ids.clear()
+            self.viewport().update()
+            return False
+        self._space_underlay = loaded
+        self._recompute_space_overhangs()
+        self.viewport().update()
+        return True
+
+    def _recompute_space_overhangs(self) -> None:
+        """Detect placed track pieces extending outside the active Space boundary."""
+        self._overhanging_piece_ids.clear()
+        if self._space_underlay is None or not self._space_underlay.is_valid:
+            return
+        for piece in self._engine.graph.all_pieces():
+            part_def = self._engine.get_part_definition(piece.part_number)
+            if part_def is None:
+                continue
+            pts = _extract_boundary_points(part_def)
+            if not pts:
+                continue
+            for lx, ly in pts:
+                wx, wy = piece.world_point(lx, ly)
+                if not point_inside_space(wx, wy, self._space_underlay):
+                    self._overhanging_piece_ids.add(piece.instance_id)
+                    break
+
+    def copy_selected_parts(self) -> bool:
+        """Copy selected track pieces and internal connections to internal & system clipboard."""
+        payload = self._engine.serialize_pieces_for_clipboard()
+        if payload is None:
+            return False
+        self._clipboard = payload
+        sys_clipboard = QApplication.clipboard()
+        if sys_clipboard is not None:
+            mime = QMimeData()
+            mime.setData(
+                MIME_TYPE_SLOTFORGE_PARTS,
+                QByteArray(json.dumps(payload).encode("utf-8")),
+            )
+            sys_clipboard.setMimeData(mime)
+        return True
+
+    def _read_clipboard_payload(self) -> dict[str, Any] | None:
+        if isinstance(self._clipboard, dict) and self._clipboard.get("pieces"):
+            return self._clipboard
+        sys_clipboard = QApplication.clipboard()
+        if sys_clipboard is not None:
+            mime = sys_clipboard.mimeData()
+            if mime is not None and mime.hasFormat(MIME_TYPE_SLOTFORGE_PARTS):
+                try:
+                    raw = json.loads(
+                        bytes(mime.data(MIME_TYPE_SLOTFORGE_PARTS).data()).decode("utf-8")
+                    )
+                    if isinstance(raw, dict) and raw.get("pieces"):
+                        return raw
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    return None
+        return None
+
+    def paste_parts(self, target_scene_pos: QPointF | None = None) -> list[PlacedPiece]:
+        """Paste clipboard parts at cursor (or ``target_scene_pos``), snapping to open ports."""
+        payload = self._read_clipboard_payload()
+        if payload is None:
+            return []
+
+        if target_scene_pos is not None:
+            anchor = (float(target_scene_pos.x()), float(target_scene_pos.y()))
+        else:
+            vp_pos = self.viewport().mapFromGlobal(QCursor.pos())
+            if self.viewport().rect().contains(vp_pos):
+                scene_pt = self.mapToScene(vp_pos)
+                anchor = (float(scene_pt.x()), float(scene_pt.y()))
+            else:
+                anchor = (0.0, 0.0)
+
+        if self._undo_stack is not None:
+            cmd = PastePartsCommand(self._engine, payload, anchor)
+            self._undo_stack.push(cmd)
+            return list(cmd.pasted_pieces)
+        return self._engine.paste_pieces(payload, anchor)
 
     def _sync_snap_indicators(
         self,
@@ -549,6 +665,7 @@ class TrackCanvas(QGraphicsView):
                 existing.sync_geometry(piece, part_def)
             existing.setSelected(piece.instance_id in selected_ids)
 
+        self._recompute_space_overhangs()
         self.viewport().update()
 
     def _sync_selection_state(self, *_args: object) -> None:
@@ -577,7 +694,50 @@ class TrackCanvas(QGraphicsView):
         if self._show_grid:
             self._draw_grid(painter, rect, tokens)
 
+        if self._space_underlay is not None:
+            self._draw_space_underlay(painter, self._space_underlay, tokens)
+
         self._draw_origin_crosshair(painter, tokens)
+
+    def _draw_space_underlay(
+        self,
+        painter: QPainter,
+        underlay: SpaceUnderlayData,
+        tokens: dict[str, str],
+    ) -> None:
+        """Render the active Space room/table boundary beneath track pieces (Z = -1000)."""
+        scale = max(self.zoom_factor, 1e-4)
+        fill_color = QColor(tokens.get("accent_electric", "#38BDF8"))
+        fill_color.setAlpha(22)
+        border_color = QColor(tokens.get("accent_electric", "#38BDF8"))
+        border_color.setAlpha(180)
+        hole_fill = QColor(tokens.get("bg_canvas", "#0B0F19"))
+        hole_fill.setAlpha(210)
+        hole_border = QColor("#F59E0B")
+        hole_border.setAlpha(180)
+
+        painter.save()
+        outer_path = QPainterPath()
+        outer_path.setFillRule(Qt.FillRule.OddEvenFill)
+        for poly_pts in underlay.outer_polygons:
+            qpoly = QPolygonF([QPointF(x, y) for x, y in poly_pts])
+            outer_path.addPolygon(qpoly)
+            outer_path.closeSubpath()
+        for hole_pts in underlay.hole_polygons:
+            qhole = QPolygonF([QPointF(x, y) for x, y in hole_pts])
+            outer_path.addPolygon(qhole)
+            outer_path.closeSubpath()
+
+        painter.setBrush(QBrush(fill_color))
+        painter.setPen(QPen(border_color, max(1.5, 2.0 / scale), Qt.PenStyle.DashLine))
+        painter.drawPath(outer_path)
+
+        for hole_pts in underlay.hole_polygons:
+            qhole = QPolygonF([QPointF(x, y) for x, y in hole_pts])
+            painter.setBrush(QBrush(hole_fill))
+            painter.setPen(QPen(hole_border, max(1.2, 1.6 / scale), Qt.PenStyle.DotLine))
+            painter.drawPolygon(qhole)
+        painter.restore()
 
     def _draw_grid(self, painter: QPainter, rect: QRectF, tokens: dict[str, str]) -> None:
         step = self._grid_spacing_mm
@@ -750,6 +910,14 @@ class TrackCanvas(QGraphicsView):
             for term in open_terminals:
                 tx, ty = term.world_pos
                 painter.drawEllipse(QPointF(tx, ty), pin_radius, pin_radius)
+
+        # Space boundary overhang warning highlight
+        if piece.instance_id in self._overhanging_piece_ids:
+            warn_fill = QColor("#EF4444")
+            warn_fill.setAlpha(95)
+            painter.setBrush(QBrush(warn_fill))
+            painter.setPen(QPen(QColor("#EF4444"), max(1.8, 2.2 / scale)))
+            painter.drawPolygon(poly)
 
         painter.restore()
 
@@ -1288,6 +1456,15 @@ class TrackCanvas(QGraphicsView):
     @override
     def keyPressEvent(self, event: QKeyEvent) -> None:
         key = event.key()
+        mods = event.modifiers()
+        if (mods & Qt.KeyboardModifier.ControlModifier) and key == Qt.Key.Key_C:
+            self.copy_selected_parts()
+            event.accept()
+            return
+        if (mods & Qt.KeyboardModifier.ControlModifier) and key == Qt.Key.Key_V:
+            self.paste_parts()
+            event.accept()
+            return
         if key == Qt.Key.Key_Space and not event.isAutoRepeat():
             self._space_pressed = True
             self.setCursor(Qt.CursorShape.OpenHandCursor)
@@ -1322,10 +1499,14 @@ class TrackCanvas(QGraphicsView):
     # ------------------------------------------------------------------
     @override
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
-        if event.mimeData().hasFormat(MIME_TYPE_SLOTFORGE_PART):
-            event.acceptProposedAction()
+        if not event.mimeData().hasFormat(MIME_TYPE_SLOTFORGE_PART):
+            event.ignore()
             return
-        event.ignore()
+        payload = _decode_part_mime(bytes(event.mimeData().data(MIME_TYPE_SLOTFORGE_PART).data()))
+        if payload is not None:
+            scene_pos = self.mapToScene(event.position().toPoint())
+            self._engine.set_drag_ghost(payload["part_number"], scene_pos.x(), scene_pos.y())
+        event.acceptProposedAction()
 
     @override
     def dragMoveEvent(self, event: QDragMoveEvent) -> None:

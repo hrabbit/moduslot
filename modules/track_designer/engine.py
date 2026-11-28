@@ -1484,6 +1484,222 @@ class TrackDesignerEngine(BaseEngine):
         self._refresh_ghost_preview()
         return True
 
+    # ------------------------------------------------------------------
+    # Clipboard Serialization & Paste with Magnetic Snapping
+    # ------------------------------------------------------------------
+    def serialize_pieces_for_clipboard(
+        self,
+        instance_ids: Iterable[str] | None = None,
+    ) -> dict[str, Any] | None:
+        """Serialize selected (or specified) pieces and internal connections for clipboard copy."""
+        target_ids = (
+            list(instance_ids) if instance_ids is not None else sorted(self._selected_piece_ids)
+        )
+        pieces: list[PlacedPiece] = []
+        seen: set[str] = set()
+        for iid in target_ids:
+            if iid in seen:
+                continue
+            piece = self._graph.get_piece(iid)
+            if piece is not None:
+                seen.add(iid)
+                pieces.append(piece)
+
+        if not pieces:
+            return None
+
+        cx = sum(p.position[0] for p in pieces) / len(pieces)
+        cy = sum(p.position[1] for p in pieces) / len(pieces)
+
+        serialized_pieces = [
+            {
+                "source_id": p.instance_id,
+                "part_number": p.part_number,
+                "system_id": p.system_id,
+                "brand_id": p.brand_id,
+                "offset": [p.position[0] - cx, p.position[1] - cy],
+                "rotation_deg": p.rotation_deg,
+                "is_flipped": p.is_flipped,
+                "z_index": p.z_index,
+            }
+            for p in pieces
+        ]
+
+        port_conns: list[list[str]] = []
+        seen_port_pairs: set[tuple[tuple[str, str], tuple[str, str]]] = set()
+        term_conns: list[list[str]] = []
+        seen_term_pairs: set[tuple[tuple[str, str, str], tuple[str, str, str]]] = set()
+
+        for piece in pieces:
+            for port_a, (other_id, port_b) in piece.connected_ports.items():
+                if other_id not in seen:
+                    continue
+                a_key = (piece.instance_id, port_a)
+                b_key = (other_id, port_b)
+                pair_key = (a_key, b_key) if a_key <= b_key else (b_key, a_key)
+                if pair_key not in seen_port_pairs:
+                    seen_port_pairs.add(pair_key)
+                    port_conns.append([piece.instance_id, port_a, other_id, port_b])
+
+            for term_a, (other_id, port_b, term_b) in piece.connected_terminals.items():
+                if other_id not in seen:
+                    continue
+                other = self._graph.get_piece(other_id)
+                if other is None:
+                    continue
+                recip = other.connected_terminals.get(term_b)
+                port_a = recip[1] if recip is not None else ""
+                a_tkey = (piece.instance_id, port_a, term_a)
+                b_tkey = (other_id, port_b, term_b)
+                tpair_key = (a_tkey, b_tkey) if a_tkey <= b_tkey else (b_tkey, a_tkey)
+                if tpair_key not in seen_term_pairs:
+                    seen_term_pairs.add(tpair_key)
+                    term_conns.append([piece.instance_id, port_a, term_a, other_id, port_b, term_b])
+
+        return {
+            "version": 1,
+            "centroid": [cx, cy],
+            "pieces": serialized_pieces,
+            "port_connections": port_conns,
+            "terminal_connections": term_conns,
+        }
+
+    def paste_pieces(
+        self,
+        payload: dict[str, Any],
+        anchor_pos: tuple[float, float],
+        *,
+        snap: bool | None = None,
+    ) -> list[PlacedPiece]:
+        """Instantiate clipboard ``payload`` at ``anchor_pos``, snapping to open ports if near."""
+        raw_pieces = payload.get("pieces", [])
+        if not isinstance(raw_pieces, list) or not raw_pieces:
+            return []
+
+        ax, ay = float(anchor_pos[0]), float(anchor_pos[1])
+        use_snap = self._snap_enabled if snap is None else bool(snap)
+
+        # Gather existing stationary open terminals BEFORE inserting new pieces
+        stationary_open_terms = (
+            self._graph.get_all_open_terminals(self.get_part_definition) if use_snap else []
+        )
+
+        new_pieces: list[PlacedPiece] = []
+        id_map: dict[str, str] = {}
+        for entry in raw_pieces:
+            if not isinstance(entry, dict):
+                continue
+            part_number = str(entry.get("part_number", "")).strip()
+            if not part_number or self.get_part_definition(part_number) is None:
+                continue
+            offset = entry.get("offset", [0.0, 0.0])
+            ox = float(offset[0]) if isinstance(offset, list) and len(offset) >= 2 else 0.0
+            oy = float(offset[1]) if isinstance(offset, list) and len(offset) >= 2 else 0.0
+            new_id = self._graph.next_instance_id()
+            source_id = str(entry.get("source_id", ""))
+            if source_id:
+                id_map[source_id] = new_id
+            new_pieces.append(
+                PlacedPiece(
+                    instance_id=new_id,
+                    part_number=part_number,
+                    system_id=str(entry.get("system_id", "")),
+                    brand_id=str(entry.get("brand_id", "")),
+                    position=(ax + ox, ay + oy),
+                    rotation_deg=float(entry.get("rotation_deg", 0.0)) % 360.0,
+                    is_flipped=bool(entry.get("is_flipped", False)),
+                    z_index=int(entry.get("z_index", 0)),
+                )
+            )
+
+        if not new_pieces:
+            return []
+
+        # Attempt magnetic port snapping of the pasted root piece against existing open ports
+        snap_cand: TerminalSnapCandidate | None = None
+        if use_snap and stationary_open_terms:
+            root = new_pieces[0]
+            root_def = self.get_part_definition(root.part_number)
+            if root_def is not None:
+                snap_cand = solve_terminal_snap_for_part(
+                    root_def,
+                    (ax, ay),
+                    stationary_open_terms,
+                    is_flipped=root.is_flipped,
+                    snap_threshold_mm=self._snap_threshold_mm,
+                )
+                if snap_cand is not None:
+                    old_rx, old_ry = root.position
+                    dtheta = (snap_cand.rotation_deg - root.rotation_deg) % 360.0
+                    rad = math.radians(dtheta)
+                    cos_a = math.cos(rad)
+                    sin_a = math.sin(rad)
+                    new_rx, new_ry = snap_cand.position
+                    for piece in new_pieces:
+                        rel_x = piece.position[0] - old_rx
+                        rel_y = piece.position[1] - old_ry
+                        rot_x = rel_x * cos_a - rel_y * sin_a
+                        rot_y = rel_x * sin_a + rel_y * cos_a
+                        piece.position = (new_rx + rot_x, new_ry + rot_y)
+                        piece.rotation_deg = (piece.rotation_deg + dtheta) % 360.0
+
+        for piece in new_pieces:
+            self._graph.add_piece(piece)
+
+        # Restore internal connections between pasted pieces
+        raw_tconns = payload.get("terminal_connections", [])
+        if isinstance(raw_tconns, list):
+            for conn in raw_tconns:
+                if isinstance(conn, list) and len(conn) == 6:
+                    src_a, port_a, term_a, src_b, port_b, term_b = (str(v) for v in conn)
+                    new_a = id_map.get(src_a)
+                    new_b = id_map.get(src_b)
+                    if new_a and new_b:
+                        self._graph.connect_terminals(new_a, port_a, term_a, new_b, port_b, term_b)
+
+        raw_pconns = payload.get("port_connections", [])
+        if isinstance(raw_pconns, list):
+            for conn in raw_pconns:
+                if isinstance(conn, list) and len(conn) == 4:
+                    src_a, port_a, src_b, port_b = (str(v) for v in conn)
+                    new_a = id_map.get(src_a)
+                    new_b = id_map.get(src_b)
+                    if new_a and new_b:
+                        self._graph.connect_ports(new_a, port_a, new_b, port_b)
+
+        # Wire external snapped terminals on the root piece
+        if snap_cand is not None:
+            root_id = new_pieces[0].instance_id
+            for mate in snap_cand.mated_terminals:
+                self._graph.connect_terminals(
+                    root_id,
+                    mate.candidate_port_id,
+                    mate.candidate_terminal_id,
+                    mate.target_instance_id,
+                    mate.target_port_id,
+                    mate.target_terminal_id,
+                )
+
+        # Advance Track Head to the last pasted piece's primary open exit port
+        last_piece = new_pieces[-1]
+        last_def = self.get_part_definition(last_piece.part_number)
+        if last_def is not None:
+            exclude = (
+                snap_cand.candidate_port_id
+                if (snap_cand is not None and len(new_pieces) == 1)
+                else None
+            )
+            self._advance_track_head_to_piece(last_piece, last_def, exclude_port_id=exclude)
+
+        new_ids = [p.instance_id for p in new_pieces]
+        self._selected_piece_ids = set(new_ids)
+        self._selected_piece_id = new_ids[0]
+        self._set_dirty(True)
+        self.selection_changed.emit(self._selected_piece_id)
+        self.circuit_changed.emit()
+        self._refresh_ghost_preview()
+        return new_pieces
+
     def new_track(self) -> None:
         """Reset the circuit graph, selection, Track Head, and document path."""
         self._graph.clear()
