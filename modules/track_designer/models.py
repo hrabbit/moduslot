@@ -101,6 +101,18 @@ class OpenPortInfo:
     world_normal: tuple[float, float]
 
 
+@dataclass(frozen=True)
+class OpenTerminalInfo:
+    """World-space descriptor for an unconnected Layer 2 ``SlotTerminal`` on a placed piece."""
+
+    instance_id: str
+    port_id: str
+    terminal_id: str
+    lane_index: int
+    world_pos: tuple[float, float]
+    world_normal: tuple[float, float]
+
+
 @dataclass
 class TrackHead:
     """Active directional building head located at a specific open port."""
@@ -124,6 +136,7 @@ class PlacedPiece:
     z_index: int = 0
     instance_id: str = field(default_factory=lambda: f"piece_{uuid.uuid4().hex[:8]}")
     connected_ports: dict[str, tuple[str, str]] = field(default_factory=dict)
+    connected_terminals: dict[str, tuple[str, str, str]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if isinstance(self.position, QPointF):
@@ -169,6 +182,10 @@ class PlacedPiece:
                 port_id: [other_id, other_port]
                 for port_id, (other_id, other_port) in self.connected_ports.items()
             },
+            "connected_terminals": {
+                term_id: [other_id, other_port, other_term]
+                for term_id, (other_id, other_port, other_term) in self.connected_terminals.items()
+            },
         }
 
     @classmethod
@@ -189,6 +206,17 @@ class PlacedPiece:
                 if isinstance(target, (list, tuple)) and len(target) == 2:
                     connected_ports[str(local_port)] = (str(target[0]), str(target[1]))
 
+        raw_term_conns = data.get("connected_terminals", {})
+        connected_terminals: dict[str, tuple[str, str, str]] = {}
+        if isinstance(raw_term_conns, dict):
+            for local_term, target in raw_term_conns.items():
+                if isinstance(target, (list, tuple)) and len(target) == 3:
+                    connected_terminals[str(local_term)] = (
+                        str(target[0]),
+                        str(target[1]),
+                        str(target[2]),
+                    )
+
         return cls(
             instance_id=str(data.get("instance_id") or f"piece_{uuid.uuid4().hex[:8]}"),
             part_number=str(data.get("part_number", "")),
@@ -199,6 +227,7 @@ class PlacedPiece:
             is_flipped=bool(data.get("is_flipped", False)),
             z_index=int(data.get("z_index", 0)),
             connected_ports=connected_ports,
+            connected_terminals=connected_terminals,
         )
 
 
@@ -240,25 +269,35 @@ class TrackCircuitGraph:
         return piece
 
     def remove_piece(self, instance_id: str) -> PlacedPiece | None:
-        """Remove ``instance_id`` and cleanly unlink any connected neighbor ports."""
+        """Remove ``instance_id`` and cleanly unlink any connected neighbor ports & terminals."""
         piece = self._pieces.pop(instance_id, None)
         if piece is None:
             return None
-        for other_id, other_port in list(piece.connected_ports.values()):
+        for local_port, (other_id, other_port) in list(piece.connected_ports.items()):
             other = self._pieces.get(other_id)
             if other is not None and other.connected_ports.get(other_port) == (
                 instance_id,
-                next(
-                    (
-                        lp
-                        for lp, target in piece.connected_ports.items()
-                        if target == (other_id, other_port)
-                    ),
-                    "",
-                ),
+                local_port,
             ):
                 del other.connected_ports[other_port]
+        for local_term, (other_id, _other_port, other_term) in list(
+            piece.connected_terminals.items()
+        ):
+            other = self._pieces.get(other_id)
+            if other is not None:
+                recip = other.connected_terminals.get(other_term)
+                if recip is not None and recip[0] == instance_id and recip[2] == local_term:
+                    del other.connected_terminals[other_term]
+        # Clean up any remaining dangling references on neighbors
+        for other in self._pieces.values():
+            for p_id, target in list(other.connected_ports.items()):
+                if target[0] == instance_id:
+                    del other.connected_ports[p_id]
+            for t_id, t_target in list(other.connected_terminals.items()):
+                if t_target[0] == instance_id:
+                    del other.connected_terminals[t_id]
         piece.connected_ports.clear()
+        piece.connected_terminals.clear()
         return piece
 
     def clear(self) -> None:
@@ -282,23 +321,165 @@ class TrackCircuitGraph:
         piece_b.connected_ports[port_b] = (instance_a, port_a)
         return True
 
-    def disconnect_port(self, instance_id: str, port_id: str) -> bool:
-        """Disconnect ``(instance_id, port_id)`` and its reciprocal mate."""
-        piece = self._pieces.get(instance_id)
-        if piece is None or port_id not in piece.connected_ports:
+    def connect_terminals(
+        self,
+        instance_a: str,
+        port_a: str,
+        terminal_a: str,
+        instance_b: str,
+        port_b: str,
+        terminal_b: str,
+    ) -> bool:
+        """Bidirectionally mate two discrete Layer 2 ``SlotTerminal`` pins."""
+        piece_a = self._pieces.get(instance_a)
+        piece_b = self._pieces.get(instance_b)
+        if piece_a is None or piece_b is None or instance_a == instance_b:
             return False
-        other_id, other_port = piece.connected_ports.pop(port_id)
-        other = self._pieces.get(other_id)
-        if other is not None and other.connected_ports.get(other_port) == (instance_id, port_id):
-            del other.connected_ports[other_port]
+        piece_a.connected_terminals[terminal_a] = (instance_b, port_b, terminal_b)
+        piece_b.connected_terminals[terminal_b] = (instance_a, port_a, terminal_a)
+        piece_a.connected_ports[port_a] = (instance_b, port_b)
+        piece_b.connected_ports[port_b] = (instance_a, port_a)
         return True
+
+    def disconnect_terminal(self, instance_id: str, terminal_id: str) -> bool:
+        """Disconnect a single discrete ``SlotTerminal`` and its reciprocal mate."""
+        piece = self._pieces.get(instance_id)
+        if piece is None or terminal_id not in piece.connected_terminals:
+            return False
+        other_id, other_port, other_term = piece.connected_terminals.pop(terminal_id)
+        other = self._pieces.get(other_id)
+        if other is not None:
+            recip = other.connected_terminals.get(other_term)
+            if recip is not None and recip[0] == instance_id and recip[2] == terminal_id:
+                local_port = recip[1]
+                del other.connected_terminals[other_term]
+                # Remove port-level entry if no remaining terminals on that port link to other
+                still_linked = any(
+                    t_other == other_id and t_oport == other_port
+                    for t_other, t_oport, _t_oterm in piece.connected_terminals.values()
+                )
+                if not still_linked and piece.connected_ports.get(local_port) == (
+                    other_id,
+                    other_port,
+                ):
+                    del piece.connected_ports[local_port]
+                other_still_linked = any(
+                    t_other == instance_id and t_oport == local_port
+                    for t_other, t_oport, _t_oterm in other.connected_terminals.values()
+                )
+                if not other_still_linked and other.connected_ports.get(other_port) == (
+                    instance_id,
+                    local_port,
+                ):
+                    del other.connected_ports[other_port]
+        return True
+
+    def disconnect_port(self, instance_id: str, port_id: str) -> bool:
+        """Disconnect ``(instance_id, port_id)`` and any reciprocal port/terminal mates."""
+        piece = self._pieces.get(instance_id)
+        if piece is None:
+            return False
+        removed = False
+        if port_id in piece.connected_ports:
+            other_id, other_port = piece.connected_ports.pop(port_id)
+            other = self._pieces.get(other_id)
+            if other is not None and other.connected_ports.get(other_port) == (
+                instance_id,
+                port_id,
+            ):
+                del other.connected_ports[other_port]
+            removed = True
+        for local_term, (other_id, _other_port, other_term) in list(
+            piece.connected_terminals.items()
+        ):
+            other = self._pieces.get(other_id)
+            if other is not None:
+                recip = other.connected_terminals.get(other_term)
+                if recip is not None and recip[0] == instance_id and recip[1] == port_id:
+                    del piece.connected_terminals[local_term]
+                    del other.connected_terminals[other_term]
+                    removed = True
+        return removed
+
+    def get_open_terminals(
+        self,
+        instance_id: str,
+        part_def: dict[str, Any] | None,
+    ) -> list[OpenTerminalInfo]:
+        """Return all unconnected Layer 2 ``SlotTerminal``s on ``instance_id`` in world space."""
+        piece = self._pieces.get(instance_id)
+        if piece is None or not isinstance(part_def, dict):
+            return []
+        raw_ports = part_def.get("ports", [])
+        if not isinstance(raw_ports, list):
+            return []
+
+        open_terms: list[OpenTerminalInfo] = []
+        for port in raw_ports:
+            if not isinstance(port, dict):
+                continue
+            port_id = str(port.get("port_id", "")).strip()
+            if not port_id:
+                continue
+            pos = port.get("position", {})
+            nrm = port.get("normal", {})
+            lx = float(pos.get("x", 0.0)) if isinstance(pos, dict) else 0.0
+            ly = float(pos.get("y", 0.0)) if isinstance(pos, dict) else 0.0
+            ndx = float(nrm.get("dx", 0.0)) if isinstance(nrm, dict) else 0.0
+            ndy = float(nrm.get("dy", -1.0)) if isinstance(nrm, dict) else -1.0
+            world_normal = piece.world_normal(ndx, ndy)
+
+            raw_terms = port.get("terminals", [])
+            if not isinstance(raw_terms, list) or not raw_terms:
+                continue
+
+            port_term_ids = [
+                str(t.get("terminal_id", f"{port_id}_L{idx}"))
+                for idx, t in enumerate(raw_terms)
+                if isinstance(t, dict)
+            ]
+            # Legacy compatibility: if connected_ports marks this port connected but
+            # zero terminal-level records exist for this port, treat all its terminals as mated.
+            has_term_records = any(tid in piece.connected_terminals for tid in port_term_ids)
+            if port_id in piece.connected_ports and not has_term_records:
+                continue
+
+            for idx, term in enumerate(raw_terms):
+                if not isinstance(term, dict):
+                    continue
+                tid = str(term.get("terminal_id", f"{port_id}_L{idx}"))
+                if tid in piece.connected_terminals:
+                    continue
+                lane_idx = int(term.get("lane_index", idx))
+                tpos = term.get("position", {})
+                tx = float(tpos.get("x", lx)) if isinstance(tpos, dict) else lx
+                ty = float(tpos.get("y", ly)) if isinstance(tpos, dict) else ly
+                open_terms.append(
+                    OpenTerminalInfo(
+                        instance_id=instance_id,
+                        port_id=port_id,
+                        terminal_id=tid,
+                        lane_index=lane_idx,
+                        world_pos=piece.world_point(tx, ty),
+                        world_normal=world_normal,
+                    )
+                )
+        return open_terms
+
+    def get_all_open_terminals(self, part_lookup: PartLookupFn) -> list[OpenTerminalInfo]:
+        """Return every unconnected Layer 2 ``SlotTerminal`` across the circuit graph."""
+        results: list[OpenTerminalInfo] = []
+        for instance_id, piece in self._pieces.items():
+            part_def = part_lookup(piece.part_number)
+            results.extend(self.get_open_terminals(instance_id, part_def))
+        return results
 
     def get_open_ports(
         self,
         instance_id: str,
         part_def: dict[str, Any] | None,
     ) -> list[OpenPortInfo]:
-        """Return all unconnected ports on ``instance_id`` in world coordinates."""
+        """Return all ports on ``instance_id`` that still have unconnected terminals."""
         piece = self._pieces.get(instance_id)
         if piece is None or not isinstance(part_def, dict):
             return []
@@ -311,8 +492,24 @@ class TrackCircuitGraph:
             if not isinstance(port, dict):
                 continue
             port_id = str(port.get("port_id", "")).strip()
-            if not port_id or port_id in piece.connected_ports:
+            if not port_id:
                 continue
+            raw_terms = port.get("terminals", [])
+            if isinstance(raw_terms, list) and raw_terms:
+                port_term_ids = [
+                    str(t.get("terminal_id", f"{port_id}_L{idx}"))
+                    for idx, t in enumerate(raw_terms)
+                    if isinstance(t, dict)
+                ]
+                has_term_records = any(tid in piece.connected_terminals for tid in port_term_ids)
+                if has_term_records:
+                    if all(tid in piece.connected_terminals for tid in port_term_ids):
+                        continue
+                elif port_id in piece.connected_ports:
+                    continue
+            elif port_id in piece.connected_ports:
+                continue
+
             pos = port.get("position", {})
             nrm = port.get("normal", {})
             lx = float(pos.get("x", 0.0)) if isinstance(pos, dict) else 0.0
@@ -348,7 +545,12 @@ class TrackCircuitGraph:
             current_id = queue.popleft()
             order.append(current_id)
             piece = self._pieces[current_id]
-            for other_id, _other_port in piece.connected_ports.values():
+            neighbors = [other_id for other_id, _other_port in piece.connected_ports.values()]
+            neighbors.extend(
+                other_id
+                for other_id, _other_port, _other_term in piece.connected_terminals.values()
+            )
+            for other_id in neighbors:
                 if other_id in self._pieces and other_id not in visited:
                     visited.add(other_id)
                     queue.append(other_id)

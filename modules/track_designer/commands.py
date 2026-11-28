@@ -9,7 +9,7 @@ from PySide6.QtGui import QUndoCommand
 
 from modules.track_designer.engine import TrackDesignerEngine
 from modules.track_designer.models import PlacedPiece
-from modules.track_designer.placement import GroupPortSnap
+from modules.track_designer.snapping import TerminalSnapCandidate
 
 
 class _TrackSnapshotCommand(QUndoCommand):
@@ -83,7 +83,7 @@ class MovePartsCommand(_TrackSnapshotCommand):
         dx: float,
         dy: float,
         *,
-        snap_match: GroupPortSnap | None = None,
+        snap_match: TerminalSnapCandidate | None = None,
     ) -> None:
         ids = list(instance_ids)
         label = "Move Piece" if len(ids) == 1 else f"Move {len(ids)} Pieces"

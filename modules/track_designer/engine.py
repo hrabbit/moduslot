@@ -14,22 +14,28 @@ from PySide6.QtCore import QObject, Signal
 
 from modules.track_designer.models import (
     OpenPortInfo,
+    OpenTerminalInfo,
     PlacedPiece,
     TrackCircuitGraph,
     TrackHead,
     compute_mated_transform,
 )
 from modules.track_designer.placement import (
-    GroupPortSnap,
     compute_strict_port_mating,
-    find_group_port_snap,
+    get_port_spec,
+)
+from modules.track_designer.snapping import (
+    DEFAULT_SNAP_THRESHOLD_MM,
+    DEFAULT_TERMINAL_TOLERANCE_MM,
+    TerminalSnapCandidate,
+    solve_terminal_snap_for_group,
+    solve_terminal_snap_for_part,
 )
 from slotforge.core.logger import get_logger
 from slotforge.modules.base import BaseEngine
 
 _logger = get_logger("modules.track_designer.engine")
 
-DEFAULT_SNAP_THRESHOLD_MM = 25.0
 DEFAULT_GRID_SPACING_MM = 50.0
 
 
@@ -43,6 +49,8 @@ class GhostPreview:
     rotation_deg: float
     is_flipped: bool
     snapped_port: OpenPortInfo | None = None
+    snap_candidate: TerminalSnapCandidate | None = None
+    snap_points: tuple[tuple[float, float], ...] = ()
 
 
 def _extract_port_local_pose(
@@ -447,6 +455,79 @@ class TrackDesignerEngine(BaseEngine):
                 best = open_port
         return best
 
+    def find_terminal_snap_for_part(
+        self,
+        part_number: str,
+        x: float,
+        y: float,
+        *,
+        is_flipped: bool | None = None,
+        max_distance_mm: float | None = None,
+        use_piece_position_distance: bool = False,
+    ) -> TerminalSnapCandidate | None:
+        """Solve Layer 2 discrete terminal snapping for ``part_number`` at ``(x, y)``."""
+        part_def = self.get_part_definition(part_number)
+        if part_def is None:
+            return None
+        flipped = self._candidate_flipped if is_flipped is None else bool(is_flipped)
+        threshold = self._snap_threshold_mm if max_distance_mm is None else float(max_distance_mm)
+        open_terminals = self._graph.get_all_open_terminals(self.get_part_definition)
+        return solve_terminal_snap_for_part(
+            part_def,
+            (float(x), float(y)),
+            open_terminals,
+            is_flipped=flipped,
+            snap_threshold_mm=threshold,
+            use_piece_position_distance=use_piece_position_distance,
+        )
+
+    def _connect_coinciding_terminals(
+        self,
+        piece_a: PlacedPiece,
+        part_a: dict[str, Any],
+        port_a_id: str,
+        piece_b: PlacedPiece,
+        part_b: dict[str, Any],
+        port_b_id: str,
+    ) -> list[tuple[float, float]]:
+        """Register all coinciding Layer 2 terminal pairs between two mated ports."""
+        spec_a = get_port_spec(part_a, port_a_id)
+        spec_b = get_port_spec(part_b, port_b_id)
+        if spec_a is None or spec_b is None:
+            self._graph.connect_ports(
+                piece_a.instance_id, port_a_id, piece_b.instance_id, port_b_id
+            )
+            return []
+
+        mated_points: list[tuple[float, float]] = []
+        used_b: set[str] = set()
+        for tid_a, _lane_a, (ax, ay) in spec_a.terminals:
+            if tid_a in piece_a.connected_terminals:
+                continue
+            wax, way = piece_a.world_point(ax, ay)
+            for tid_b, _lane_b, (bx, by) in spec_b.terminals:
+                if tid_b in used_b or tid_b in piece_b.connected_terminals:
+                    continue
+                wbx, wby = piece_b.world_point(bx, by)
+                if math.hypot(wax - wbx, way - wby) <= DEFAULT_TERMINAL_TOLERANCE_MM:
+                    used_b.add(tid_b)
+                    self._graph.connect_terminals(
+                        piece_a.instance_id,
+                        port_a_id,
+                        tid_a,
+                        piece_b.instance_id,
+                        port_b_id,
+                        tid_b,
+                    )
+                    mated_points.append((wax, way))
+                    break
+
+        if not mated_points:
+            self._graph.connect_ports(
+                piece_a.instance_id, port_a_id, piece_b.instance_id, port_b_id
+            )
+        return mated_points
+
     def _build_piece_for_head(
         self,
         part_def: dict[str, Any],
@@ -515,12 +596,28 @@ class TrackDesignerEngine(BaseEngine):
             )
             self._graph.add_piece(piece)
             if entry_port_id is not None:
-                self._graph.connect_ports(
-                    active_head.instance_id,
-                    active_head.port_id,
-                    piece.instance_id,
-                    entry_port_id,
+                anchor_piece = self._graph.get_piece(active_head.instance_id)
+                anchor_def = (
+                    self.get_part_definition(anchor_piece.part_number)
+                    if anchor_piece is not None
+                    else None
                 )
+                if anchor_piece is not None and anchor_def is not None:
+                    self._connect_coinciding_terminals(
+                        anchor_piece,
+                        anchor_def,
+                        active_head.port_id,
+                        piece,
+                        part_def,
+                        entry_port_id,
+                    )
+                else:
+                    self._graph.connect_ports(
+                        active_head.instance_id,
+                        active_head.port_id,
+                        piece.instance_id,
+                        entry_port_id,
+                    )
             self._advance_track_head_to_piece(piece, part_def, exclude_port_id=entry_port_id)
         else:
             # Canvas center fallback (0, 0) as root of a new track island
@@ -565,34 +662,36 @@ class TrackDesignerEngine(BaseEngine):
         system_id = str(part_def.get("system_id") or "")
         brand_id = str(part_def.get("brand_id") or "")
 
-        snap_port = self.find_nearest_open_port(x, y) if use_snap else None
-        if snap_port is not None:
-            pos, rot_deg, entry_port_id = self._build_piece_for_head(
-                part_def,
-                snap_port.world_pos,
-                snap_port.world_normal,
-                flipped,
-                anchor_instance_id=snap_port.instance_id,
-                anchor_port_id=snap_port.port_id,
-            )
+        snap_cand = (
+            self.find_terminal_snap_for_part(part_number, x, y, is_flipped=flipped)
+            if use_snap
+            else None
+        )
+        if snap_cand is not None:
             piece = PlacedPiece(
                 instance_id=self._graph.next_instance_id(),
                 part_number=canonical_part_num,
                 system_id=system_id,
                 brand_id=brand_id,
-                position=pos,
-                rotation_deg=rot_deg,
+                position=snap_cand.position,
+                rotation_deg=snap_cand.rotation_deg,
                 is_flipped=flipped,
             )
             self._graph.add_piece(piece)
-            if entry_port_id is not None:
-                self._graph.connect_ports(
-                    snap_port.instance_id,
-                    snap_port.port_id,
+            for mate in snap_cand.mated_terminals:
+                self._graph.connect_terminals(
                     piece.instance_id,
-                    entry_port_id,
+                    mate.candidate_port_id,
+                    mate.candidate_terminal_id,
+                    mate.target_instance_id,
+                    mate.target_port_id,
+                    mate.target_terminal_id,
                 )
-            self._advance_track_head_to_piece(piece, part_def, exclude_port_id=entry_port_id)
+            self._advance_track_head_to_piece(
+                piece,
+                part_def,
+                exclude_port_id=snap_cand.candidate_port_id,
+            )
         else:
             piece = PlacedPiece(
                 instance_id=self._graph.next_instance_id(),
@@ -653,11 +752,16 @@ class TrackDesignerEngine(BaseEngine):
             self._set_track_head(None)
 
     def _detach_external_connections(self, group_ids: set[str]) -> None:
-        """Unlink any port connections crossing between ``group_ids`` and unselected pieces."""
+        """Unlink any port or terminal connections crossing between ``group_ids`` and outside."""
         for iid in list(group_ids):
             piece = self._graph.get_piece(iid)
             if piece is None:
                 continue
+            for term_id, (other_id, _other_port, _other_term) in list(
+                piece.connected_terminals.items()
+            ):
+                if other_id not in group_ids:
+                    self._graph.disconnect_terminal(iid, term_id)
             for port_id, (other_id, _other_port) in list(piece.connected_ports.items()):
                 if other_id not in group_ids:
                     self._graph.disconnect_port(iid, port_id)
@@ -668,8 +772,8 @@ class TrackDesignerEngine(BaseEngine):
         dx: float = 0.0,
         dy: float = 0.0,
         max_distance_mm: float | None = None,
-    ) -> GroupPortSnap | None:
-        """Find a strict Layer 2 port-to-port snap for ``instance_ids`` offset by ``(dx, dy)``."""
+    ) -> TerminalSnapCandidate | None:
+        """Find a Layer 2 discrete terminal snap for ``instance_ids`` offset by ``(dx, dy)``."""
         if not self._snap_enabled:
             return None
         group = {iid for iid in instance_ids if self._graph.get_piece(iid) is not None}
@@ -677,61 +781,106 @@ class TrackDesignerEngine(BaseEngine):
             return None
 
         threshold = self._snap_threshold_mm if max_distance_mm is None else float(max_distance_mm)
-        moving_ports: list[OpenPortInfo] = []
-        stationary_ports: list[OpenPortInfo] = []
+        moving_pieces: list[tuple[PlacedPiece, dict[str, Any]]] = []
+        moving_terminals: list[OpenTerminalInfo] = []
+        stationary_terminals: list[OpenTerminalInfo] = []
 
         for iid, piece in self._graph.pieces.items():
             part_def = self.get_part_definition(piece.part_number)
             if part_def is None:
                 continue
+            if iid in group:
+                moving_pieces.append((piece, part_def))
+
             raw_ports = part_def.get("ports", [])
             if not isinstance(raw_ports, list):
                 continue
+
             for port in raw_ports:
                 if not isinstance(port, dict):
                     continue
                 port_id = str(port.get("port_id", "")).strip()
                 if not port_id:
                     continue
-                conn = piece.connected_ports.get(port_id)
-                if iid in group:
-                    # A port connected only to an external piece becomes open once dragged
-                    if conn is not None and conn[0] in group:
-                        continue
-                else:
-                    if conn is not None and conn[0] not in group:
-                        continue
                 pos = port.get("position", {})
                 nrm = port.get("normal", {})
                 lx = float(pos.get("x", 0.0)) if isinstance(pos, dict) else 0.0
                 ly = float(pos.get("y", 0.0)) if isinstance(pos, dict) else 0.0
                 ndx = float(nrm.get("dx", 0.0)) if isinstance(nrm, dict) else 0.0
                 ndy = float(nrm.get("dy", -1.0)) if isinstance(nrm, dict) else -1.0
-                wx, wy = piece.world_point(lx, ly)
                 wnx, wny = piece.world_normal(ndx, ndy)
-                if iid in group:
-                    moving_ports.append(
-                        OpenPortInfo(
-                            instance_id=iid,
-                            port_id=port_id,
-                            world_pos=(wx + dx, wy + dy),
-                            world_normal=(wnx, wny),
-                        )
-                    )
-                else:
-                    stationary_ports.append(
-                        OpenPortInfo(
-                            instance_id=iid,
-                            port_id=port_id,
-                            world_pos=(wx, wy),
-                            world_normal=(wnx, wny),
-                        )
-                    )
 
-        return find_group_port_snap(
-            moving_ports,
-            stationary_ports,
-            max_distance_mm=threshold,
+                raw_terms = port.get("terminals", [])
+                if not isinstance(raw_terms, list) or not raw_terms:
+                    continue
+
+                port_term_ids = [
+                    str(t.get("terminal_id", f"{port_id}_L{idx}"))
+                    for idx, t in enumerate(raw_terms)
+                    if isinstance(t, dict)
+                ]
+                has_term_records = any(tid in piece.connected_terminals for tid in port_term_ids)
+                port_conn = piece.connected_ports.get(port_id)
+
+                for idx, term in enumerate(raw_terms):
+                    if not isinstance(term, dict):
+                        continue
+                    tid = str(term.get("terminal_id", f"{port_id}_L{idx}"))
+                    lane_idx = int(term.get("lane_index", idx))
+                    term_conn = piece.connected_terminals.get(tid)
+
+                    if iid in group:
+                        # Connected internally to another piece in the same dragged group
+                        if term_conn is not None and term_conn[0] in group:
+                            continue
+                        if not has_term_records and port_conn is not None and port_conn[0] in group:
+                            continue
+                    else:
+                        # Stationary terminal connected to another stationary piece is unavailable
+                        if term_conn is not None and term_conn[0] not in group:
+                            continue
+                        if (
+                            not has_term_records
+                            and port_conn is not None
+                            and port_conn[0] not in group
+                        ):
+                            continue
+
+                    tpos = term.get("position", {})
+                    tx = float(tpos.get("x", lx)) if isinstance(tpos, dict) else lx
+                    ty = float(tpos.get("y", ly)) if isinstance(tpos, dict) else ly
+                    wx, wy = piece.world_point(tx, ty)
+
+                    if iid in group:
+                        moving_terminals.append(
+                            OpenTerminalInfo(
+                                instance_id=iid,
+                                port_id=port_id,
+                                terminal_id=tid,
+                                lane_index=lane_idx,
+                                world_pos=(wx + dx, wy + dy),
+                                world_normal=(wnx, wny),
+                            )
+                        )
+                    else:
+                        stationary_terminals.append(
+                            OpenTerminalInfo(
+                                instance_id=iid,
+                                port_id=port_id,
+                                terminal_id=tid,
+                                lane_index=lane_idx,
+                                world_pos=(wx, wy),
+                                world_normal=(wnx, wny),
+                            )
+                        )
+
+        return solve_terminal_snap_for_group(
+            moving_pieces,
+            moving_terminals,
+            stationary_terminals,
+            dx=dx,
+            dy=dy,
+            snap_threshold_mm=threshold,
         )
 
     def move_pieces(
@@ -740,9 +889,9 @@ class TrackDesignerEngine(BaseEngine):
         dx: float,
         dy: float,
         *,
-        snap_match: GroupPortSnap | None = None,
+        snap_match: TerminalSnapCandidate | None = None,
     ) -> bool:
-        """Translate all pieces in ``instance_ids`` by ``(dx, dy)`` and apply optional snap."""
+        """Translate ``instance_ids`` by ``(dx, dy)`` and apply optional Layer 2 terminal snap."""
         group = {iid for iid in instance_ids if self._graph.get_piece(iid) is not None}
         if not group:
             return False
@@ -757,18 +906,38 @@ class TrackDesignerEngine(BaseEngine):
             return False
 
         self._detach_external_connections(group)
-        for iid in group:
-            piece = self._graph.get_piece(iid)
+        if snap_match is not None and len(group) == 1:
+            sole_id = next(iter(group))
+            piece = self._graph.get_piece(sole_id)
             if piece is not None:
-                piece.position = (piece.position[0] + total_dx, piece.position[1] + total_dy)
+                piece.position = snap_match.position
+                piece.rotation_deg = snap_match.rotation_deg
+        else:
+            for iid in group:
+                piece = self._graph.get_piece(iid)
+                if piece is not None:
+                    piece.position = (piece.position[0] + total_dx, piece.position[1] + total_dy)
 
         if snap_match is not None:
-            self._graph.connect_ports(
-                snap_match.moving_instance_id,
-                snap_match.moving_port_id,
-                snap_match.target_port.instance_id,
-                snap_match.target_port.port_id,
-            )
+            if snap_match.mated_terminals:
+                for mate in snap_match.mated_terminals:
+                    cand_iid = mate.candidate_instance_id or snap_match.moving_instance_id
+                    if cand_iid:
+                        self._graph.connect_terminals(
+                            cand_iid,
+                            mate.candidate_port_id,
+                            mate.candidate_terminal_id,
+                            mate.target_instance_id,
+                            mate.target_port_id,
+                            mate.target_terminal_id,
+                        )
+            elif snap_match.moving_instance_id and snap_match.target_port is not None:
+                self._graph.connect_ports(
+                    snap_match.moving_instance_id,
+                    snap_match.candidate_port_id,
+                    snap_match.target_port.instance_id,
+                    snap_match.target_port.port_id,
+                )
 
         self._refresh_track_head_pose()
         self._set_dirty(True)
@@ -1063,8 +1232,9 @@ class TrackDesignerEngine(BaseEngine):
             return
 
         active_head = self._track_head
+        snap_points: tuple[tuple[float, float], ...] = ()
         if active_head is not None and self._graph.get_piece(active_head.instance_id) is not None:
-            pos, rot_deg, _entry = self._build_piece_for_head(
+            pos, rot_deg, entry_port_id = self._build_piece_for_head(
                 part_def,
                 active_head.world_pos,
                 active_head.world_normal,
@@ -1078,6 +1248,35 @@ class TrackDesignerEngine(BaseEngine):
                 world_pos=active_head.world_pos,
                 world_normal=active_head.world_normal,
             )
+            if entry_port_id is not None:
+                anchor_piece = self._graph.get_piece(active_head.instance_id)
+                anchor_def = (
+                    self.get_part_definition(anchor_piece.part_number)
+                    if anchor_piece is not None
+                    else None
+                )
+                if anchor_piece is not None and anchor_def is not None:
+                    spec_a = get_port_spec(anchor_def, active_head.port_id)
+                    spec_b = get_port_spec(part_def, entry_port_id)
+                    if spec_a is not None and spec_b is not None:
+                        temp_b = PlacedPiece(
+                            part_number=str(part_def.get("part_number") or ""),
+                            position=pos,
+                            rotation_deg=rot_deg,
+                            is_flipped=self._candidate_flipped,
+                        )
+                        pts: list[tuple[float, float]] = []
+                        for _tid_a, _la, (ax, ay) in spec_a.terminals:
+                            wax, way = anchor_piece.world_point(ax, ay)
+                            for _tid_b, _lb, (bx, by) in spec_b.terminals:
+                                wbx, wby = temp_b.world_point(bx, by)
+                                if (
+                                    math.hypot(wax - wbx, way - wby)
+                                    <= DEFAULT_TERMINAL_TOLERANCE_MM
+                                ):
+                                    pts.append((wax, way))
+                                    break
+                        snap_points = tuple(pts)
         else:
             pos = (0.0, 0.0)
             rot_deg = 0.0
@@ -1090,6 +1289,8 @@ class TrackDesignerEngine(BaseEngine):
             rotation_deg=rot_deg,
             is_flipped=self._candidate_flipped,
             snapped_port=snapped,
+            snap_candidate=None,
+            snap_points=snap_points,
         )
         self.ghost_preview_changed.emit(self._ghost_preview)
 
@@ -1108,19 +1309,26 @@ class TrackDesignerEngine(BaseEngine):
         part_def = self.get_part_definition(part_number)
         if part_def is None:
             return None
-        snap_port = self.find_nearest_open_port(x, y) if self._snap_enabled else None
-        if snap_port is not None:
-            pos, rot_deg, _entry = self._build_piece_for_head(
-                part_def,
-                snap_port.world_pos,
-                snap_port.world_normal,
-                self._candidate_flipped,
-                anchor_instance_id=snap_port.instance_id,
-                anchor_port_id=snap_port.port_id,
+        snap_cand = (
+            self.find_terminal_snap_for_part(
+                part_number,
+                x,
+                y,
+                is_flipped=self._candidate_flipped,
             )
+            if self._snap_enabled
+            else None
+        )
+        if snap_cand is not None:
+            pos = snap_cand.position
+            rot_deg = snap_cand.rotation_deg
+            snap_port = snap_cand.target_port
+            snap_points = snap_cand.snap_points
         else:
             pos = (float(x), float(y))
             rot_deg = 0.0
+            snap_port = None
+            snap_points = ()
 
         self._ghost_preview = GhostPreview(
             part_number=str(part_def.get("part_number") or part_number),
@@ -1129,6 +1337,8 @@ class TrackDesignerEngine(BaseEngine):
             rotation_deg=rot_deg,
             is_flipped=self._candidate_flipped,
             snapped_port=snap_port,
+            snap_candidate=snap_cand,
+            snap_points=snap_points,
         )
         self.ghost_preview_changed.emit(self._ghost_preview)
         return self._ghost_preview

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Sequence
 from typing import Any, override
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
@@ -53,7 +54,6 @@ from modules.track_designer.models import (
     TrackHead,
     transform_local_point,
 )
-from modules.track_designer.placement import GroupPortSnap
 from modules.track_designer.rotation_handle import (
     RotationHandleGeometry,
     compute_orbit_angle_deg,
@@ -62,6 +62,8 @@ from modules.track_designer.rotation_handle import (
     hit_test_rotation_handle,
     rotate_point_around,
 )
+from modules.track_designer.snap_indicator import SnapIndicatorItem
+from modules.track_designer.snapping import TerminalSnapCandidate
 from slotforge.core.i18n import get_i18n
 from slotforge.core.theme import ThemeManager, get_theme_manager
 
@@ -295,8 +297,9 @@ class TrackCanvas(QGraphicsView):
         self._space_pressed: bool = False
         self._pan_last_pos: QPointF | None = None
 
-        # Scene item registry synced with TrackCircuitGraph
+        # Scene item registries synced with TrackCircuitGraph and active snap candidates
         self._piece_items: dict[str, TrackPieceGraphicsItem] = {}
+        self._snap_indicator_items: list[SnapIndicatorItem] = []
 
         # Group drag state
         self._dragging_pieces: bool = False
@@ -304,7 +307,7 @@ class TrackCanvas(QGraphicsView):
         self._drag_start_scene_pos: QPointF | None = None
         self._drag_piece_ids: list[str] = []
         self._drag_delta: tuple[float, float] = (0.0, 0.0)
-        self._drag_snap_match: GroupPortSnap | None = None
+        self._drag_snap_match: TerminalSnapCandidate | None = None
 
         # Rubber-band selection state
         self._rubber_banding: bool = False
@@ -326,7 +329,7 @@ class TrackCanvas(QGraphicsView):
         self._engine.circuit_changed.connect(self._sync_scene_items)
         self._engine.track_head_changed.connect(self._schedule_redraw)
         self._engine.selection_changed.connect(self._sync_selection_state)
-        self._engine.ghost_preview_changed.connect(self._schedule_redraw)
+        self._engine.ghost_preview_changed.connect(self._on_ghost_preview_changed)
         self._theme_manager.theme_changed.connect(self._on_theme_changed)
 
         self._sync_scene_items()
@@ -357,6 +360,52 @@ class TrackCanvas(QGraphicsView):
     def piece_items(self) -> dict[str, TrackPieceGraphicsItem]:
         """Return the live ``instance_id -> TrackPieceGraphicsItem`` scene mapping."""
         return self._piece_items
+
+    @property
+    def snap_indicator_items(self) -> list[SnapIndicatorItem]:
+        """Return all active Layer 2 ``SnapIndicatorItem`` scene items."""
+        return list(self._snap_indicator_items)
+
+    def _sync_snap_indicators(
+        self,
+        snap_points: Sequence[tuple[float, float]] = (),
+        *,
+        snap_candidate: TerminalSnapCandidate | None = None,
+    ) -> None:
+        """Synchronize ``SnapIndicatorItem`` scene items strictly to mating terminal pins."""
+        for existing in self._snap_indicator_items:
+            self._scene.removeItem(existing)
+        self._snap_indicator_items.clear()
+
+        if snap_candidate is not None and snap_candidate.mated_terminals:
+            for mate in snap_candidate.mated_terminals:
+                indicator = SnapIndicatorItem(
+                    mate.world_pos[0],
+                    mate.world_pos[1],
+                    terminal_id=mate.target_terminal_id,
+                    port_id=mate.target_port_id,
+                    instance_id=mate.target_instance_id,
+                )
+                self._scene.addItem(indicator)
+                self._snap_indicator_items.append(indicator)
+            return
+
+        for wx, wy in snap_points:
+            indicator = SnapIndicatorItem(wx, wy)
+            self._scene.addItem(indicator)
+            self._snap_indicator_items.append(indicator)
+
+    def _on_ghost_preview_changed(self, ghost: GhostPreview | None = None) -> None:
+        if self._dragging_pieces and self._drag_snap_match is not None:
+            self.viewport().update()
+            return
+        if ghost is None:
+            self._sync_snap_indicators(())
+        elif ghost.snap_candidate is not None:
+            self._sync_snap_indicators(snap_candidate=ghost.snap_candidate)
+        else:
+            self._sync_snap_indicators(ghost.snap_points)
+        self.viewport().update()
 
     @property
     def rotation_preview_delta_deg(self) -> float | None:
@@ -614,7 +663,7 @@ class TrackCanvas(QGraphicsView):
             self._draw_rotation_ghost(painter, self._rotation_preview_delta_deg, tokens)
 
         if self._drag_snap_match is not None:
-            self._draw_snap_highlight(painter, self._drag_snap_match, tokens)
+            self._draw_drag_snap_ghost(painter, self._drag_snap_match, tokens)
 
         head = self._engine.track_head
         if head is not None:
@@ -692,51 +741,15 @@ class TrackCanvas(QGraphicsView):
                     painter.setPen(center_pen)
                     painter.drawPath(cpath)
 
-        # Layer 2: Open connection ports with outward normal vector & terminal pin markers
-        open_ports = self._engine.graph.get_open_ports(piece.instance_id, part_def)
-        open_port_ids = {p.port_id for p in open_ports}
-        raw_ports = part_def.get("ports", [])
-        if isinstance(raw_ports, list):
-            port_color = QColor("#F59E0B")
-            normal_pen = QPen(port_color, max(1.2, 1.5 / scale))
-            pin_radius = max(2.0, 3.0 / scale)
-            normal_len = max(14.0, 18.0 / scale)
-
-            for port in raw_ports:
-                if not isinstance(port, dict):
-                    continue
-                port_id = str(port.get("port_id", ""))
-                if port_id not in open_port_ids:
-                    continue
-                pos = port.get("position", {})
-                nrm = port.get("normal", {})
-                if isinstance(pos, dict) and isinstance(nrm, dict):
-                    wx, wy = piece.world_point(float(pos.get("x", 0.0)), float(pos.get("y", 0.0)))
-                    wnx, wny = piece.world_normal(
-                        float(nrm.get("dx", 0.0)), float(nrm.get("dy", -1.0))
-                    )
-                    painter.setPen(normal_pen)
-                    painter.drawLine(
-                        QPointF(wx, wy),
-                        QPointF(wx + wnx * normal_len, wy + wny * normal_len),
-                    )
-                    painter.setBrush(QBrush(port_color))
-                    painter.setPen(Qt.PenStyle.NoPen)
-                    painter.drawEllipse(QPointF(wx, wy), pin_radius, pin_radius)
-
-                terminals = port.get("terminals", [])
-                if isinstance(terminals, list):
-                    painter.setBrush(QBrush(QColor("#38BDF8")))
-                    painter.setPen(Qt.PenStyle.NoPen)
-                    for term in terminals:
-                        if isinstance(term, dict) and isinstance(term.get("position"), dict):
-                            tpos = term["position"]
-                            tx, ty = piece.world_point(
-                                float(tpos.get("x", 0.0)), float(tpos.get("y", 0.0))
-                            )
-                            painter.drawEllipse(
-                                QPointF(tx, ty), pin_radius * 0.75, pin_radius * 0.75
-                            )
+        # Layer 2: Open discrete SlotTerminal pins only (never roadbed centers / port origins)
+        open_terminals = self._engine.graph.get_open_terminals(piece.instance_id, part_def)
+        if open_terminals:
+            pin_radius = max(2.0, 2.8 / scale)
+            painter.setBrush(QBrush(QColor("#38BDF8")))
+            painter.setPen(Qt.PenStyle.NoPen)
+            for term in open_terminals:
+                tx, ty = term.world_pos
+                painter.drawEllipse(QPointF(tx, ty), pin_radius, pin_radius)
 
         painter.restore()
 
@@ -758,6 +771,41 @@ class TrackCanvas(QGraphicsView):
         painter.setBrush(QBrush(fill_color))
         painter.setPen(QPen(accent, 2.0 / scale, Qt.PenStyle.DashLine))
         painter.drawPolygon(poly)
+
+        # Render Layer 3 guide slot centerlines inside the ghost so slot alignment is obvious
+        slots = ghost.part_def.get("slots", [])
+        if isinstance(slots, list):
+            slot_color = QColor("#10B981") if ghost.snap_points else accent
+            slot_pen = QPen(slot_color, max(1.2, 1.5 / scale), Qt.PenStyle.DashLine)
+            tx, ty = ghost.position
+            for slot in slots:
+                if not isinstance(slot, dict):
+                    continue
+                center_pts, _l, _r = _sample_slot_polylines(slot, num_samples=24)
+                if len(center_pts) >= 2:
+                    cpath = QPainterPath()
+                    first = transform_local_point(
+                        center_pts[0][0],
+                        center_pts[0][1],
+                        tx,
+                        ty,
+                        ghost.rotation_deg,
+                        ghost.is_flipped,
+                    )
+                    cpath.moveTo(first[0], first[1])
+                    for lx, ly in center_pts[1:]:
+                        wx, wy = transform_local_point(
+                            lx,
+                            ly,
+                            tx,
+                            ty,
+                            ghost.rotation_deg,
+                            ghost.is_flipped,
+                        )
+                        cpath.lineTo(wx, wy)
+                    painter.setBrush(Qt.BrushStyle.NoBrush)
+                    painter.setPen(slot_pen)
+                    painter.drawPath(cpath)
         painter.restore()
 
     def _draw_rotation_ghost(
@@ -800,25 +848,53 @@ class TrackCanvas(QGraphicsView):
             painter.drawPolygon(rotated_poly)
         painter.restore()
 
-    def _draw_snap_highlight(
+    def _draw_drag_snap_ghost(
         self,
         painter: QPainter,
-        snap_match: GroupPortSnap,
+        snap_match: TerminalSnapCandidate,
         tokens: dict[str, str],
     ) -> None:
-        scale = max(self.zoom_factor, 1e-4)
-        tx, ty = snap_match.target_port.world_pos
-        accent = QColor(tokens.get("accent_electric", "#38BDF8"))
-        ring_r = max(10.0, 14.0 / scale)
+        """Render a semi-transparent ghost outline of dragged piece(s) locked to the snap pose."""
+        if not self._drag_piece_ids:
+            return
+        if len(self._drag_piece_ids) == 1:
+            piece = self._engine.graph.get_piece(self._drag_piece_ids[0])
+            if piece is None:
+                return
+            part_def = self._engine.get_part_definition(piece.part_number)
+            if part_def is None:
+                return
+            preview = GhostPreview(
+                part_number=piece.part_number,
+                part_def=part_def,
+                position=snap_match.position,
+                rotation_deg=snap_match.rotation_deg,
+                is_flipped=piece.is_flipped,
+                snap_candidate=snap_match,
+                snap_points=snap_match.snap_points,
+            )
+            self._draw_ghost_preview(painter, preview, tokens)
+            return
 
-        painter.save()
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(accent, 2.2 / scale))
-        painter.drawEllipse(QPointF(tx, ty), ring_r, ring_r)
-        painter.setBrush(QBrush(QColor("#10B981")))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawEllipse(QPointF(tx, ty), ring_r * 0.35, ring_r * 0.35)
-        painter.restore()
+        total_dx = self._drag_delta[0] + snap_match.delta[0]
+        total_dy = self._drag_delta[1] + snap_match.delta[1]
+        for iid in self._drag_piece_ids:
+            piece = self._engine.graph.get_piece(iid)
+            if piece is None:
+                continue
+            part_def = self._engine.get_part_definition(piece.part_number)
+            if part_def is None:
+                continue
+            preview = GhostPreview(
+                part_number=piece.part_number,
+                part_def=part_def,
+                position=(piece.position[0] + total_dx, piece.position[1] + total_dy),
+                rotation_deg=piece.rotation_deg,
+                is_flipped=piece.is_flipped,
+                snap_candidate=snap_match,
+                snap_points=snap_match.snap_points,
+            )
+            self._draw_ghost_preview(painter, preview, tokens)
 
     def _draw_rubber_band(
         self,
@@ -872,7 +948,7 @@ class TrackCanvas(QGraphicsView):
         instance_ids: list[str],
         dx: float,
         dy: float,
-        snap_match: GroupPortSnap | None,
+        snap_match: TerminalSnapCandidate | None,
     ) -> None:
         if self._undo_stack is not None:
             self._undo_stack.push(
@@ -1101,6 +1177,10 @@ class TrackCanvas(QGraphicsView):
                     dx=dx,
                     dy=dy,
                 )
+                if self._drag_snap_match is not None:
+                    self._sync_snap_indicators(snap_candidate=self._drag_snap_match)
+                else:
+                    self._sync_snap_indicators(())
                 self.viewport().update()
             event.accept()
             return
@@ -1181,6 +1261,7 @@ class TrackCanvas(QGraphicsView):
             self._drag_piece_ids = []
             self._drag_delta = (0.0, 0.0)
             self._drag_snap_match = None
+            self._sync_snap_indicators(())
             self.setCursor(Qt.CursorShape.ArrowCursor)
 
             if was_dragging and (abs(dx) > 1e-6 or abs(dy) > 1e-6 or snap_match is not None):

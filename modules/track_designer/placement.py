@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from modules.track_designer.models import (
-    OpenPortInfo,
     PlacedPiece,
     compute_mated_transform,
     transform_local_normal,
@@ -356,52 +355,3 @@ def verify_terminal_alignment(
         spec_b, piece_b.position[0], piece_b.position[1], piece_b.rotation_deg, piece_b.is_flipped
     )
     return _terminals_coincide(terms_a, terms_b, tolerance_mm=tolerance_mm)
-
-
-@dataclass(frozen=True)
-class GroupPortSnap:
-    """Magnetic Layer 2 port snap candidate between a dragged group and a stationary piece."""
-
-    moving_instance_id: str
-    moving_port_id: str
-    target_port: OpenPortInfo
-    delta: tuple[float, float]
-    distance_mm: float
-
-
-def find_group_port_snap(
-    moving_open_ports: list[OpenPortInfo],
-    stationary_open_ports: list[OpenPortInfo],
-    *,
-    max_distance_mm: float = 25.0,
-) -> GroupPortSnap | None:
-    """Find the closest Layer 2 port-to-port snap between a dragged group and stationary pieces.
-
-    Enforces strict Layer 2 port alignment: never snaps to bounding boxes, edges, or corners.
-    Requires opposing normals (or compatible translation) within ``max_distance_mm``.
-    """
-    best: GroupPortSnap | None = None
-    best_dist = float(max_distance_mm)
-
-    for m_port in moving_open_ports:
-        mx, my = m_port.world_pos
-        mnx, mny = m_port.world_normal
-        for t_port in stationary_open_ports:
-            tx, ty = t_port.world_pos
-            dist = math.hypot(tx - mx, ty - my)
-            if dist > best_dist:
-                continue
-            tnx, tny = t_port.world_normal
-            # Require opposing port normals (within ~30 deg tolerance for dragged groups)
-            dot = mnx * tnx + mny * tny
-            if dot > -0.866:
-                continue
-            best_dist = dist
-            best = GroupPortSnap(
-                moving_instance_id=m_port.instance_id,
-                moving_port_id=m_port.port_id,
-                target_port=t_port,
-                delta=(tx - mx, ty - my),
-                distance_mm=dist,
-            )
-    return best
