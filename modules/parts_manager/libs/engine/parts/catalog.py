@@ -1,69 +1,45 @@
-"""Part catalog registry, JSON serialization utility, and deterministic directory loader."""
+"""Generic part catalog JSON serialization utility and deterministic directory loader."""
 
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import re
-from typing import Iterable, List, Optional, Tuple
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Optional
 
 from slotcar_engine.core.schema import TrackPart, TrackSet
 from slotcar_engine.core.validator import SchemaError, TrackPartValidator, TrackSetValidator
-from slotcar_engine.parts.carrera import get_carrera_parts
-from slotcar_engine.parts.carrera_go import get_carrera_go_parts
-from slotcar_engine.parts.scalextric import get_scalextric_parts
-from slotcar_engine.parts.sets import get_benchmark_sets
-from slotcar_engine.parts.tomy_afx import get_tomy_afx_parts
 
 
-def part_sort_key(part: TrackPart) -> Tuple[str, str, str]:
+def part_sort_key(part: TrackPart) -> tuple[str, str, str]:
     """Deterministic ordering key: Brand -> Scale -> Part Number."""
     return (part.brand.lower(), part.scale.lower(), part.part_number.lower())
 
 
-def set_sort_key(track_set: TrackSet) -> Tuple[str, str, str]:
+def set_sort_key(track_set: TrackSet) -> tuple[str, str, str]:
     """Deterministic ordering key for sets: Brand -> Scale -> Set Number."""
     return (track_set.brand.lower(), track_set.scale.lower(), track_set.set_number.lower())
 
 
-def sort_parts_deterministic(parts: Iterable[TrackPart]) -> List[TrackPart]:
+def sort_parts_deterministic(parts: Iterable[TrackPart]) -> list[TrackPart]:
     """Return a deterministically sorted list of TrackParts."""
     return sorted(parts, key=part_sort_key)
 
 
-def sort_sets_deterministic(sets: Iterable[TrackSet]) -> List[TrackSet]:
+def sort_sets_deterministic(sets: Iterable[TrackSet]) -> list[TrackSet]:
     """Return a deterministically sorted list of TrackSets."""
     return sorted(sets, key=set_sort_key)
 
 
-def get_benchmark_parts() -> List[TrackPart]:
-    """Instantiate all benchmark archetype parts across 1:24, 1:32, 1:43, and 1:64 scales."""
-    parts = [
-        *get_carrera_parts(),
-        *get_carrera_go_parts(),
-        *get_scalextric_parts(),
-        *get_tomy_afx_parts(),
-    ]
-    return sort_parts_deterministic(parts)
-
-
 def _part_filename(part: TrackPart) -> str:
-    """Canonical filename for a part JSON file."""
-    if part.part_number.upper() in ("30365-A", "30365-B"):
-        return f"{part.part_number.upper()}.json"
-    if part.part_number.upper() in ("30373-A", "30373-B", "30373-C"):
-        return f"carrera_{part.part_number.lower().replace('-', '_')}.json"
-    if part.part_number.upper().startswith("AFX-"):
-        return f"{part.part_number.lower().replace('-', '_')}.json"
+    """Generic canonical filename for a part JSON file."""
+    brand_slug = re.sub(r"[^a-z0-9]+", "_", part.brand.lower()).strip("_") or "generic"
     if part.catalog_sku and part.subvariant_code:
         sku_slug = re.sub(r"[^a-z0-9]+", "_", part.catalog_sku.lower()).strip("_")
         var_slug = re.sub(r"[^a-z0-9]+", "_", part.subvariant_code.lower()).strip("_")
-        return f"{sku_slug}_{var_slug}.json"
-    if part.brand.lower() == "scalextric":
-        num_slug = re.sub(r"[^a-z0-9]+", "_", part.part_number.lower()).strip("_")
-        return f"{num_slug}.json"
-    brand_slug = re.sub(r"[^a-z0-9]+", "_", part.brand.lower()).strip("_")
-    num_slug = re.sub(r"[^a-z0-9]+", "_", part.part_number.lower()).strip("_")
+        return f"{brand_slug}_{sku_slug}_{var_slug}.json"
+    num_slug = re.sub(r"[^a-z0-9]+", "_", part.part_number.lower()).strip("_") or "part"
     return f"{brand_slug}_{num_slug}.json"
 
 
@@ -71,12 +47,12 @@ def export_parts_to_directory(
     parts: Iterable[TrackPart],
     output_dir: str | Path,
     validate: bool = True,
-) -> List[Path]:
+) -> list[Path]:
     """Validate and serialize TrackParts into individual schema-compliant JSON files."""
     out_path = Path(output_dir)
     out_path.mkdir(parents=True, exist_ok=True)
     validator = TrackPartValidator()
-    written: List[Path] = []
+    written: list[Path] = []
     for part in sort_parts_deterministic(parts):
         if validate:
             validator.validate_all(part, raise_on_error=True)
@@ -115,8 +91,8 @@ def load_part_from_file(
 
 def _set_filename(track_set: TrackSet) -> str:
     """Canonical filename for a TrackSet JSON file."""
-    brand_slug = re.sub(r"[^a-z0-9]+", "_", track_set.brand.lower()).strip("_")
-    num_slug = re.sub(r"[^a-z0-9]+", "_", track_set.set_number.lower()).strip("_")
+    brand_slug = re.sub(r"[^a-z0-9]+", "_", track_set.brand.lower()).strip("_") or "generic"
+    num_slug = re.sub(r"[^a-z0-9]+", "_", track_set.set_number.lower()).strip("_") or "set"
     return f"set_{brand_slug}_{num_slug}.json"
 
 
@@ -125,14 +101,14 @@ def export_catalog_to_directory(
     sets: Iterable[TrackSet],
     output_dir: str | Path,
     validate: bool = True,
-) -> Tuple[List[Path], List[Path]]:
+) -> tuple[list[Path], list[Path]]:
     """Validate and serialize both TrackParts and TrackSets into a directory."""
     parts_list = sort_parts_deterministic(parts)
     sets_list = sort_sets_deterministic(sets)
     written_parts = export_parts_to_directory(parts_list, output_dir, validate=validate)
     out_path = Path(output_dir)
     set_validator = TrackSetValidator()
-    written_sets: List[Path] = []
+    written_sets: list[Path] = []
     for tset in sets_list:
         if validate:
             set_validator.validate_set(tset, parts_list, raise_on_error=True)
@@ -146,7 +122,7 @@ def load_catalog_from_directory(
     directory_path: str | Path,
     part_validator: Optional[TrackPartValidator] = None,
     set_validator: Optional[TrackSetValidator] = None,
-) -> Tuple[List[TrackPart], List[TrackSet]]:
+) -> tuple[list[TrackPart], list[TrackSet]]:
     """Scan directory for all TrackPart and TrackSet JSON files, parse, cross-validate, and sort."""
     dir_path = Path(directory_path)
     if not dir_path.is_dir():
@@ -154,8 +130,8 @@ def load_catalog_from_directory(
 
     p_val = part_validator or TrackPartValidator()
     s_val = set_validator or TrackSetValidator()
-    parts: List[TrackPart] = []
-    sets: List[TrackSet] = []
+    parts: list[TrackPart] = []
+    sets: list[TrackSet] = []
 
     for json_file in sorted(dir_path.glob("*.json")):
         raw_text = json_file.read_text(encoding="utf-8")
@@ -166,7 +142,7 @@ def load_catalog_from_directory(
                 f"Malformed JSON in '{json_file}' at line {exc.lineno}, column {exc.colno}: {exc.msg}"
             ) from exc
 
-        if isinstance(data, dict) and data.get("entity_type") == "track_set":
+        if isinstance(data, dict) and data.get("entity_type") in {"set", "track_set"}:
             try:
                 tset = TrackSet.from_dict(data)
             except (ValueError, KeyError, TypeError) as exc:
@@ -190,7 +166,7 @@ def load_catalog_from_directory(
 def load_parts_from_directory(
     directory_path: str | Path,
     validator: Optional[TrackPartValidator] = None,
-) -> List[TrackPart]:
+) -> list[TrackPart]:
     """Scan a directory for TrackPart .json files (skipping TrackSet files), validate, and sort."""
     parts, _ = load_catalog_from_directory(directory_path, part_validator=validator)
     return parts

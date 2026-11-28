@@ -159,20 +159,21 @@ def test_two_tier_discovery_and_user_collision_namespacing(
     (user_parts_dir / "track" / "list.json").write_text("[1, 2, 3]", encoding="utf-8")
 
     new_count = engine.reload_catalog()
-    assert new_count == reindexed_counts[0] + 2
+    # CUSTOM_99 adds 1 new part; colliding 20577 cleanly overrides the bundled 20577
+    assert new_count == reindexed_counts[0] + 1
 
     user_custom = engine.get_part("CUSTOM_99")
     assert user_custom is not None
     assert user_custom["origin"] == "user"
 
-    user_collided = engine.get_part("user:20577")
-    assert user_collided is not None
-    assert user_collided["origin"] == "user"
-    assert user_collided["name"] == "User Custom 20577"
+    user_overridden = engine.get_part("20577")
+    assert user_overridden is not None
+    assert user_overridden["origin"] == "user"
+    assert user_overridden["name"] == "User Custom 20577"
 
     user_sets = engine.get_sets({"origin": "user"})
     assert len(user_sets) == 1
-    assert user_sets[0]["id"] == "user:30018"
+    assert user_sets[0]["id"] == "30018"
 
 
 def test_catalog_filtering_facets_and_selection(isolated_runtime_root: Path) -> None:

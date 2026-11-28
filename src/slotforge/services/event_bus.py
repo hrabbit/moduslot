@@ -22,6 +22,7 @@ class EventBus(QObject):
     ribbon_style_changed = Signal(str)
     toolbar_style_changed = Signal(str)
     document_state_changed = Signal()
+    log_emitted = Signal(str, str)
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)

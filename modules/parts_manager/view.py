@@ -1315,9 +1315,10 @@ class PartsManagerView(BaseView):
         self.action_export_pdf.setProperty("sf_icon_name", "file_export")
         self.action_export_pdf.triggered.connect(lambda: self.export_selected_part_pdf())
 
-        self.action_open_user_folder = QAction("Open User Parts Folder", self)
+        self.action_open_user_folder = QAction("Open User Catalog Folder", self)
         self.action_open_user_folder.setProperty("sf_icon_name", "file_open")
-        self.action_open_user_folder.triggered.connect(self.open_user_parts_folder)
+        self.action_open_user_folder.triggered.connect(self.open_user_catalog_folder)
+        self.action_open_user_catalog = self.action_open_user_folder
         self._apply_ribbon_icons()
         get_icon_manager().icons_updated.connect(self._apply_ribbon_icons)
 
@@ -1552,10 +1553,18 @@ class PartsManagerView(BaseView):
                     for part in hierarchy[brand][system_label][category]:
                         part_num = str(part.get("part_number", part.get("id", "")))
                         name = str(part.get("name", part_num))
-                        origin_tag = " [User]" if part.get("origin") == "user" else ""
+                        is_user = part.get("origin") == "user"
+                        origin_tag = " [ User ]" if is_user else ""
                         leaf = QTreeWidgetItem([f"{part_num} — {name}{origin_tag}"])
                         leaf.setData(0, Qt.ItemDataRole.UserRole, str(part["id"]))
                         leaf.setData(0, Qt.ItemDataRole.UserRole + 2, "part")
+                        leaf.setData(
+                            0,
+                            Qt.ItemDataRole.UserRole + 3,
+                            "user" if is_user else "bundled",
+                        )
+                        if is_user:
+                            leaf.setToolTip(0, "User-Defined Track Part")
                         cat_item.addChild(leaf)
                         if first_leaf is None:
                             first_leaf = leaf
@@ -1563,9 +1572,18 @@ class PartsManagerView(BaseView):
                     set_name = str(
                         track_set.get("name", track_set.get("set_number", track_set.get("id", "")))
                     )
-                    set_leaf = QTreeWidgetItem([f"Set: {set_name}"])
+                    is_user_set = track_set.get("origin") == "user"
+                    set_origin_tag = " [ User ]" if is_user_set else ""
+                    set_leaf = QTreeWidgetItem([f"Set: {set_name}{set_origin_tag}"])
                     set_leaf.setData(0, Qt.ItemDataRole.UserRole, f"set:{track_set['id']}")
                     set_leaf.setData(0, Qt.ItemDataRole.UserRole + 2, "set")
+                    set_leaf.setData(
+                        0,
+                        Qt.ItemDataRole.UserRole + 3,
+                        "user" if is_user_set else "bundled",
+                    )
+                    if is_user_set:
+                        set_leaf.setToolTip(0, "User-Defined Track Set")
                     system_item.addChild(set_leaf)
 
         self.catalog_tree.expandAll()
@@ -1943,11 +1961,15 @@ class PartsManagerView(BaseView):
                 )
         return errors
 
+    def open_user_catalog_folder(self) -> str:
+        """Ensure ``~/.slotforge/catalog/`` exists and open it in the system file manager."""
+        catalog_dir = self._parts_engine.ensure_user_catalog_directories()
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(catalog_dir)))
+        return str(catalog_dir)
+
     def open_user_parts_folder(self) -> str:
-        """Ensure the user parts directory exists and open it in the system file manager."""
-        user_dir = self._parts_engine.ensure_user_parts_directories()
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(user_dir)))
-        return str(user_dir)
+        """Backward-compatible alias opening the user catalog overlay directory."""
+        return self.open_user_catalog_folder()
 
     def export_selected_part_sheet(self) -> str | None:
         """Export the selected part's technical specification sheet as JSON."""

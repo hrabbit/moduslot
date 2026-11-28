@@ -42,6 +42,7 @@ def test_parts_manager_get_menu_actions_structure(
         file_labels = [a.text() for a in menu_actions["File"]]
         assert file_labels == [
             "Reload Catalog",
+            "Open User Catalog Folder",
             "Export as SlotForge part...",
             "Export as PDF...",
         ]
@@ -98,6 +99,7 @@ def test_main_window_injects_and_cleans_up_parts_manager_menus(
         pm_tools_texts = [a.text() for a in tools_menu.actions() if not a.isSeparator()]
 
         assert "Reload Catalog" in pm_file_texts
+        assert "Open User Catalog Folder" in pm_file_texts
         assert "Export as SlotForge part..." in pm_file_texts
         assert "Export as PDF..." in pm_file_texts
         # Exit stays at the very bottom of File menu

@@ -52,6 +52,11 @@ def get_documents_dir() -> Path:
     return get_runtime_root() / "documents"
 
 
+def get_catalog_dir() -> Path:
+    """Return the user catalog overlay root directory (``~/.slotforge/catalog/``)."""
+    return get_user_dir() / "catalog"
+
+
 def get_spaces_dir() -> Path:
     """Return ``~/.slotforge/documents/spaces/``, creating it if missing."""
     spaces_dir = get_documents_dir() / "spaces"

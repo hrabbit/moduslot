@@ -117,6 +117,7 @@ class PartsManagerModule(BaseModule):
         if isinstance(self._view, PartsManagerView):
             menus["File"] = [
                 self._view.action_reload_catalog,
+                self._view.action_open_user_catalog,
                 self._view.action_export_part,
                 self._view.action_export_pdf,
             ]
@@ -177,7 +178,7 @@ class PartsManagerModule(BaseModule):
 
     def create_engine(self) -> BaseEngine:
         """Instantiate the background ``PartsManagerEngine``."""
-        return PartsManagerEngine()
+        return PartsManagerEngine(event_bus=self._event_bus)
 
     def create_view(self, engine: BaseEngine) -> BaseView:
         """Instantiate ``PartsManagerView`` and its ``PartsSpecificationsDock``."""

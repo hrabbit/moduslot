@@ -11,6 +11,12 @@ from typing import Any
 
 from PySide6.QtCore import QObject, Signal
 
+from modules.parts_manager.catalog import (
+    ensure_user_catalog_directories,
+    get_bundled_catalog_root,
+    get_user_catalog_root,
+    scan_catalog_root,
+)
 from modules.parts_manager.geometry import (
     geometry_from_dict,
 )
@@ -26,6 +32,7 @@ from modules.parts_manager.validator import (
 from slotforge.core import paths
 from slotforge.core.logger import get_logger
 from slotforge.modules.base import BaseEngine
+from slotforge.services.event_bus import EventBus, get_event_bus
 
 _logger = get_logger("modules.parts_manager.engine")
 
@@ -168,6 +175,7 @@ class PartsManagerEngine(BaseEngine):
         user_parts_dir: Path | None = None,
         bundled_catalog_dir: Path | None = None,
         user_catalog_dir: Path | None = None,
+        event_bus: EventBus | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -175,6 +183,7 @@ class PartsManagerEngine(BaseEngine):
         self._user_parts_dir = user_parts_dir
         self._bundled_catalog_dir = bundled_catalog_dir
         self._user_catalog_dir = user_catalog_dir
+        self._event_bus = event_bus
         self._lock = threading.RLock()
 
         self._brands: dict[str, Brand] = {}
@@ -189,17 +198,26 @@ class PartsManagerEngine(BaseEngine):
         self._by_system_id: dict[str, list[str]] = {}
         self._by_category: dict[str, list[str]] = {}
 
+    def _emit_log(self, level: str, message: str) -> None:
+        """Log ``message`` and relay it over ``EventBus.log_emitted`` without crashing."""
+        if level == "error":
+            _logger.error(message)
+        else:
+            _logger.warning(message)
+        bus = self._event_bus if self._event_bus is not None else get_event_bus()
+        bus.log_emitted.emit(level, message)
+
     def get_bundled_catalog_dir(self) -> Path:
-        """Return the bundled v2.4 catalog root directory (brands/systems/parts)."""
+        """Return the bundled Spec v2.5 catalog root directory."""
         if self._bundled_catalog_dir is not None:
             return self._bundled_catalog_dir
-        return paths.get_bundled_modules_dir() / "parts_manager" / "catalog"
+        return get_bundled_catalog_root()
 
     def get_user_catalog_dir(self) -> Path:
-        """Return the user-extension v2.4 catalog root directory."""
+        """Return the user catalog overlay root directory (``~/.slotforge/catalog/``)."""
         if self._user_catalog_dir is not None:
             return self._user_catalog_dir
-        return paths.get_user_dir() / "modules" / "parts_manager" / "catalog"
+        return get_user_catalog_root()
 
     def get_bundled_parts_dir(self) -> Path:
         """Return the bundled factory parts directory."""
@@ -208,37 +226,42 @@ class PartsManagerEngine(BaseEngine):
         return paths.get_bundled_modules_dir() / "parts_manager" / "parts"
 
     def get_user_parts_dir(self) -> Path:
-        """Return the user-extension parts directory."""
+        """Return the legacy user-extension parts directory."""
         if self._user_parts_dir is not None:
             return self._user_parts_dir
         return paths.get_user_dir() / "modules" / "parts_manager" / "parts"
 
+    def ensure_user_catalog_directories(self) -> Path:
+        """Ensure ``~/.slotforge/catalog/{brands,systems,parts,assemblies,sets}`` exist."""
+        return ensure_user_catalog_directories(self.get_user_catalog_dir())
+
     def ensure_user_parts_directories(self) -> Path:
-        """Ensure user ``parts/`` and ``catalog/{brands,systems,parts}`` directories exist."""
+        """Ensure user catalog overlay tiers and legacy ``parts/`` subdirectories exist."""
+        user_catalog = self.ensure_user_catalog_directories()
+        (user_catalog / "parts" / "track").mkdir(parents=True, exist_ok=True)
+        (user_catalog / "parts" / "sets").mkdir(parents=True, exist_ok=True)
+
         user_root = self.get_user_parts_dir()
         (user_root / "track").mkdir(parents=True, exist_ok=True)
         (user_root / "sets").mkdir(parents=True, exist_ok=True)
-
-        user_catalog = self.get_user_catalog_dir()
-        (user_catalog / "brands").mkdir(parents=True, exist_ok=True)
-        (user_catalog / "systems").mkdir(parents=True, exist_ok=True)
-        (user_catalog / "sets").mkdir(parents=True, exist_ok=True)
-        (user_catalog / "parts" / "track").mkdir(parents=True, exist_ok=True)
-        (user_catalog / "parts" / "sets").mkdir(parents=True, exist_ok=True)
         return user_root
 
     def start(self) -> None:
-        """Index the catalog if empty and transition the engine to running state."""
+        """Ensure user catalog directories exist, index catalog if empty, and start engine."""
+        self.ensure_user_catalog_directories()
         if not self._parts:
             self.reload_catalog()
         super().start()
 
     def reload_catalog(self) -> int:
-        """Scan bundled/user catalogs, resolve 5-tier inheritance, emit ``catalog_reindexed``."""
+        """Scan bundled and user catalogs, validate foreign keys, and emit ``catalog_reindexed``."""
         bundled_catalog = self.get_bundled_catalog_dir()
         bundled_parts = self.get_bundled_parts_dir()
+        user_catalog = self.ensure_user_catalog_directories()
         user_parts = self.ensure_user_parts_directories()
-        user_catalog = self.get_user_catalog_dir()
+
+        bundled_scan = scan_catalog_root(bundled_catalog, origin="bundled")
+        user_scan = scan_catalog_root(user_catalog, origin="user")
 
         with self._lock:
             self._brands.clear()
@@ -251,20 +274,29 @@ class PartsManagerEngine(BaseEngine):
             self._by_system_id.clear()
             self._by_category.clear()
 
+            for scan_bundle in (bundled_scan, user_scan):
+                for bad_path, err_msg in scan_bundle.errors:
+                    self._emit_log(
+                        "warning",
+                        f"Skipping unreadable catalog JSON {bad_path}: {err_msg}",
+                    )
+
             # Tier 1: Brands (bundled then user overrides)
-            self._scan_brands(bundled_catalog / "brands")
-            self._scan_brands(user_catalog / "brands")
+            self._ingest_brands(bundled_scan.brands)
+            self._ingest_brands(user_scan.brands)
 
             # Tier 2: TrackSystems (bundled then user overrides)
-            self._scan_systems(bundled_catalog / "systems")
-            self._scan_systems(user_catalog / "systems")
+            self._ingest_systems(bundled_scan.systems)
+            self._ingest_systems(user_scan.systems)
 
-            # Tier 3–5: Parts, Assemblies, and Sets (bundled then user extensions)
-            self._scan_tier(bundled_catalog / "parts", origin="bundled")
-            self._scan_tier(bundled_catalog / "sets", origin="bundled")
+            # Tier 3–5: Bundled Parts, Assemblies, and Sets
+            for entry in (*bundled_scan.parts, *bundled_scan.assemblies, *bundled_scan.sets):
+                self._ingest_entity(entry.payload, json_path=entry.path, origin="bundled")
             self._scan_tier(bundled_parts, origin="bundled")
-            self._scan_tier(user_catalog / "parts", origin="user")
-            self._scan_tier(user_catalog / "sets", origin="user")
+
+            # Tier 3–5: User Parts, Assemblies, and Sets (override bundled IDs cleanly)
+            for entry in (*user_scan.parts, *user_scan.assemblies, *user_scan.sets):
+                self._ingest_entity(entry.payload, json_path=entry.path, origin="user")
             self._scan_tier(user_parts, origin="user")
 
             self._rebuild_indexes()
@@ -285,45 +317,37 @@ class PartsManagerEngine(BaseEngine):
         )
         return total_count
 
-    def _scan_brands(self, brands_dir: Path) -> None:
-        if not brands_dir.is_dir():
-            return
-        for json_path in sorted(brands_dir.glob("*.json")):
-            if not json_path.is_file():
-                continue
-            try:
-                raw = json.loads(json_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
-                _logger.warning("Skipping unreadable brand JSON %s: %s", json_path, exc)
-                continue
-            if not isinstance(raw, dict):
-                continue
-            errs = validate_brand(raw)
+    def _ingest_brands(self, entries: list[Any]) -> None:
+        for entry in entries:
+            errs = validate_brand(entry.payload)
             if errs:
-                _logger.warning("Skipping invalid brand JSON %s: %s", json_path, errs[0])
+                self._emit_log("warning", f"Skipping invalid brand JSON {entry.path}: {errs[0]}")
                 continue
-            brand = Brand.from_dict(raw)
+            brand = Brand.from_dict(entry.payload, origin=entry.origin)
             self._brands[brand.brand_id] = brand
 
-    def _scan_systems(self, systems_dir: Path) -> None:
-        if not systems_dir.is_dir():
-            return
-        for json_path in sorted(systems_dir.glob("*.json")):
-            if not json_path.is_file():
-                continue
-            try:
-                raw = json.loads(json_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
-                _logger.warning("Skipping unreadable TrackSystem JSON %s: %s", json_path, exc)
-                continue
-            if not isinstance(raw, dict):
-                continue
-            errs = validate_track_system(raw)
+    def _ingest_systems(self, entries: list[Any]) -> None:
+        for entry in entries:
+            errs = validate_track_system(entry.payload)
             if errs:
-                _logger.warning("Skipping invalid TrackSystem JSON %s: %s", json_path, errs[0])
+                self._emit_log(
+                    "warning", f"Skipping invalid TrackSystem JSON {entry.path}: {errs[0]}"
+                )
                 continue
-            system = TrackSystem.from_dict(raw)
+            system = TrackSystem.from_dict(entry.payload, origin=entry.origin)
+            if system.brand_id not in self._brands:
+                self._emit_log(
+                    "error",
+                    f"TrackSystem '{system.system_id}' ({entry.path.name}) references "
+                    f"unknown brand_id '{system.brand_id}'.",
+                )
             self._systems[system.system_id] = system
+
+    def _ingest_entity(self, raw: dict[str, Any], *, json_path: Path, origin: str) -> None:
+        if _is_track_set(raw):
+            self._register_set(raw, json_path=json_path, origin=origin)
+        else:
+            self._register_part(raw, json_path=json_path, origin=origin)
 
     def _scan_tier(self, root_dir: Path, *, origin: str) -> None:
         if not root_dir.is_dir():
@@ -336,17 +360,14 @@ class PartsManagerEngine(BaseEngine):
             try:
                 raw = json.loads(json_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError) as exc:
-                _logger.warning("Skipping unreadable part JSON %s: %s", json_path, exc)
+                self._emit_log("warning", f"Skipping unreadable part JSON {json_path}: {exc}")
                 continue
 
             if not isinstance(raw, dict):
-                _logger.warning("Skipping non-object JSON file %s", json_path)
+                self._emit_log("warning", f"Skipping non-object JSON file {json_path}")
                 continue
 
-            if _is_track_set(raw):
-                self._register_set(raw, json_path=json_path, origin=origin)
-            else:
-                self._register_part(raw, json_path=json_path, origin=origin)
+            self._ingest_entity(raw, json_path=json_path, origin=origin)
 
     def _resolve_brand_for_part(
         self,
@@ -388,6 +409,14 @@ class PartsManagerEngine(BaseEngine):
                 part["system_id"] = inferred
 
         system = self._systems.get(system_id) if system_id else None
+        if system_id and system is None:
+            entity_id = str(
+                part.get("id") or part.get("part_number") or part.get("set_number") or "unknown"
+            )
+            self._emit_log(
+                "error",
+                f"Catalog entity '{entity_id}' references unknown system_id '{system_id}'.",
+            )
         brand = self._resolve_brand_for_part(part, system)
 
         inherited_fields: list[str] = []
@@ -451,20 +480,12 @@ class PartsManagerEngine(BaseEngine):
             raw_id = json_path.stem
 
         part_id = raw_id
-        if part_id in self._parts:
-            if origin == "user":
-                candidate = f"user:{raw_id}"
-                suffix = 2
-                while candidate in self._parts:
-                    candidate = f"user:{raw_id}_{suffix}"
-                    suffix += 1
-                part_id = candidate
-            else:
-                brand_slug = _slugify(str(part.get("brand", "bundled")))
-                candidate = f"{brand_slug}:{raw_id}"
-                if candidate in self._parts:
-                    return
-                part_id = candidate
+        if part_id in self._parts and origin != "user":
+            brand_slug = _slugify(str(part.get("brand", "bundled")))
+            candidate = f"{brand_slug}:{raw_id}"
+            if candidate in self._parts:
+                return
+            part_id = candidate
 
         part["id"] = part_id
         part.setdefault("part_number", raw_id)
@@ -488,12 +509,9 @@ class PartsManagerEngine(BaseEngine):
             raw_id = json_path.stem
 
         set_id = raw_id
-        if set_id in self._sets:
-            if origin == "user":
-                set_id = f"user:{raw_id}"
-            else:
-                # Deduplicate identical bundled set JSONs present in both track/ and sets/.
-                return
+        if set_id in self._sets and origin != "user":
+            # Deduplicate identical bundled set JSONs present in both track/ and sets/.
+            return
 
         track_set["id"] = set_id
         track_set.setdefault("set_number", raw_id)

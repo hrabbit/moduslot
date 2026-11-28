@@ -39,6 +39,7 @@ class Brand:
     headquarters: str | None = None
     website: str | None = None
     ui_presentation: dict[str, Any] = field(default_factory=dict)
+    origin: str = "bundled"
 
     @property
     def primary_color(self) -> str:
@@ -59,7 +60,7 @@ class Brand:
         return str(val) if isinstance(val, str) and val.strip() else None
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> Brand:
+    def from_dict(cls, data: dict[str, Any], *, origin: str | None = None) -> Brand:
         """Deserialize a ``Brand`` instance from a v2.5 JSON dictionary."""
         ui_pres = data.get("ui_presentation")
         raw_tm = data.get("trademarks", [])
@@ -81,6 +82,7 @@ class Brand:
             ),
             website=(str(data["website"]).strip() if data.get("website") is not None else None),
             ui_presentation=copy.deepcopy(ui_pres) if isinstance(ui_pres, dict) else {},
+            origin=origin or str(data.get("origin", "bundled")),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -90,6 +92,7 @@ class Brand:
             "brand_id": self.brand_id,
             "name": self.name,
             "ui_presentation": copy.deepcopy(self.ui_presentation),
+            "origin": self.origin,
         }
         if self.company_name is not None:
             payload["company_name"] = self.company_name
@@ -114,9 +117,10 @@ class TrackSystem:
     system_types: list[str]
     geometry_defaults: dict[str, Any]
     electrical_baseline: dict[str, Any]
+    origin: str = "bundled"
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> TrackSystem:
+    def from_dict(cls, data: dict[str, Any], *, origin: str | None = None) -> TrackSystem:
         """Deserialize a ``TrackSystem`` instance from a v2.5 JSON dictionary."""
         raw_scales = data.get("scales", [])
         scales = (
@@ -141,6 +145,7 @@ class TrackSystem:
             system_types=system_types,
             geometry_defaults=copy.deepcopy(geom) if isinstance(geom, dict) else {},
             electrical_baseline=copy.deepcopy(elec) if isinstance(elec, dict) else {},
+            origin=origin or str(data.get("origin", "bundled")),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -154,6 +159,7 @@ class TrackSystem:
             "system_types": list(self.system_types),
             "geometry_defaults": copy.deepcopy(self.geometry_defaults),
             "electrical_baseline": copy.deepcopy(self.electrical_baseline),
+            "origin": self.origin,
         }
 
 
