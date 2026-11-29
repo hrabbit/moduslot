@@ -1,7 +1,7 @@
 {
   "schema_version": "2026-11-r1-draft.wip.1",
   "part_number": "30364",
-  "name": "Curved Lane Changer C1/60\u00b0 In-to-Out Right",
+  "name": "Curved Lane Changer C1/60° In-to-Out Right",
   "brand": "Carrera",
   "system_id": "carrera_standard_124_132",
   "scales": [
@@ -12,7 +12,7 @@
     "digital"
   ],
   "category": "Digital Curved Lane Changer",
-  "description": "Carrera Digital 124/132 2-piece compound Curved Lane Changer C1/60\u00b0 In-to-Out Right: 30364-A (345.0 mm straight with IR sensor at y=80 mm & flipper at y=140 mm) + 30364-B (Curve 1 60-degree crossover exit) joined at y=345.0 mm.",
+  "description": "Carrera Digital 124/132 2-piece compound Curved Lane Changer C1/60° In-to-Out Right: 30364-A (345.0 mm straight with IR sensor at y=80 mm & flipper at y=140 mm) + 30364-B (Curve 1 60-degree crossover exit) joined at y=345.0 mm.",
   "assembly_info": {
     "is_assembly": true,
     "sub_components": [
@@ -24,9 +24,9 @@
       },
       {
         "part_number": "30364-B",
-        "name": "Curve 1/60\u00b0 Crossover Exit",
+        "name": "Curve 1/60° Crossover Exit",
         "role": "exit_curve",
-        "dimensions": "Curve 1 60\u00b0 (R=250/349 mm)"
+        "dimensions": "Curve 1 60° (R=250/349 mm)"
       }
     ],
     "joint_offsets_y": [
@@ -246,14 +246,7 @@
     ],
     "width_mm": 198.0,
     "length_mm": 658.636,
-    "thickness_mm": 8.0,
-    "sweep_angle_deg": 60.0,
-    "finish": {
-      "material": "ABS-Polymer",
-      "color_hex": "#1E222A",
-      "texture": "textured_asphalt",
-      "grip_coefficient": 0.86
-    }
+    "sweep_angle_deg": 60.0
   },
   "ports": [
     {
@@ -356,12 +349,6 @@
           }
         ]
       },
-      "profile": {
-        "slot_width_mm": 3.0,
-        "slot_depth_mm": 8.0,
-        "rail_inset_mm": 12.0,
-        "rail_width_mm": 1.4
-      },
       "bidirectional": false
     },
     {
@@ -393,12 +380,6 @@
             "sweep_angle_deg": -60.0
           }
         ]
-      },
-      "profile": {
-        "slot_width_mm": 3.0,
-        "slot_depth_mm": 8.0,
-        "rail_inset_mm": 12.0,
-        "rail_width_mm": 1.4
       },
       "bidirectional": false
     },
@@ -440,12 +421,6 @@
             }
           }
         ]
-      },
-      "profile": {
-        "slot_width_mm": 3.0,
-        "slot_depth_mm": 8.0,
-        "rail_inset_mm": 12.0,
-        "rail_width_mm": 1.4
       },
       "bidirectional": false
     }

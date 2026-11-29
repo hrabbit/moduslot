@@ -104,14 +104,14 @@ def test_c8201_slot_tangent_c1_continuity_at_ports(tmp_path: Path) -> None:
 
 
 def test_c8201_slots_and_rails_strictly_inside_boundary_hull(tmp_path: Path) -> None:
-    """All interior sampled slot points and ±4.0 mm rails remain strictly inside Layer 1 hull."""
+    """All interior sampled slot points and ±3.0 mm rails remain strictly inside Layer 1 hull."""
     part = _load_c8201(tmp_path)
     poly = [(float(pt["x"]), float(pt["y"])) for pt in part["surface"]["boundary_polygon"]]
 
     for slot in part["slots"]:
         geom = geometry_from_dict(slot["geometry"])
         half_inset = 0.5 * float(slot["profile"]["rail_inset_mm"])
-        assert half_inset == pytest.approx(4.0, abs=1e-6)
+        assert half_inset == pytest.approx(3.0, abs=1e-6)
 
         # Sample interior parameter values t in (0, 1) (endpoints lie on the boundary mating faces)
         for i in range(1, 64):
@@ -135,7 +135,7 @@ def test_c8201_2d_and_track_canvas_arc_rendering(
     qtbot: QtBot,
     tmp_path: Path,
 ) -> None:
-    """Blueprint2DCanvas and TrackCanvas sample C8201 constant-radius Arc slots (±4 mm rails)."""
+    """Blueprint2DCanvas and TrackCanvas sample C8201 constant-radius Arc slots (±3 mm rails)."""
     part = _load_c8201(tmp_path)
 
     canvas_2d = Blueprint2DCanvas()
@@ -159,5 +159,5 @@ def test_c8201_2d_and_track_canvas_arc_rendering(
         cx, cy = center_pts[mid]
         lx, ly = left_pts[mid]
         rx, ry = right_pts[mid]
-        assert math.hypot(lx - cx, ly - cy) == pytest.approx(4.0, abs=1e-5)
-        assert math.hypot(rx - cx, ry - cy) == pytest.approx(4.0, abs=1e-5)
+        assert math.hypot(lx - cx, ly - cy) == pytest.approx(3.0, abs=1e-5)
+        assert math.hypot(rx - cx, ry - cy) == pytest.approx(3.0, abs=1e-5)

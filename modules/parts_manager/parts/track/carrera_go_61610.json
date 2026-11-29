@@ -1,7 +1,7 @@
 {
   "schema_version": "2.5",
   "part_number": "61610",
-  "name": "Curve R1 45\u00b0",
+  "name": "Curve R1 45°",
   "brand": "Carrera",
   "scales": [
     "1:43"
@@ -281,13 +281,7 @@
     "width_mm": 114.0,
     "length_mm": 134.303,
     "thickness_mm": 6.0,
-    "sweep_angle_deg": 45.0,
-    "finish": {
-      "material": "ABS-Polymer",
-      "color_hex": "#1E222A",
-      "texture": "textured_asphalt",
-      "grip_coefficient": 0.85
-    }
+    "sweep_angle_deg": 45.0
   },
   "ports": [
     {
@@ -374,12 +368,6 @@
         "start_angle_deg": 0.0,
         "sweep_angle_deg": 45.0
       },
-      "profile": {
-        "slot_width_mm": 2.0,
-        "slot_depth_mm": 5.5,
-        "rail_inset_mm": 8.0,
-        "rail_width_mm": 1.0
-      },
       "bidirectional": true
     },
     {
@@ -395,12 +383,6 @@
         "radius": 199.5,
         "start_angle_deg": 0.0,
         "sweep_angle_deg": 45.0
-      },
-      "profile": {
-        "slot_width_mm": 2.0,
-        "slot_depth_mm": 5.5,
-        "rail_inset_mm": 8.0,
-        "rail_width_mm": 1.0
       },
       "bidirectional": true
     }

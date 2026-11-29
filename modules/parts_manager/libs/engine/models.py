@@ -36,26 +36,53 @@ class Surface:
     finish: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> Surface:
+    def from_dict(
+        cls,
+        data: dict[str, Any],
+        *,
+        geometry_defaults: dict[str, Any] | None = None,
+    ) -> Surface:
+        defaults = geometry_defaults if isinstance(geometry_defaults, dict) else {}
         raw_poly = data.get("boundary_polygon", [])
         polygon = tuple(
             (float(pt["x"]), float(pt["y"]))
             for pt in raw_poly
             if isinstance(pt, dict) and "x" in pt and "y" in pt
         )
-        width = float(data.get("width_mm", data.get("track_width_mm", 0.0)))
+        raw_width = data.get(
+            "width_mm", data.get("track_width_mm", defaults.get("track_width_mm", 0.0))
+        )
+        width = float(raw_width)
+        raw_thickness = data.get(
+            "thickness_mm",
+            data.get("track_thickness_mm", defaults.get("track_thickness_mm", 8.0)),
+        )
         length_raw = data.get("length_mm")
         sweep_raw = data.get("sweep_angle_deg")
-        spacing_raw = data.get("lane_spacing_mm")
+        spacing_raw = data.get("lane_spacing_mm", defaults.get("lane_spacing_mm"))
         finish_raw = data.get("finish")
+        finish = copy.deepcopy(finish_raw) if isinstance(finish_raw, dict) else {}
+        sys_finish = defaults.get("surface_finish")
+        if isinstance(sys_finish, dict):
+            for key in ("material", "color_hex", "texture"):
+                if not finish.get(key) and key in sys_finish:
+                    finish[key] = sys_finish[key]
+            if (
+                "friction_coefficient" not in finish
+                and "grip_coefficient" not in finish
+                and "friction_coefficient" in sys_finish
+            ):
+                f_val = float(sys_finish["friction_coefficient"])
+                finish["friction_coefficient"] = f_val
+                finish["grip_coefficient"] = f_val
         return cls(
             boundary_polygon=polygon,
             width_mm=width,
-            thickness_mm=float(data.get("thickness_mm", 8.0)),
+            thickness_mm=float(raw_thickness),
             length_mm=float(length_raw) if length_raw is not None else None,
             sweep_angle_deg=float(sweep_raw) if sweep_raw is not None else None,
             lane_spacing_mm=float(spacing_raw) if spacing_raw is not None else None,
-            finish=copy.deepcopy(finish_raw) if isinstance(finish_raw, dict) else {},
+            finish=finish,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -125,9 +152,7 @@ class ConnectionPort:
         nrm = data.get("normal", {})
         raw_terms = data.get("terminals", [])
         terminals = tuple(
-            SlotTerminal.from_dict(term)
-            for term in raw_terms
-            if isinstance(term, dict)
+            SlotTerminal.from_dict(term) for term in raw_terms if isinstance(term, dict)
         )
         return cls(
             port_id=str(data.get("port_id", "")).strip(),
@@ -165,15 +190,39 @@ class SlotTrack:
     bidirectional: bool = True
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> SlotTrack:
+    def from_dict(
+        cls,
+        data: dict[str, Any],
+        *,
+        geometry_defaults: dict[str, Any] | None = None,
+    ) -> SlotTrack:
         geom = data.get("geometry")
         prof = data.get("profile")
+        profile = copy.deepcopy(prof) if isinstance(prof, dict) else {}
+        if isinstance(geometry_defaults, dict):
+            sys_slot_profile = geometry_defaults.get("slot_profile")
+            if isinstance(sys_slot_profile, dict):
+                if profile.get("slot_width_mm") is None and "slot_width_mm" in sys_slot_profile:
+                    profile["slot_width_mm"] = float(sys_slot_profile["slot_width_mm"])
+                if profile.get("slot_depth_mm") is None and "slot_depth_mm" in sys_slot_profile:
+                    profile["slot_depth_mm"] = float(sys_slot_profile["slot_depth_mm"])
+            sys_rails = geometry_defaults.get("conductor_rails")
+            if isinstance(sys_rails, dict):
+                if profile.get("rail_inset_mm") is None:
+                    raw_inset = sys_rails.get(
+                        "rail_inset_from_slot_edge_mm",
+                        sys_rails.get("rail_inset_mm"),
+                    )
+                    if raw_inset is not None:
+                        profile["rail_inset_mm"] = float(raw_inset)
+                if profile.get("rail_width_mm") is None and "rail_width_mm" in sys_rails:
+                    profile["rail_width_mm"] = float(sys_rails["rail_width_mm"])
         return cls(
             slot_id=str(data.get("slot_id", "")).strip(),
             start_terminal_id=str(data.get("start_terminal_id", "")).strip(),
             end_terminal_id=str(data.get("end_terminal_id", "")).strip(),
             geometry=copy.deepcopy(geom) if isinstance(geom, dict) else {},
-            profile=copy.deepcopy(prof) if isinstance(prof, dict) else {},
+            profile=profile,
             bidirectional=bool(data.get("bidirectional", True)),
         )
 
@@ -209,9 +258,13 @@ class ElectricalLayer:
         )
         return cls(
             is_power_feed=bool(data.get("is_power_feed", False)),
-            feed_type=(str(data["feed_type"]).strip() if data.get("feed_type") is not None else None),
+            feed_type=(
+                str(data["feed_type"]).strip() if data.get("feed_type") is not None else None
+            ),
             supply_voltage_v=(
-                float(data["supply_voltage_v"]) if data.get("supply_voltage_v") is not None else None
+                float(data["supply_voltage_v"])
+                if data.get("supply_voltage_v") is not None
+                else None
             ),
             max_current_a=(
                 float(data["max_current_a"]) if data.get("max_current_a") is not None else None
@@ -375,26 +428,52 @@ class TrackPart:
     origin: str = "bundled"
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any], *, origin: str | None = None) -> TrackPart:
+    def from_dict(
+        cls,
+        data: dict[str, Any],
+        *,
+        origin: str | None = None,
+        track_system: TrackSystem | None = None,
+    ) -> TrackPart:
+        geom_defaults = track_system.geometry_defaults if track_system is not None else None
         raw_surface = data.get("surface")
-        surface = Surface.from_dict(raw_surface) if isinstance(raw_surface, dict) else None
+        surface = (
+            Surface.from_dict(raw_surface, geometry_defaults=geom_defaults)
+            if isinstance(raw_surface, dict)
+            else None
+        )
         raw_ports = data.get("ports", [])
         ports = [ConnectionPort.from_dict(p) for p in raw_ports if isinstance(p, dict)]
         raw_slots = data.get("slots", [])
-        slots = [SlotTrack.from_dict(s) for s in raw_slots if isinstance(s, dict)]
+        slots = [
+            SlotTrack.from_dict(s, geometry_defaults=geom_defaults)
+            for s in raw_slots
+            if isinstance(s, dict)
+        ]
         raw_elec = data.get("electrical")
         electrical = ElectricalLayer.from_dict(raw_elec) if isinstance(raw_elec, dict) else None
         raw_scales = data.get("scales", [])
-        scales = (
-            _dedupe([str(s).strip() for s in raw_scales if str(s).strip()])
-            if isinstance(raw_scales, list) and raw_scales
-            else [str(data.get("scale", "1:32")).strip() or "1:32"]
-        )
+        if isinstance(raw_scales, list) and raw_scales:
+            scales = _dedupe([str(s).strip() for s in raw_scales if str(s).strip()])
+        elif "scale" in data and str(data["scale"]).strip():
+            scales = [str(data["scale"]).strip()]
+        elif track_system is not None and track_system.scales:
+            scales = list(track_system.scales)
+        else:
+            scales = ["1:32"]
         raw_types = data.get("system_types", [])
-        system_types = (
-            _dedupe([str(s).strip().lower() for s in raw_types if str(s).strip()])
-            if isinstance(raw_types, list) and raw_types
-            else [str(data.get("system_type", "analogue")).strip().lower() or "analogue"]
+        if isinstance(raw_types, list) and raw_types:
+            system_types = _dedupe([str(s).strip().lower() for s in raw_types if str(s).strip()])
+        elif "system_type" in data and str(data["system_type"]).strip():
+            system_types = [str(data["system_type"]).strip().lower()]
+        elif track_system is not None and track_system.system_types:
+            system_types = list(track_system.system_types)
+        else:
+            system_types = ["analogue"]
+        system_id = (
+            str(data["system_id"]).strip()
+            if data.get("system_id")
+            else (track_system.system_id if track_system is not None else None)
         )
         return cls(
             part_number=str(data.get("part_number") or data.get("id") or "UNKNOWN").strip(),
@@ -404,7 +483,7 @@ class TrackPart:
             scales=scales,
             system_types=system_types,
             schema_version=str(data.get("schema_version", SPEC_VERSION)),
-            system_id=(str(data["system_id"]).strip() if data.get("system_id") else None),
+            system_id=system_id,
             is_assembly=bool(data.get("is_assembly", False)),
             description=str(data.get("description", "")),
             surface=surface,
@@ -428,8 +507,14 @@ class Assembly(TrackPart):
     assembly_info: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any], *, origin: str | None = None) -> Assembly:
-        base = TrackPart.from_dict(data, origin=origin)
+    def from_dict(
+        cls,
+        data: dict[str, Any],
+        *,
+        origin: str | None = None,
+        track_system: TrackSystem | None = None,
+    ) -> Assembly:
+        base = TrackPart.from_dict(data, origin=origin, track_system=track_system)
         raw_info = data.get("assembly_info")
         return cls(
             part_number=base.part_number,

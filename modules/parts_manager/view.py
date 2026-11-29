@@ -1683,12 +1683,17 @@ class PartsManagerView(BaseView):
             length_str = f"{length_val:.1f} mm" if length_val > 0.0 else "—"
             sweep_str = "—"
 
-        thickness_mm = float(surface.get("thickness_mm", 8.0))
+        thickness_mm = float(surface.get("thickness_mm", surface.get("track_thickness_mm", 8.0)))
         poly = surface.get("boundary_polygon", [])
         vertex_count = len(poly) if isinstance(poly, list) else 0
         material = str(finish.get("material", "ABS-Polymer"))
         texture = str(finish.get("texture", "textured_asphalt"))
-        grip = float(finish.get("grip_coefficient", 0.85))
+        grip = float(
+            finish.get(
+                "friction_coefficient",
+                finish.get("grip_coefficient", surface.get("friction_coefficient", 0.85)),
+            )
+        )
 
         return [
             f"{width_mm:.1f} mm",

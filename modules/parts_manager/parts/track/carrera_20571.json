@@ -1,7 +1,7 @@
 {
   "schema_version": "2026-11-r1-draft.wip.1",
   "part_number": "20571",
-  "name": "Curve 1/60\u00b0",
+  "name": "Curve 1/60°",
   "brand": "Carrera",
   "system_id": "carrera_standard_124_132",
   "scales": [
@@ -283,14 +283,7 @@
     ],
     "width_mm": 198.0,
     "length_mm": 313.112,
-    "thickness_mm": 8.0,
-    "sweep_angle_deg": 60.0,
-    "finish": {
-      "material": "ABS-Polymer",
-      "color_hex": "#1E222A",
-      "texture": "textured_asphalt",
-      "grip_coefficient": 0.86
-    }
+    "sweep_angle_deg": 60.0
   },
   "ports": [
     {
@@ -377,12 +370,6 @@
         "start_angle_deg": 0.0,
         "sweep_angle_deg": 60.0
       },
-      "profile": {
-        "slot_width_mm": 3.0,
-        "slot_depth_mm": 8.0,
-        "rail_inset_mm": 12.0,
-        "rail_width_mm": 1.4
-      },
       "bidirectional": true
     },
     {
@@ -398,12 +385,6 @@
         "radius": 349.0,
         "start_angle_deg": 0.0,
         "sweep_angle_deg": 60.0
-      },
-      "profile": {
-        "slot_width_mm": 3.0,
-        "slot_depth_mm": 8.0,
-        "rail_inset_mm": 12.0,
-        "rail_width_mm": 1.4
       },
       "bidirectional": true
     }

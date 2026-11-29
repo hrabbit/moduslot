@@ -13,22 +13,32 @@
   "geometry_defaults": {
     "track_width_mm": 156.0,
     "lane_spacing_mm": 78.0,
-    "track_thickness_mm": 7.0,
+    "track_thickness_mm": 8.0,
     "slot_profile": {
       "slot_width_mm": 2.5,
       "slot_depth_mm": 7.0
     },
     "conductor_rails": {
       "rail_width_mm": 2.0,
-      "rail_inset_from_slot_edge_mm": 4.0,
+      "rail_inset_from_slot_edge_mm": 6.0,
       "material": "plated_steel"
+    },
+    "latch_mechanism": {
+      "type": "tab_and_socket",
+      "gender_pairing": "both"
+    },
+    "surface_finish": {
+      "material": "ABS-Polymer",
+      "color_hex": "#2B2B2B",
+      "texture": "textured_asphalt",
+      "friction_coefficient": 0.88
     }
   },
   "electrical_baseline": {
-    "nominal_supply_voltage_v": 15.0,
-    "max_recommended_current_a": 3.0,
+    "nominal_supply_voltage_v": 14.8,
     "linear_rail_resistance_ohms_per_m": 0.15,
-    "joint_contact_resistance_ohms": 0.020,
+    "joint_contact_resistance_ohms": 0.02,
+    "max_recommended_current_a": 3.0,
     "max_permissible_voltage_drop_v": 2.0
   }
 }

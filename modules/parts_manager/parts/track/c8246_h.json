@@ -36,13 +36,9 @@
     ],
     "width_mm": 156.0,
     "length_mm": 350.0,
-    "thickness_mm": 8.0,
     "sweep_angle_deg": null,
     "finish": {
-      "material": "ABS-Polymer",
-      "color_hex": "#1E222A",
-      "texture": "asphalt_hazard_chevron_left",
-      "grip_coefficient": 0.88
+      "texture": "asphalt_hazard_chevron_left"
     }
   },
   "ports": [
@@ -131,12 +127,6 @@
           "y": 350.0
         }
       },
-      "profile": {
-        "slot_width_mm": 3.2,
-        "slot_depth_mm": 7.0,
-        "rail_inset_mm": 6.0,
-        "rail_width_mm": 1.2
-      },
       "bidirectional": true
     },
     {
@@ -161,12 +151,6 @@
           "x": 117.0,
           "y": 350.0
         }
-      },
-      "profile": {
-        "slot_width_mm": 3.2,
-        "slot_depth_mm": 7.0,
-        "rail_inset_mm": 6.0,
-        "rail_width_mm": 1.2
       },
       "bidirectional": true
     }

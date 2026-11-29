@@ -20,7 +20,7 @@ from modules.parts_manager.catalog import (
 from modules.parts_manager.geometry import (
     geometry_from_dict,
 )
-from modules.parts_manager.models import Brand, TrackSystem
+from modules.parts_manager.models import Brand, TrackSystem, apply_system_defaults
 from modules.parts_manager.validator import (
     normalize_part_metadata,
     validate_assembly,
@@ -429,41 +429,7 @@ class PartsManagerEngine(BaseEngine):
                 part["system_types"] = list(system.system_types)
                 inherited_fields.append("system_types")
 
-            # Cascade Layer 1 tooling geometry defaults
-            surface = part.get("surface")
-            if isinstance(surface, dict):
-                geom_defaults = system.geometry_defaults
-                default_width = geom_defaults.get("track_width_mm")
-                if default_width is not None:
-                    if "track_width_mm" not in surface and "width_mm" not in surface:
-                        surface["track_width_mm"] = float(default_width)
-                        surface["width_mm"] = float(default_width)
-                        inherited_fields.append("surface.track_width_mm")
-                    elif "track_width_mm" not in surface:
-                        surface["track_width_mm"] = float(default_width)
-                        inherited_fields.append("surface.track_width_mm")
-
-                if "lane_spacing_mm" not in surface and "lane_spacing_mm" in geom_defaults:
-                    surface["lane_spacing_mm"] = float(geom_defaults["lane_spacing_mm"])
-                    inherited_fields.append("surface.lane_spacing_mm")
-
-                if "thickness_mm" not in surface and "track_thickness_mm" in geom_defaults:
-                    surface["thickness_mm"] = float(geom_defaults["track_thickness_mm"])
-                    inherited_fields.append("surface.thickness_mm")
-
-            # Cascade electrical simulation baseline
-            baseline = copy.deepcopy(system.electrical_baseline)
-            part_elec = part.get("electrical")
-            if isinstance(part_elec, dict) and "electrical_baseline_override" in part_elec:
-                override = part_elec["electrical_baseline_override"]
-                if isinstance(override, dict):
-                    baseline.update(override)
-            part["electrical_baseline"] = baseline
-            if "linear_rail_resistance_ohms_per_m" in baseline:
-                inherited_fields.append("electrical_baseline.linear_rail_resistance_ohms_per_m")
-            if "joint_contact_resistance_ohms" in baseline:
-                inherited_fields.append("electrical_baseline.joint_contact_resistance_ohms")
-
+            inherited_fields.extend(apply_system_defaults(part, system, scales=_item_scales(part)))
             part["resolved_system"] = system.to_dict()
 
         if brand is not None:

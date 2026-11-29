@@ -220,10 +220,8 @@
     ],
     "width_mm": 45.0,
     "length_mm": 308.27,
-    "thickness_mm": 8.0,
     "sweep_angle_deg": 45.0,
     "finish": {
-      "material": "ABS-Polymer",
       "color_hex": "#2B303A",
       "texture": "red_white_rumble_border",
       "grip_coefficient": 0.75

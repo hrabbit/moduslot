@@ -214,6 +214,190 @@ class ElectricalLayer:
         return payload
 
 
+def _resolve_nominal_voltage(
+    baseline: dict[str, Any],
+    scales: list[str],
+) -> float | None:
+    """Resolve scalar nominal supply voltage from ``electrical_baseline``."""
+    raw = baseline.get("nominal_supply_voltage_v")
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return float(raw)
+    if isinstance(raw, dict):
+        for scale in scales:
+            val = raw.get(scale)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return float(val)
+        for val in raw.values():
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return float(val)
+    return None
+
+
+def apply_system_defaults(
+    part: dict[str, Any],
+    track_system: TrackSystem,
+    *,
+    scales: list[str] | None = None,
+) -> list[str]:
+    """Cascade Tier 2 ``TrackSystem`` geometry & electrical defaults into ``part`` in-place.
+
+    Only fills missing or ``None`` attributes so explicit per-part physical overrides are
+    strictly preserved. Returns a list of inherited field paths for provenance tracking.
+    """
+    inherited: list[str] = []
+    geom_defaults = track_system.geometry_defaults
+    effective_scales = scales if scales is not None else list(track_system.scales)
+
+    # Layer 1: Surface dimensions, thickness, and finish
+    surface = part.get("surface")
+    if isinstance(surface, dict):
+        default_width = geom_defaults.get("track_width_mm")
+        if default_width is not None:
+            if surface.get("width_mm") is None and surface.get("track_width_mm") is None:
+                surface["track_width_mm"] = float(default_width)
+                surface["width_mm"] = float(default_width)
+                inherited.append("surface.track_width_mm")
+            elif surface.get("track_width_mm") is None and surface.get("width_mm") is not None:
+                surface["track_width_mm"] = float(surface["width_mm"])
+            elif surface.get("width_mm") is None and surface.get("track_width_mm") is not None:
+                surface["width_mm"] = float(surface["track_width_mm"])
+
+        if surface.get("lane_spacing_mm") is None and "lane_spacing_mm" in geom_defaults:
+            surface["lane_spacing_mm"] = float(geom_defaults["lane_spacing_mm"])
+            inherited.append("surface.lane_spacing_mm")
+
+        if surface.get("thickness_mm") is None:
+            if surface.get("track_thickness_mm") is not None:
+                surface["thickness_mm"] = float(surface["track_thickness_mm"])
+            elif "track_thickness_mm" in geom_defaults:
+                t_val = float(geom_defaults["track_thickness_mm"])
+                surface["thickness_mm"] = t_val
+                surface["track_thickness_mm"] = t_val
+                inherited.append("surface.thickness_mm")
+        elif surface.get("track_thickness_mm") is None:
+            surface["track_thickness_mm"] = float(surface["thickness_mm"])
+
+        sys_finish = geom_defaults.get("surface_finish")
+        if isinstance(sys_finish, dict):
+            raw_finish = surface.get("finish")
+            finish: dict[str, Any] = raw_finish if isinstance(raw_finish, dict) else {}
+            for key in ("material", "color_hex", "texture"):
+                if not finish.get(key) and key in sys_finish:
+                    finish[key] = sys_finish[key]
+                    inherited.append(f"surface.finish.{key}")
+
+            explicit_friction = surface.get("friction_coefficient")
+            if explicit_friction is None:
+                explicit_friction = finish.get("friction_coefficient")
+            if explicit_friction is None:
+                explicit_friction = finish.get("grip_coefficient")
+
+            if explicit_friction is None and "friction_coefficient" in sys_finish:
+                f_val = float(sys_finish["friction_coefficient"])
+                surface["friction_coefficient"] = f_val
+                finish["friction_coefficient"] = f_val
+                finish["grip_coefficient"] = f_val
+                inherited.append("surface.friction_coefficient")
+            elif explicit_friction is not None:
+                f_val = float(explicit_friction)
+                surface.setdefault("friction_coefficient", f_val)
+                finish.setdefault("friction_coefficient", f_val)
+                finish.setdefault("grip_coefficient", f_val)
+
+            if finish:
+                surface["finish"] = finish
+
+    # Layer 2: Port latch mechanism fallback
+    latch_defaults = geom_defaults.get("latch_mechanism")
+    if isinstance(latch_defaults, dict) and latch_defaults.get("gender_pairing"):
+        default_latch = str(latch_defaults["gender_pairing"])
+        ports = part.get("ports")
+        if isinstance(ports, list):
+            latch_inherited = False
+            for port in ports:
+                if isinstance(port, dict) and not port.get("latch_type"):
+                    port["latch_type"] = default_latch
+                    latch_inherited = True
+            if latch_inherited:
+                inherited.append("ports.latch_type")
+
+    # Layer 3: Guide slot profile & conductor rail inset fallback
+    sys_slot_profile = geom_defaults.get("slot_profile")
+    sys_rails = geom_defaults.get("conductor_rails")
+    slots = part.get("slots")
+    if isinstance(slots, list) and (
+        isinstance(sys_slot_profile, dict) or isinstance(sys_rails, dict)
+    ):
+        sw_inherited = False
+        sd_inherited = False
+        ri_inherited = False
+        rw_inherited = False
+        for slot in slots:
+            if not isinstance(slot, dict):
+                continue
+            profile = slot.get("profile")
+            if not isinstance(profile, dict):
+                profile = {}
+                slot["profile"] = profile
+
+            if isinstance(sys_slot_profile, dict):
+                if profile.get("slot_width_mm") is None and "slot_width_mm" in sys_slot_profile:
+                    profile["slot_width_mm"] = float(sys_slot_profile["slot_width_mm"])
+                    sw_inherited = True
+                if profile.get("slot_depth_mm") is None and "slot_depth_mm" in sys_slot_profile:
+                    profile["slot_depth_mm"] = float(sys_slot_profile["slot_depth_mm"])
+                    sd_inherited = True
+
+            if isinstance(sys_rails, dict):
+                if profile.get("rail_inset_mm") is None:
+                    raw_inset = sys_rails.get(
+                        "rail_inset_from_slot_edge_mm",
+                        sys_rails.get("rail_inset_mm"),
+                    )
+                    if raw_inset is not None:
+                        profile["rail_inset_mm"] = float(raw_inset)
+                        ri_inherited = True
+                if profile.get("rail_width_mm") is None and "rail_width_mm" in sys_rails:
+                    profile["rail_width_mm"] = float(sys_rails["rail_width_mm"])
+                    rw_inherited = True
+                if not profile.get("rail_material") and "material" in sys_rails:
+                    profile["rail_material"] = str(sys_rails["material"])
+
+        if sw_inherited:
+            inherited.append("slots.profile.slot_width_mm")
+        if sd_inherited:
+            inherited.append("slots.profile.slot_depth_mm")
+        if ri_inherited:
+            inherited.append("slots.profile.rail_inset_mm")
+        if rw_inherited:
+            inherited.append("slots.profile.rail_width_mm")
+
+    # Layer 4: Electrical baseline & power-feed attribute fallback
+    baseline = copy.deepcopy(track_system.electrical_baseline)
+    part_elec = part.get("electrical")
+    if isinstance(part_elec, dict):
+        override = part_elec.get("electrical_baseline_override")
+        if isinstance(override, dict):
+            baseline.update(override)
+        if part_elec.get("is_power_feed"):
+            if part_elec.get("supply_voltage_v") is None:
+                nom_v = _resolve_nominal_voltage(baseline, effective_scales)
+                if nom_v is not None:
+                    part_elec["supply_voltage_v"] = nom_v
+                    inherited.append("electrical.supply_voltage_v")
+            if part_elec.get("max_current_a") is None and "max_recommended_current_a" in baseline:
+                part_elec["max_current_a"] = float(baseline["max_recommended_current_a"])
+                inherited.append("electrical.max_current_a")
+
+    part["electrical_baseline"] = baseline
+    if "linear_rail_resistance_ohms_per_m" in baseline:
+        inherited.append("electrical_baseline.linear_rail_resistance_ohms_per_m")
+    if "joint_contact_resistance_ohms" in baseline:
+        inherited.append("electrical_baseline.joint_contact_resistance_ohms")
+
+    return inherited
+
+
 @dataclass
 class TrackPart:
     """Tier 3 Atomic TrackPart model with system inheritance and Layer 4 electricals."""
@@ -284,27 +468,31 @@ class TrackPart:
         )
 
         raw_electrical = data.get("electrical")
+        electrical_dict: dict[str, Any] | None = None
         electrical: ElectricalLayer | None = None
         if isinstance(raw_electrical, ElectricalLayer):
             electrical = copy.deepcopy(raw_electrical)
         elif isinstance(raw_electrical, dict):
-            electrical = ElectricalLayer.from_dict(raw_electrical)
+            electrical_dict = copy.deepcopy(raw_electrical)
 
         surface = (
             copy.deepcopy(data.get("surface", {})) if isinstance(data.get("surface"), dict) else {}
         )
+        ports = copy.deepcopy(data.get("ports", [])) if isinstance(data.get("ports"), list) else []
+        slots = copy.deepcopy(data.get("slots", [])) if isinstance(data.get("slots"), list) else []
+
         if track_system is not None:
-            geom_defaults = track_system.geometry_defaults
-            if "width_mm" not in surface and "track_width_mm" not in surface:
-                if "track_width_mm" in geom_defaults:
-                    surface["track_width_mm"] = float(geom_defaults["track_width_mm"])
-                    surface["width_mm"] = float(geom_defaults["track_width_mm"])
-            elif "track_width_mm" not in surface and "width_mm" in surface:
-                surface["track_width_mm"] = surface["width_mm"]
-            if "thickness_mm" not in surface and "track_thickness_mm" in geom_defaults:
-                surface["thickness_mm"] = float(geom_defaults["track_thickness_mm"])
-            if "lane_spacing_mm" not in surface and "lane_spacing_mm" in geom_defaults:
-                surface["lane_spacing_mm"] = float(geom_defaults["lane_spacing_mm"])
+            cascade_target: dict[str, Any] = {
+                "surface": surface,
+                "ports": ports,
+                "slots": slots,
+            }
+            if electrical_dict is not None:
+                cascade_target["electrical"] = electrical_dict
+            apply_system_defaults(cascade_target, track_system, scales=scales)
+
+        if electrical is None and electrical_dict is not None:
+            electrical = ElectricalLayer.from_dict(electrical_dict)
 
         return cls(
             part_number=part_number,
@@ -322,12 +510,8 @@ class TrackPart:
                 str(data["qualified_id"]) if data.get("qualified_id") is not None else None
             ),
             surface=surface,
-            ports=copy.deepcopy(data.get("ports", []))
-            if isinstance(data.get("ports"), list)
-            else [],
-            slots=copy.deepcopy(data.get("slots", []))
-            if isinstance(data.get("slots"), list)
-            else [],
+            ports=ports,
+            slots=slots,
             interaction=copy.deepcopy(data.get("interaction", {"sensors": [], "switches": []}))
             if isinstance(data.get("interaction"), dict)
             else {"sensors": [], "switches": []},

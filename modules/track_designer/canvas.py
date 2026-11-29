@@ -123,7 +123,7 @@ def _sample_slot_polylines(
         return [], [], []
 
     profile = slot.get("profile", {})
-    inset = float(profile.get("rail_inset_mm", 8.0)) if isinstance(profile, dict) else 8.0
+    inset = float(profile.get("rail_inset_mm", 6.0)) if isinstance(profile, dict) else 6.0
     half_inset = 0.5 * inset
 
     center: list[tuple[float, float]] = []

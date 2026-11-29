@@ -21,15 +21,25 @@
     },
     "conductor_rails": {
       "rail_width_mm": 1.0,
-      "rail_inset_from_slot_edge_mm": 4.0,
+      "rail_inset_from_slot_edge_mm": 8.0,
       "material": "plated_steel"
+    },
+    "latch_mechanism": {
+      "type": "clip_lock",
+      "gender_pairing": "both"
+    },
+    "surface_finish": {
+      "material": "ABS-Polymer",
+      "color_hex": "#1E222A",
+      "texture": "textured_asphalt",
+      "friction_coefficient": 0.85
     }
   },
   "electrical_baseline": {
     "nominal_supply_voltage_v": 14.8,
     "max_recommended_current_a": 0.7,
     "linear_rail_resistance_ohms_per_m": 0.24,
-    "joint_contact_resistance_ohms": 0.030,
+    "joint_contact_resistance_ohms": 0.03,
     "max_permissible_voltage_drop_v": 2.0
   }
 }
