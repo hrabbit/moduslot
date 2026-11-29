@@ -144,6 +144,13 @@ class TrackDesignerModule(BaseModule):
             return []
         return [
             {
+                "title": "Tools",
+                "actions": [
+                    self._view.action_select_tool,
+                    self._view.action_measure_tool,
+                ],
+            },
+            {
                 "title": "View",
                 "actions": [
                     self._view.action_grid,
@@ -170,6 +177,9 @@ class TrackDesignerModule(BaseModule):
         selector = self._view.ensure_space_selector()
         selector.refresh_spaces()
         return [
+            self._view.action_select_tool,
+            self._view.action_measure_tool,
+            make_toolbar_separator(self._view),
             self._view.action_grid,
             self._view.action_snap,
             make_toolbar_separator(self._view),

@@ -9,7 +9,7 @@ from typing import override
 
 import shiboken6
 from PySide6.QtCore import QFileSystemWatcher, QSize, Qt
-from PySide6.QtGui import QAction, QKeySequence, QShowEvent, QUndoStack
+from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShowEvent, QUndoStack
 from PySide6.QtWidgets import (
     QFileDialog,
     QMessageBox,
@@ -29,6 +29,7 @@ from modules.track_designer.commands import (
 from modules.track_designer.dock import TrackPropertiesDock
 from modules.track_designer.engine import DEFAULT_GRID_SPACING_MM, TrackDesignerEngine
 from modules.track_designer.palette import PartsPaletteWidget
+from modules.track_designer.ruler_tool import ToolMode
 from modules.track_designer.space_selector import SpaceUnderlaySelector
 from slotforge.core import paths
 from slotforge.core.config import get_config_manager
@@ -164,6 +165,9 @@ class TrackDesignerView(BaseView):
         # Sync dirty state with shell window title via EventBus
         self._td_engine.dirty_changed.connect(self._emit_document_state)
         self.canvas.grid_toggled.connect(self.action_grid.setChecked)
+        self.canvas.tool_mode_changed.connect(self._on_canvas_tool_mode_changed)
+        self.canvas.measurement_status_changed.connect(self._on_measurement_status_changed)
+        self._event_bus.units_changed.connect(self._on_units_changed)
 
     def _create_actions(self) -> None:
         i18n = get_i18n()
@@ -236,6 +240,53 @@ class TrackDesignerView(BaseView):
         )
         self.action_snap.setProperty("sf_icon_name", "tool_snap")
         self.action_snap.toggled.connect(self._td_engine.set_snap_enabled)
+
+        # Mutually exclusive canvas tool mode actions (Select / Measure)
+        self.tool_action_group = QActionGroup(self)
+        self.tool_action_group.setExclusive(True)
+
+        self.action_select_tool = QAction(
+            i18n.tr("track_designer.toolbar.select", default="Select"),
+            self,
+        )
+        self.action_select_tool.setObjectName("action_select_tool")
+        self.action_select_tool.setCheckable(True)
+        self.action_select_tool.setChecked(True)
+        self.action_select_tool.setToolTip(
+            i18n.tr(
+                "track_designer.toolbar.select_tooltip",
+                default="Select, drag, and rotate track pieces (Esc)",
+            )
+        )
+        self.action_select_tool.setProperty("sf_icon_name", "tool_select")
+        self.action_select_tool.triggered.connect(
+            lambda _checked=False: self.canvas.set_tool_mode(ToolMode.SELECT)
+        )
+        self.tool_action_group.addAction(self.action_select_tool)
+        self.addAction(self.action_select_tool)
+
+        self.action_measure_tool = QAction(
+            i18n.tr("track_designer.toolbar.measure", default="Measure (M)"),
+            self,
+        )
+        self.action_measure_tool.setObjectName("action_measure_tool")
+        self.action_measure_tool.setCheckable(True)
+        self.action_measure_tool.setChecked(False)
+        self.action_measure_tool.setShortcut(QKeySequence(Qt.Key.Key_M))
+        self.action_measure_tool.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.action_measure_tool.setToolTip(
+            i18n.tr(
+                "track_designer.toolbar.measure_tooltip",
+                default=(
+                    "Measure Distance & Clearance (M) — Snap to ports, pieces, walls, "
+                    "or grid. Hold Shift for angle constraint."
+                ),
+            )
+        )
+        self.action_measure_tool.setProperty("sf_icon_name", "tool_ruler")
+        self.action_measure_tool.toggled.connect(self._on_measure_action_toggled)
+        self.tool_action_group.addAction(self.action_measure_tool)
+        self.addAction(self.action_measure_tool)
 
         self.action_center = QAction(
             i18n.tr("track_designer.toolbar.center", default="Center on Track"),
@@ -381,6 +432,8 @@ class TrackDesignerView(BaseView):
             return
         icon_size = QSize(BUTTON_BAR_ICON_SIZE)
         for action in (
+            self.action_select_tool,
+            self.action_measure_tool,
             self.action_grid,
             self.action_snap,
             self.action_zoom_fit,
@@ -424,6 +477,44 @@ class TrackDesignerView(BaseView):
     def zoom_to_fit(self) -> None:
         """Zoom the canvas viewport to fit all placed track parts."""
         self.canvas.zoom_to_fit()
+
+    def _on_measure_action_toggled(self, checked: bool) -> None:
+        """Toggle canvas between ``ToolMode.MEASURE`` and ``ToolMode.SELECT``."""
+        target_mode = ToolMode.MEASURE if checked else ToolMode.SELECT
+        if self.canvas.tool_mode != target_mode:
+            self.canvas.set_tool_mode(target_mode)
+
+    def _on_canvas_tool_mode_changed(self, mode: object) -> None:
+        """Keep toolbar tool-group checked state synchronized with ``TrackCanvas.tool_mode``."""
+        if not shiboken6.isValid(self):
+            return
+        is_measure = mode == ToolMode.MEASURE
+        self.action_measure_tool.blockSignals(True)
+        self.action_select_tool.blockSignals(True)
+        self.action_measure_tool.setChecked(is_measure)
+        self.action_select_tool.setChecked(not is_measure)
+        self.action_measure_tool.blockSignals(False)
+        self.action_select_tool.blockSignals(False)
+
+    def _on_measurement_status_changed(self, text: str) -> None:
+        """Stream live ruler measurement telemetry to the main status bar."""
+        if not shiboken6.isValid(self):
+            return
+        if text:
+            self._event_bus.status_badge_updated.emit("Status", text)
+        else:
+            self._event_bus.status_badge_updated.emit("", "Ready")
+
+    def _on_units_changed(self, _unit_system: str) -> None:
+        """Refresh active ruler overlay and status telemetry when unit preference changes."""
+        if not shiboken6.isValid(self):
+            return
+        if self.canvas.ruler_overlay is not None:
+            self.canvas.ruler_overlay.update()
+            status_text = self.canvas.ruler_tool.status_text()
+            if status_text:
+                self._event_bus.status_badge_updated.emit("Status", status_text)
+            self.canvas.viewport().update()
 
     def _set_watched_underlay(self, space_path: Path | None) -> None:
         """Update the active underlay path, mtime snapshot, and ``QFileSystemWatcher``."""

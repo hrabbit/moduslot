@@ -67,6 +67,12 @@ from modules.track_designer.rotation_handle import (
     hit_test_rotation_handle,
     rotate_point_around,
 )
+from modules.track_designer.ruler_overlay import (
+    DEFAULT_RULER_ACCENT,
+    RulerOverlayItem,
+    format_distance,
+)
+from modules.track_designer.ruler_tool import RulerTool, ToolMode
 from modules.track_designer.snap_indicator import SnapIndicatorItem
 from modules.track_designer.snapping import TerminalSnapCandidate
 from modules.track_designer.space_selector import (
@@ -267,6 +273,8 @@ class TrackCanvas(QGraphicsView):
 
     grid_toggled = Signal(bool)
     zoom_changed = Signal(float)
+    tool_mode_changed = Signal(object)
+    measurement_status_changed = Signal(str)
 
     def __init__(
         self,
@@ -341,6 +349,11 @@ class TrackCanvas(QGraphicsView):
         self._space_hole_items: list[QGraphicsPolygonItem] = []
         self._overhanging_piece_ids: set[str] = set()
 
+        # Interactive CAD Ruler / Measurement Tool state
+        self._tool_mode: ToolMode = ToolMode.SELECT
+        self._ruler_tool: RulerTool = RulerTool()
+        self._ruler_overlay: RulerOverlayItem | None = None
+
         # Initial scale: 0.35 px/mm so standard 345mm straights are crisp and readable
         self.scale(0.35, 0.35)
         self.centerOn(0.0, 0.0)
@@ -384,6 +397,110 @@ class TrackCanvas(QGraphicsView):
     def snap_indicator_items(self) -> list[SnapIndicatorItem]:
         """Return all active Layer 2 ``SnapIndicatorItem`` scene items."""
         return list(self._snap_indicator_items)
+
+    @property
+    def tool_mode(self) -> ToolMode:
+        """Return the active interactive canvas ``ToolMode`` (``SELECT`` or ``MEASURE``)."""
+        return self._tool_mode
+
+    @property
+    def ruler_tool(self) -> RulerTool:
+        """Return the CAD ``RulerTool`` controller."""
+        return self._ruler_tool
+
+    @property
+    def ruler_overlay(self) -> RulerOverlayItem | None:
+        """Return the active ``RulerOverlayItem`` on the scene, or ``None``."""
+        return self._ruler_overlay
+
+    def _default_cursor_for_mode(self) -> Qt.CursorShape:
+        if self._space_pressed:
+            return Qt.CursorShape.OpenHandCursor
+        if self._tool_mode == ToolMode.MEASURE:
+            return Qt.CursorShape.CrossCursor
+        return Qt.CursorShape.ArrowCursor
+
+    def _apply_mode_cursor(self) -> None:
+        cursor = self._default_cursor_for_mode()
+        self.setCursor(cursor)
+        self.viewport().setCursor(cursor)
+
+    def _ensure_ruler_overlay(self) -> RulerOverlayItem:
+        if self._ruler_overlay is None:
+            tokens = self._theme_manager.get_tokens()
+            accent = tokens.get("accent_primary", DEFAULT_RULER_ACCENT)
+            self._ruler_overlay = RulerOverlayItem(accent_color=accent)
+            self._scene.addItem(self._ruler_overlay)
+        elif self._ruler_overlay.scene() is not self._scene:
+            self._scene.addItem(self._ruler_overlay)
+        return self._ruler_overlay
+
+    def _sync_ruler_overlay(self) -> None:
+        origin = self._ruler_tool.origin
+        target = self._ruler_tool.target
+        last_snap = self._ruler_tool.last_snap
+
+        if origin is not None and target is not None:
+            overlay = self._ensure_ruler_overlay()
+            overlay.set_points(origin, target)
+            if last_snap is not None and last_snap.snapped:
+                overlay.set_snap_indicator(last_snap.point, last_snap.source)
+            else:
+                overlay.set_snap_indicator(None)
+            self.measurement_status_changed.emit(self._ruler_tool.status_text())
+        elif self._tool_mode == ToolMode.MEASURE:
+            if last_snap is not None and last_snap.snapped:
+                overlay = self._ensure_ruler_overlay()
+                overlay.set_points(None, None)
+                overlay.set_snap_indicator(last_snap.point, last_snap.source)
+            elif self._ruler_overlay is not None:
+                self._ruler_overlay.clear()
+            if last_snap is not None:
+                pt = last_snap.point
+                x_txt = format_distance(pt.x())
+                y_txt = format_distance(pt.y())
+                self.measurement_status_changed.emit(f"📏 X: {x_txt} | Y: {y_txt}")
+        self.viewport().update()
+
+    def clear_ruler_measurement(self) -> None:
+        """Clear any active or pinned ruler measurement and remove its scene overlay."""
+        self._ruler_tool.cancel()
+        if self._ruler_overlay is not None:
+            if self._ruler_overlay.scene() is self._scene:
+                self._scene.removeItem(self._ruler_overlay)
+            self._ruler_overlay = None
+        self.measurement_status_changed.emit("")
+        self.viewport().update()
+
+    def set_tool_mode(self, mode: ToolMode) -> None:
+        """Switch canvas interaction mode between ``ToolMode.SELECT`` and ``ToolMode.MEASURE``."""
+        if not isinstance(mode, ToolMode):
+            mode = ToolMode(str(mode))
+        if mode == self._tool_mode:
+            self._apply_mode_cursor()
+            return
+
+        self._tool_mode = mode
+        if mode == ToolMode.MEASURE:
+            self._dragging_pieces = False
+            self._drag_press_view_pos = None
+            self._drag_start_scene_pos = None
+            self._rubber_banding = False
+            self._rotating_handle = False
+            self._ensure_ruler_overlay()
+            self._apply_mode_cursor()
+        else:
+            self.clear_ruler_measurement()
+            self._apply_mode_cursor()
+
+        self.tool_mode_changed.emit(self._tool_mode)
+        self.viewport().update()
+
+    def cancel_ruler_mode(self) -> None:
+        """Cancel any active/pinned measurement and return to ``ToolMode.SELECT``."""
+        self.clear_ruler_measurement()
+        if self._tool_mode != ToolMode.SELECT:
+            self.set_tool_mode(ToolMode.SELECT)
 
     @property
     def space_underlay(self) -> SpaceUnderlayData | None:
@@ -461,6 +578,20 @@ class TrackCanvas(QGraphicsView):
             self._space_hole_items.append(hole_item)
 
         self._style_space_underlay_items()
+
+    def set_space_underlay_data(self, underlay: SpaceUnderlayData | None) -> bool:
+        """Apply an in-memory ``SpaceUnderlayData`` directly onto the canvas."""
+        if underlay is None or not underlay.is_valid:
+            self._space_underlay = None
+            self._clear_space_underlay_items()
+            self._overhanging_piece_ids.clear()
+            self.viewport().update()
+            return underlay is None
+        self._space_underlay = underlay
+        self._rebuild_space_underlay_items()
+        self._recompute_space_overhangs()
+        self.viewport().update()
+        return True
 
     def set_space_underlay(self, space_path: Path | None) -> bool:
         """Load and render a Space boundary underlay, or clear when ``space_path`` is None."""
@@ -755,6 +886,9 @@ class TrackCanvas(QGraphicsView):
 
     def _on_theme_changed(self, *_args: object) -> None:
         self._style_space_underlay_items()
+        if self._ruler_overlay is not None:
+            tokens = self._theme_manager.get_tokens()
+            self._ruler_overlay.set_accent_color(tokens.get("accent_primary", DEFAULT_RULER_ACCENT))
         self.viewport().update()
 
     # ------------------------------------------------------------------
@@ -1245,6 +1379,17 @@ class TrackCanvas(QGraphicsView):
 
         scene_pos = self.mapToScene(event.position().toPoint())
 
+        if self._tool_mode == ToolMode.MEASURE:
+            if event.button() == Qt.MouseButton.LeftButton:
+                self._ruler_tool.handle_mouse_press(scene_pos, event.modifiers(), self)
+                self._sync_ruler_overlay()
+                event.accept()
+                return
+            if event.button() == Qt.MouseButton.RightButton:
+                self.cancel_ruler_mode()
+                event.accept()
+                return
+
         if event.button() == Qt.MouseButton.LeftButton:
             # 1. Check rotation handle hit first
             handle_geom = self.get_rotation_handle_geometry()
@@ -1340,6 +1485,12 @@ class TrackCanvas(QGraphicsView):
 
         scene_pos = self.mapToScene(event.position().toPoint())
 
+        if self._tool_mode == ToolMode.MEASURE:
+            self._ruler_tool.handle_mouse_move(scene_pos, event.modifiers(), self)
+            self._sync_ruler_overlay()
+            event.accept()
+            return
+
         if (
             self._rotating_handle
             and self._rotation_pivot is not None
@@ -1418,9 +1569,14 @@ class TrackCanvas(QGraphicsView):
         ):
             self._panning = False
             self._pan_last_pos = None
-            self.setCursor(
-                Qt.CursorShape.OpenHandCursor if self._space_pressed else Qt.CursorShape.ArrowCursor
-            )
+            self._apply_mode_cursor()
+            event.accept()
+            return
+
+        if self._tool_mode == ToolMode.MEASURE and event.button() == Qt.MouseButton.LeftButton:
+            scene_pos = self.mapToScene(event.position().toPoint())
+            self._ruler_tool.handle_mouse_release(scene_pos, event.modifiers(), self)
+            self._sync_ruler_overlay()
             event.accept()
             return
 
@@ -1497,9 +1653,25 @@ class TrackCanvas(QGraphicsView):
             self.paste_parts()
             event.accept()
             return
+        if key == Qt.Key.Key_Escape and (
+            self._tool_mode == ToolMode.MEASURE or self._ruler_overlay is not None
+        ):
+            self.cancel_ruler_mode()
+            event.accept()
+            return
+        if (
+            key == Qt.Key.Key_M
+            and not (mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier))
+            and not event.isAutoRepeat()
+        ):
+            next_mode = ToolMode.SELECT if self._tool_mode == ToolMode.MEASURE else ToolMode.MEASURE
+            self.set_tool_mode(next_mode)
+            event.accept()
+            return
         if key == Qt.Key.Key_Space and not event.isAutoRepeat():
             self._space_pressed = True
             self.setCursor(Qt.CursorShape.OpenHandCursor)
+            self.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
             event.accept()
             return
         if key == Qt.Key.Key_F:
@@ -1521,7 +1693,7 @@ class TrackCanvas(QGraphicsView):
         if event.key() == Qt.Key.Key_Space and not event.isAutoRepeat():
             self._space_pressed = False
             if not self._panning:
-                self.setCursor(Qt.CursorShape.ArrowCursor)
+                self._apply_mode_cursor()
             event.accept()
             return
         super().keyReleaseEvent(event)

@@ -266,7 +266,7 @@ def test_track_designer_module_ribbon_menus_dock_and_dirty_lifecycle(
 
     # Ribbon groups & toolbar actions
     groups = module.get_ribbon_groups()
-    assert [g["title"] for g in groups] == ["View", "Edit"]
+    assert [g["title"] for g in groups] == ["Tools", "View", "Edit"]
     toolbar_items = module.get_toolbar_actions()
     assert len(toolbar_items) >= 8
 
