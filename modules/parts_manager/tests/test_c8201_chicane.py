@@ -82,10 +82,10 @@ def test_c8201_consistent_radius_arcs_and_25_5mm_offset(tmp_path: Path) -> None:
     assert isinstance(arc_l0, Arc)
     assert isinstance(arc_l1, Arc)
 
-    # Outer lane preserves normal 39.0 mm outer border: 300.0 - 39.0 = 261.0 mm
-    assert arc_l1.radius == pytest.approx(261.0, abs=1e-6)
-    # Inner lane offset inward by exactly 25.5 mm: 261.0 - 25.5 = 235.5 mm
-    assert arc_l0.radius == pytest.approx(235.5, abs=1e-6)
+    # Outer lane preserves normal 39.0 mm outer border: 214.0 - 39.0 = 175.0 mm
+    assert arc_l1.radius == pytest.approx(175.0, abs=1e-6)
+    # Inner lane offset inward by exactly 25.5 mm: 175.0 - 25.5 = 149.5 mm
+    assert arc_l0.radius == pytest.approx(149.5, abs=1e-6)
     assert (arc_l1.radius - arc_l0.radius) == pytest.approx(25.5, abs=1e-6)
 
     # Constant 25.5 mm radial pitch from start to finish across 90.0° sweep
@@ -98,8 +98,8 @@ def test_c8201_consistent_radius_arcs_and_25_5mm_offset(tmp_path: Path) -> None:
         t = i / 50.0
         p0 = arc_l0.point_at(t)
         p1 = arc_l1.point_at(t)
-        assert math.hypot(p0.x, p0.y) == pytest.approx(235.5, abs=1e-6)
-        assert math.hypot(p1.x, p1.y) == pytest.approx(261.0, abs=1e-6)
+        assert math.hypot(p0.x, p0.y) == pytest.approx(149.5, abs=1e-6)
+        assert math.hypot(p1.x, p1.y) == pytest.approx(175.0, abs=1e-6)
         assert p0.distance_to(p1) == pytest.approx(25.5, abs=1e-6)
 
 
@@ -118,15 +118,15 @@ def test_c8201_port_terminal_mating_alignment(tmp_path: Path) -> None:
         for t in ports_by_id["PORT_EXIT"]["terminals"]
     }
 
-    assert entry_terms["T_ENTRY_L0"].x == pytest.approx(235.5, abs=1e-6)
+    assert entry_terms["T_ENTRY_L0"].x == pytest.approx(149.5, abs=1e-6)
     assert entry_terms["T_ENTRY_L0"].y == pytest.approx(0.0, abs=1e-6)
-    assert entry_terms["T_ENTRY_L1"].x == pytest.approx(261.0, abs=1e-6)
+    assert entry_terms["T_ENTRY_L1"].x == pytest.approx(175.0, abs=1e-6)
     assert entry_terms["T_ENTRY_L1"].y == pytest.approx(0.0, abs=1e-6)
 
     assert exit_terms["T_EXIT_L0"].x == pytest.approx(0.0, abs=1e-6)
-    assert exit_terms["T_EXIT_L0"].y == pytest.approx(235.5, abs=1e-6)
+    assert exit_terms["T_EXIT_L0"].y == pytest.approx(149.5, abs=1e-6)
     assert exit_terms["T_EXIT_L1"].x == pytest.approx(0.0, abs=1e-6)
-    assert exit_terms["T_EXIT_L1"].y == pytest.approx(261.0, abs=1e-6)
+    assert exit_terms["T_EXIT_L1"].y == pytest.approx(175.0, abs=1e-6)
 
     all_terms = {**entry_terms, **exit_terms}
     for slot in part["slots"]:

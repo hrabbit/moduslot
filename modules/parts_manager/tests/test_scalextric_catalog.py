@@ -194,8 +194,8 @@ def test_c8435_arc_pro_powerbase_physical_dimensions_and_sensors(tmp_path: Path)
 @pytest.mark.parametrize(
     ("part_number", "sweep_deg", "r_in", "r_l0", "r_l1", "r_out"),
     [
-        ("C8201 (J)", 90.0, 144.0, 235.5, 261.0, 300.0),
-        ("C8203 (E)", 90.0, 300.0, 339.0, 417.0, 456.0),
+        ("C8201 (J)", 90.0, 58.0, 149.5, 175.0, 214.0),
+        ("C8203 (E)", 90.0, 214.0, 253.0, 331.0, 370.0),
     ],
 )
 def test_scalextric_curves_c8201_and_c8203_topology_and_arc_lengths(
@@ -255,7 +255,7 @@ def test_scalextric_curves_c8201_and_c8203_topology_and_arc_lengths(
 
 
 def test_scalextric_curves_concentric_alignment_with_c8206(tmp_path: Path) -> None:
-    """C8203 matches C8206 radii (300/456 mm) and C8201 outer edge mates C8206 inner edge."""
+    """C8203 matches C8206 radii (214/370 mm) and C8201 outer edge mates C8206 inner edge."""
     c8201 = _load_scalextric_part(tmp_path, "C8201 (J)")
     c8203 = _load_scalextric_part(tmp_path, "C8203 (E)")
     c8206 = _load_scalextric_part(tmp_path, "C8206 (C)")
@@ -264,13 +264,13 @@ def test_scalextric_curves_concentric_alignment_with_c8206(tmp_path: Path) -> No
     r2_half_in, r2_half_out = _polygon_radii(c8203)
     r2_std_in, r2_std_out = _polygon_radii(c8206)
 
-    assert r2_half_in == pytest.approx(300.0, abs=1e-3)
-    assert r2_half_out == pytest.approx(456.0, abs=1e-3)
-    assert r2_std_in == pytest.approx(300.0, abs=1e-3)
-    assert r2_std_out == pytest.approx(456.0, abs=1e-3)
+    assert r2_half_in == pytest.approx(214.0, abs=1e-3)
+    assert r2_half_out == pytest.approx(370.0, abs=1e-3)
+    assert r2_std_in == pytest.approx(214.0, abs=1e-3)
+    assert r2_std_out == pytest.approx(370.0, abs=1e-3)
     assert r2_half_in == pytest.approx(r2_std_in, abs=1e-3)
     assert r2_half_out == pytest.approx(r2_std_out, abs=1e-3)
 
-    assert r1_in == pytest.approx(144.0, abs=1e-3)
-    assert r1_out == pytest.approx(300.0, abs=1e-3)
+    assert r1_in == pytest.approx(58.0, abs=1e-3)
+    assert r1_out == pytest.approx(214.0, abs=1e-3)
     assert r1_out == pytest.approx(r2_std_in, abs=1e-3)

@@ -59,7 +59,7 @@ def test_c8201_terminal_geometry_and_port_origins(tmp_path: Path) -> None:
     assert set(ports_by_id) == {"PORT_ENTRY", "PORT_EXIT"}
 
     entry = ports_by_id["PORT_ENTRY"]
-    assert entry["position"] == {"x": 222.0, "y": 0.0}
+    assert entry["position"] == {"x": 136.0, "y": 0.0}
     assert entry["normal"] == {"dx": 0.0, "dy": -1.0}
     entry_terms = {t["terminal_id"]: Point2D.from_dict(t["position"]) for t in entry["terminals"]}
     assert entry_terms["T_ENTRY_L0"].distance_to(entry_terms["T_ENTRY_L1"]) == pytest.approx(
@@ -67,7 +67,7 @@ def test_c8201_terminal_geometry_and_port_origins(tmp_path: Path) -> None:
     )
 
     exit_port = ports_by_id["PORT_EXIT"]
-    assert exit_port["position"] == {"x": 0.0, "y": 222.0}
+    assert exit_port["position"] == {"x": 0.0, "y": 136.0}
     assert exit_port["normal"] == {"dx": -1.0, "dy": 0.0}
     exit_terms = {
         t["terminal_id"]: Point2D.from_dict(t["position"]) for t in exit_port["terminals"]

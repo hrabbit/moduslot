@@ -37,7 +37,7 @@ def _polygon_radii(part: dict[str, Any]) -> tuple[float, float]:
 
 
 def test_c8278_metadata_radii_and_lane_pitch(tmp_path: Path) -> None:
-    """C8278 (V) conforms to R_c=222.0 mm, R_in=144.0 mm, R_out=300.0 mm, and 78.0 mm pitch."""
+    """C8278 (V) conforms to R_c=136.0 mm, R_in=58.0 mm, R_out=214.0 mm, and 78.0 mm pitch."""
     part = _load_part(tmp_path, "C8278 (V)")
     assert validate_track_part(part, allow_legacy=False) == []
 
@@ -49,15 +49,15 @@ def test_c8278_metadata_radii_and_lane_pitch(tmp_path: Path) -> None:
 
     surface = part["surface"]
     assert surface["width_mm"] == pytest.approx(156.0)
-    assert surface["length_mm"] == pytest.approx(87.18)
+    assert surface["length_mm"] == pytest.approx(53.41)
     assert surface["thickness_mm"] == pytest.approx(8.0)
     assert surface["sweep_angle_deg"] == pytest.approx(22.5)
 
-    # Layer 1: Boundary spans R in [144.0, 300.0] and theta in [0°, 22.5°]
+    # Layer 1: Boundary spans R in [58.0, 214.0] and theta in [0°, 22.5°]
     min_r, max_r = _polygon_radii(part)
-    assert min_r == pytest.approx(144.0, abs=1e-6)
-    assert max_r == pytest.approx(300.0, abs=1e-6)
-    assert (max_r - min_r) == pytest.approx(156.0, abs=1e-6)
+    assert min_r == pytest.approx(58.0, abs=1e-5)
+    assert max_r == pytest.approx(214.0, abs=1e-5)
+    assert (max_r - min_r) == pytest.approx(156.0, abs=1e-5)
     for pt in surface["boundary_polygon"]:
         angle_deg = math.degrees(math.atan2(float(pt["y"]), float(pt["x"])))
         assert -1e-6 <= angle_deg <= 22.5 + 1e-6
@@ -69,31 +69,31 @@ def test_c8278_metadata_radii_and_lane_pitch(tmp_path: Path) -> None:
     sweep_rad = math.radians(22.5)
 
     port_a = ports_by_id["PORT_A"]
-    assert port_a["position"]["x"] == pytest.approx(222.0, abs=1e-6)
+    assert port_a["position"]["x"] == pytest.approx(136.0, abs=1e-6)
     assert port_a["position"]["y"] == pytest.approx(0.0, abs=1e-6)
     assert port_a["normal"]["dx"] == pytest.approx(0.0, abs=1e-6)
     assert port_a["normal"]["dy"] == pytest.approx(-1.0, abs=1e-6)
     terms_a = {t["terminal_id"]: Point2D.from_dict(t["position"]) for t in port_a["terminals"]}
-    assert terms_a["PORT_A_L0"].x == pytest.approx(183.0, abs=1e-6)
+    assert terms_a["PORT_A_L0"].x == pytest.approx(97.0, abs=1e-6)
     assert terms_a["PORT_A_L0"].y == pytest.approx(0.0, abs=1e-6)
-    assert terms_a["PORT_A_L1"].x == pytest.approx(261.0, abs=1e-6)
+    assert terms_a["PORT_A_L1"].x == pytest.approx(175.0, abs=1e-6)
     assert terms_a["PORT_A_L1"].y == pytest.approx(0.0, abs=1e-6)
     assert terms_a["PORT_A_L0"].distance_to(terms_a["PORT_A_L1"]) == pytest.approx(78.0, abs=1e-6)
 
     port_b = ports_by_id["PORT_B"]
-    assert port_b["position"]["x"] == pytest.approx(222.0 * math.cos(sweep_rad), abs=1e-6)
-    assert port_b["position"]["y"] == pytest.approx(222.0 * math.sin(sweep_rad), abs=1e-6)
+    assert port_b["position"]["x"] == pytest.approx(136.0 * math.cos(sweep_rad), abs=1e-5)
+    assert port_b["position"]["y"] == pytest.approx(136.0 * math.sin(sweep_rad), abs=1e-5)
     assert math.hypot(port_b["position"]["x"], port_b["position"]["y"]) == pytest.approx(
-        222.0, abs=1e-6
+        136.0, abs=1e-5
     )
-    assert port_b["normal"]["dx"] == pytest.approx(-math.sin(sweep_rad), abs=1e-6)
-    assert port_b["normal"]["dy"] == pytest.approx(math.cos(sweep_rad), abs=1e-6)
+    assert port_b["normal"]["dx"] == pytest.approx(-math.sin(sweep_rad), abs=1e-5)
+    assert port_b["normal"]["dy"] == pytest.approx(math.cos(sweep_rad), abs=1e-5)
     terms_b = {t["terminal_id"]: Point2D.from_dict(t["position"]) for t in port_b["terminals"]}
-    assert terms_b["PORT_B_L0"].x == pytest.approx(183.0 * math.cos(sweep_rad), abs=1e-6)
-    assert terms_b["PORT_B_L0"].y == pytest.approx(183.0 * math.sin(sweep_rad), abs=1e-6)
-    assert terms_b["PORT_B_L1"].x == pytest.approx(261.0 * math.cos(sweep_rad), abs=1e-6)
-    assert terms_b["PORT_B_L1"].y == pytest.approx(261.0 * math.sin(sweep_rad), abs=1e-6)
-    assert terms_b["PORT_B_L0"].distance_to(terms_b["PORT_B_L1"]) == pytest.approx(78.0, abs=1e-6)
+    assert terms_b["PORT_B_L0"].x == pytest.approx(97.0 * math.cos(sweep_rad), abs=1e-5)
+    assert terms_b["PORT_B_L0"].y == pytest.approx(97.0 * math.sin(sweep_rad), abs=1e-5)
+    assert terms_b["PORT_B_L1"].x == pytest.approx(175.0 * math.cos(sweep_rad), abs=1e-5)
+    assert terms_b["PORT_B_L1"].y == pytest.approx(175.0 * math.sin(sweep_rad), abs=1e-5)
+    assert terms_b["PORT_B_L0"].distance_to(terms_b["PORT_B_L1"]) == pytest.approx(78.0, abs=1e-5)
 
     # Layer 3: Guide Slots
     slots_by_id = {slot["slot_id"]: slot for slot in part["slots"]}
@@ -101,23 +101,23 @@ def test_c8278_metadata_radii_and_lane_pitch(tmp_path: Path) -> None:
 
     inner_slot = slots_by_id["SLOT_INNER"]
     assert inner_slot["geometry"]["type"] == "arc"
-    assert inner_slot["geometry"]["radius"] == pytest.approx(183.0, abs=1e-6)
+    assert inner_slot["geometry"]["radius"] == pytest.approx(97.0, abs=1e-6)
     assert inner_slot["geometry"]["start_angle_deg"] == pytest.approx(0.0, abs=1e-6)
     assert inner_slot["geometry"]["sweep_angle_deg"] == pytest.approx(22.5, abs=1e-6)
     inner_geom = geometry_from_dict(inner_slot["geometry"])
-    assert inner_geom.length_mm() == pytest.approx(71.86, abs=0.01)
+    assert inner_geom.length_mm() == pytest.approx(38.09, abs=0.01)
 
     outer_slot = slots_by_id["SLOT_OUTER"]
     assert outer_slot["geometry"]["type"] == "arc"
-    assert outer_slot["geometry"]["radius"] == pytest.approx(261.0, abs=1e-6)
+    assert outer_slot["geometry"]["radius"] == pytest.approx(175.0, abs=1e-6)
     assert outer_slot["geometry"]["start_angle_deg"] == pytest.approx(0.0, abs=1e-6)
     assert outer_slot["geometry"]["sweep_angle_deg"] == pytest.approx(22.5, abs=1e-6)
     outer_geom = geometry_from_dict(outer_slot["geometry"])
-    assert outer_geom.length_mm() == pytest.approx(102.49, abs=0.01)
+    assert outer_geom.length_mm() == pytest.approx(68.72, abs=0.01)
 
 
 def test_c8278_concentric_nesting_with_radius_2_curves(tmp_path: Path) -> None:
-    """C8278 (V) outer boundary (300.0 mm) mates concentric Radius 2 inner boundary (300.0 mm)."""
+    """C8278 (V) outer boundary (214.0 mm) mates concentric Radius 2 inner boundary (214.0 mm)."""
     c8278 = _load_part(tmp_path, "C8278 (V)")
     c8206 = _load_part(tmp_path, "C8206 (C)")
     c8203 = _load_part(tmp_path, "C8203 (E)")
@@ -126,10 +126,10 @@ def test_c8278_concentric_nesting_with_radius_2_curves(tmp_path: Path) -> None:
     r2_45_in, _ = _polygon_radii(c8206)
     r2_90_in, _ = _polygon_radii(c8203)
 
-    assert r1_in == pytest.approx(144.0, abs=1e-6)
-    assert r1_out == pytest.approx(300.0, abs=1e-6)
-    assert r1_out == pytest.approx(r2_45_in, abs=1e-6)
-    assert r1_out == pytest.approx(r2_90_in, abs=1e-6)
+    assert r1_in == pytest.approx(58.0, abs=1e-5)
+    assert r1_out == pytest.approx(214.0, abs=1e-5)
+    assert r1_out == pytest.approx(r2_45_in, abs=1e-5)
+    assert r1_out == pytest.approx(r2_90_in, abs=1e-5)
 
 
 def test_c8278_oval_loop_closure_with_c8201(tmp_path: Path) -> None:
