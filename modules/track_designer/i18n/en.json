@@ -4,6 +4,8 @@
   "track_designer.toolbar.grid_tooltip": "Toggle background coordinate grid",
   "track_designer.toolbar.snap": "Snap",
   "track_designer.toolbar.snap_tooltip": "Toggle Port Snapping",
+  "track_designer.toolbar.power_overlay": "⚡ Power Overlay",
+  "track_designer.toolbar.power_overlay_tooltip": "Toggle Electrical Power Overlay & Voltage Drop Heatmap",
   "track_designer.toolbar.select": "Select",
   "track_designer.toolbar.select_tooltip": "Select, drag, and rotate track pieces (Esc)",
   "track_designer.toolbar.measure": "Measure (M)",

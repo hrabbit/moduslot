@@ -9,7 +9,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, override
 
-from PySide6.QtCore import QByteArray, QMimeData, QPointF, QRectF, Qt, Signal
+import shiboken6
+from PySide6.QtCore import QByteArray, QMimeData, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QBrush,
     QColor,
@@ -19,6 +20,7 @@ from PySide6.QtGui import (
     QDragMoveEvent,
     QDropEvent,
     QFont,
+    QFontMetricsF,
     QKeyEvent,
     QMouseEvent,
     QPainter,
@@ -54,11 +56,20 @@ from modules.track_designer.engine import (
     GhostPreview,
     TrackDesignerEngine,
 )
+from modules.track_designer.gap_indicator import (
+    GAP_HIGHLIGHT_MAX_MM,
+    GapIndicatorItem,
+)
+from modules.track_designer.health import CircuitHealthState
 from modules.track_designer.models import (
     OpenPortInfo,
     PlacedPiece,
     TrackHead,
     transform_local_point,
+)
+from modules.track_designer.power import (
+    BoosterTapRecommendation,
+    PowerSimulationResult,
 )
 from modules.track_designer.rotation_handle import (
     RotationHandleGeometry,
@@ -323,6 +334,15 @@ class TrackCanvas(QGraphicsView):
         self._piece_items: dict[str, TrackPieceGraphicsItem] = {}
         self._snap_indicator_items: list[SnapIndicatorItem] = []
 
+        # Visual open-circuit gap highlighter & electrical power overlay state
+        self._gap_indicator_item: GapIndicatorItem | None = None
+        self._gap_pulse_phase: float = 0.0
+        self._gap_pulse_timer = QTimer(self)
+        self._gap_pulse_timer.setInterval(80)
+        self._gap_pulse_timer.timeout.connect(self._on_gap_pulse_tick)
+        self._power_overlay_enabled: bool = False
+        self._power_simulation: PowerSimulationResult | None = None
+
         # Group drag state
         self._dragging_pieces: bool = False
         self._drag_press_view_pos: QPointF | None = None
@@ -409,6 +429,100 @@ class TrackCanvas(QGraphicsView):
     def snap_indicator_items(self) -> list[SnapIndicatorItem]:
         """Return all active Layer 2 ``SnapIndicatorItem`` scene items."""
         return list(self._snap_indicator_items)
+
+    @property
+    def gap_indicator_item(self) -> GapIndicatorItem | None:
+        """Return the active open-circuit ``GapIndicatorItem``, or ``None``."""
+        return self._gap_indicator_item
+
+    @property
+    def power_overlay_enabled(self) -> bool:
+        """Return True when the electrical voltage drop heatmap overlay is active."""
+        return self._power_overlay_enabled
+
+    @property
+    def power_simulation(self) -> PowerSimulationResult | None:
+        """Return the latest ``PowerSimulationResult`` cached for overlay rendering."""
+        return self._power_simulation
+
+    def set_power_overlay_enabled(self, enabled: bool) -> None:
+        """Enable or disable the Layer 3 electrical power heatmap overlay."""
+        flag = bool(enabled)
+        if self._power_overlay_enabled == flag:
+            return
+        self._power_overlay_enabled = flag
+        self._sync_power_overlay()
+        for item in self._piece_items.values():
+            item.update()
+        self.viewport().update()
+
+    def _on_gap_pulse_tick(self) -> None:
+        if not shiboken6.isValid(self) or not self.isVisible():
+            if shiboken6.isValid(self._gap_pulse_timer):
+                self._gap_pulse_timer.stop()
+            return
+        if self._gap_indicator_item is None or not shiboken6.isValid(self._gap_indicator_item):
+            self._gap_pulse_timer.stop()
+            return
+        self._gap_pulse_phase = (self._gap_pulse_phase + 0.05) % 1.0
+        self._gap_indicator_item.set_pulse_phase(self._gap_pulse_phase)
+
+    def _clear_gap_indicator(self) -> None:
+        if shiboken6.isValid(self._gap_pulse_timer):
+            self._gap_pulse_timer.stop()
+        if self._gap_indicator_item is not None:
+            if (
+                shiboken6.isValid(self._gap_indicator_item)
+                and self._gap_indicator_item.scene() is self._scene
+            ):
+                self._scene.removeItem(self._gap_indicator_item)
+            self._gap_indicator_item = None
+
+    @override
+    def hideEvent(self, event: Any) -> None:
+        if shiboken6.isValid(self._gap_pulse_timer):
+            self._gap_pulse_timer.stop()
+        super().hideEvent(event)
+
+    def _sync_gap_indicator(self) -> None:
+        report = self._engine.evaluate_circuit_health()
+        if (
+            report.state == CircuitHealthState.OPEN_CIRCUIT
+            and report.gap_pair is not None
+            and report.gap_mm <= GAP_HIGHLIGHT_MAX_MM
+        ):
+            pa, pb = report.gap_pair
+            self._clear_gap_indicator()
+            indicator = GapIndicatorItem(pa, pb, report.gap_mm, report.angle_deflection_deg)
+            indicator.set_pulse_phase(self._gap_pulse_phase)
+            self._scene.addItem(indicator)
+            self._gap_indicator_item = indicator
+            if self.isVisible():
+                self._gap_pulse_timer.start()
+        else:
+            self._clear_gap_indicator()
+
+    def _sync_power_overlay(self) -> None:
+        if self._power_overlay_enabled:
+            self._power_simulation = self._engine.evaluate_power_distribution()
+        else:
+            self._power_simulation = None
+
+    def locate_gap(self) -> bool:
+        """Center and zoom the viewport onto the active open circuit gap."""
+        report = self._engine.evaluate_circuit_health()
+        if report.is_closed or report.gap_midpoint is None:
+            return False
+        mx, my = report.gap_midpoint
+        target = QPointF(mx, my)
+        current_zoom = self.zoom_factor
+        desired_zoom = 0.65
+        if current_zoom < desired_zoom:
+            factor = desired_zoom / max(current_zoom, 1e-4)
+            self.scale(factor, factor)
+        self.centerOn(target)
+        self.viewport().update()
+        return True
 
     @property
     def tool_mode(self) -> ToolMode:
@@ -602,6 +716,8 @@ class TrackCanvas(QGraphicsView):
         self._space_underlay = underlay
         self._rebuild_space_underlay_items()
         self._recompute_space_overhangs()
+        self._sync_gap_indicator()
+        self._sync_power_overlay()
         self.viewport().update()
         return True
 
@@ -623,6 +739,8 @@ class TrackCanvas(QGraphicsView):
         self._space_underlay = loaded
         self._rebuild_space_underlay_items()
         self._recompute_space_overhangs()
+        self._sync_gap_indicator()
+        self._sync_power_overlay()
         self.viewport().update()
         return True
 
@@ -883,6 +1001,8 @@ class TrackCanvas(QGraphicsView):
             existing.setSelected(piece.instance_id in selected_ids)
 
         self._recompute_space_overhangs()
+        self._sync_gap_indicator()
+        self._sync_power_overlay()
         self.viewport().update()
 
     def _sync_selection_state(self, *_args: object) -> None:
@@ -1021,6 +1141,14 @@ class TrackCanvas(QGraphicsView):
         if self._rubber_banding and self._rubber_band_rect_scene is not None:
             self._draw_rubber_band(painter, self._rubber_band_rect_scene, tokens)
 
+        if (
+            self._power_overlay_enabled
+            and self._power_simulation is not None
+            and self._power_simulation.available
+            and self._power_simulation.booster_taps
+        ):
+            self._draw_booster_tap_markers(painter, self._power_simulation.booster_taps)
+
     def _draw_placed_piece(
         self,
         painter: QPainter,
@@ -1049,12 +1177,27 @@ class TrackCanvas(QGraphicsView):
 
         # Layer 3: Guide slot centerlines (#E5E7EB dashed) & metallic silver conductor rails
         slots = part_def.get("slots", [])
+        power_seg_map = (
+            self._power_simulation.segment_map
+            if (
+                self._power_overlay_enabled
+                and self._power_simulation is not None
+                and self._power_simulation.available
+            )
+            else None
+        )
         if isinstance(slots, list):
             rail_pen = QPen(QColor("#CBD5E1"), max(1.0, 1.1 / scale))
             center_pen = QPen(QColor("#E5E7EB"), max(1.2, 1.4 / scale), Qt.PenStyle.DashLine)
-            for slot in slots:
+            for idx, slot in enumerate(slots):
                 if not isinstance(slot, dict):
                     continue
+                slot_id = str(slot.get("slot_id") or f"SLOT_{idx}")
+                power_seg = (
+                    power_seg_map.get((piece.instance_id, slot_id))
+                    if power_seg_map is not None
+                    else None
+                )
                 center_pts, left_pts, right_pts = _sample_slot_polylines(slot, num_samples=48)
                 for rail_pts in (left_pts, right_pts):
                     if len(rail_pts) >= 2:
@@ -1067,6 +1210,32 @@ class TrackCanvas(QGraphicsView):
                         painter.setBrush(Qt.BrushStyle.NoBrush)
                         painter.setPen(rail_pen)
                         painter.drawPath(path)
+
+                        if power_seg is not None:
+                            glow_color = QColor(power_seg.color_hex)
+                            halo_color = QColor(glow_color)
+                            halo_color.setAlpha(70)
+                            halo_pen = QPen(
+                                halo_color,
+                                max(6.0, 8.0 / scale),
+                                Qt.PenStyle.SolidLine,
+                                Qt.PenCapStyle.RoundCap,
+                                Qt.PenJoinStyle.RoundJoin,
+                            )
+                            painter.setPen(halo_pen)
+                            painter.drawPath(path)
+
+                            core_color = QColor(glow_color)
+                            core_color.setAlpha(190)
+                            core_pen = QPen(
+                                core_color,
+                                max(3.2, 4.0 / scale),
+                                Qt.PenStyle.SolidLine,
+                                Qt.PenCapStyle.RoundCap,
+                                Qt.PenJoinStyle.RoundJoin,
+                            )
+                            painter.setPen(core_pen)
+                            painter.drawPath(path)
 
                 if len(center_pts) >= 2:
                     cpath = QPainterPath()
@@ -1097,6 +1266,54 @@ class TrackCanvas(QGraphicsView):
             painter.setPen(QPen(QColor("#EF4444"), max(1.8, 2.2 / scale)))
             painter.drawPolygon(poly)
 
+        painter.restore()
+
+    def _draw_booster_tap_markers(
+        self,
+        painter: QPainter,
+        booster_taps: Sequence[BoosterTapRecommendation],
+    ) -> None:
+        """Render glowing booster tap recommendation markers at high-drop joints."""
+        scale = max(self.zoom_factor, 1e-4)
+        pin_r = max(10.0, 10.0 / scale)
+        coral = QColor("#EF4444")
+        amber = QColor("#F59E0B")
+        halo = QColor("#EF4444")
+        halo.setAlpha(75)
+        bg = QColor("#111827")
+        bg.setAlpha(232)
+
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        for tap in booster_taps:
+            pt = QPointF(tap.world_pos[0], tap.world_pos[1])
+            painter.setBrush(QBrush(halo))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawEllipse(pt, pin_r * 1.5, pin_r * 1.5)
+
+            painter.setBrush(QBrush(coral))
+            painter.setPen(QPen(amber, max(1.5, 2.0 / scale)))
+            painter.drawEllipse(pt, pin_r * 0.65, pin_r * 0.65)
+
+            painter.save()
+            painter.translate(pt)
+            painter.scale(1.0 / scale, 1.0 / scale)
+            font = QFont()
+            font.setPointSize(8)
+            font.setBold(True)
+            painter.setFont(font)
+            label = "⚡ Booster Tap Recommended"
+            fm = QFontMetricsF(font)
+            rect = fm.boundingRect(label)
+            pill_w = rect.width() + 14.0
+            pill_h = rect.height() + 8.0
+            pill_rect = QRectF(-pill_w * 0.5, -pill_h - 14.0, pill_w, pill_h)
+            painter.setBrush(QBrush(bg))
+            painter.setPen(QPen(coral, 1.4))
+            painter.drawRoundedRect(pill_rect, 5.0, 5.0)
+            painter.setPen(QPen(QColor("#FEE2E2")))
+            painter.drawText(pill_rect, Qt.AlignmentFlag.AlignCenter, label)
+            painter.restore()
         painter.restore()
 
     def _draw_ghost_preview(

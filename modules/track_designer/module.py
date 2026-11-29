@@ -184,6 +184,7 @@ class TrackDesignerModule(BaseModule):
                 "actions": [
                     self._view.action_grid,
                     self._view.action_snap,
+                    self._view.action_power_overlay,
                     self._view.action_center,
                     self._view.action_zoom_fit,
                 ],
@@ -211,6 +212,7 @@ class TrackDesignerModule(BaseModule):
             make_toolbar_separator(self._view),
             self._view.action_grid,
             self._view.action_snap,
+            self._view.action_power_overlay,
             make_toolbar_separator(self._view),
             self._view.action_zoom_fit,
             self._view.action_center,

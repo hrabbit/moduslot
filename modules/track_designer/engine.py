@@ -29,6 +29,10 @@ from modules.track_designer.placement import (
     extract_port_specs,
     get_port_spec,
 )
+from modules.track_designer.power import (
+    PowerSimulationResult,
+    simulate_power_distribution,
+)
 from modules.track_designer.snapping import (
     DEFAULT_SNAP_THRESHOLD_MM,
     DEFAULT_TERMINAL_TOLERANCE_MM,
@@ -201,6 +205,15 @@ class TrackDesignerEngine(BaseEngine):
             return None
         result = self._parts_engine.get_part(part_number)
         return result if isinstance(result, dict) else None
+
+    def get_system_definition(self, system_id: str) -> dict[str, Any] | None:
+        """Look up a Tier 2 ``TrackSystem`` dictionary by ``system_id``."""
+        if not system_id:
+            return None
+        for sys_def in self.get_systems():
+            if isinstance(sys_def, dict) and str(sys_def.get("system_id") or "") == system_id:
+                return sys_def
+        return None
 
     # ------------------------------------------------------------------
     # State Properties
@@ -1092,6 +1105,15 @@ class TrackDesignerEngine(BaseEngine):
             part_lookup=self.get_part_definition,
         )
 
+    def evaluate_power_distribution(self) -> PowerSimulationResult:
+        """Simulate cumulative rail and joint voltage drop across placed track pieces."""
+        self._graph.part_lookup = self.get_part_definition
+        return simulate_power_distribution(
+            self._graph,
+            part_lookup=self.get_part_definition,
+            system_lookup=self.get_system_definition,
+        )
+
     def compute_circuit_metrics(self) -> dict[str, Any]:
         """Compute circuit health, lane lengths, footprint, and live BOM for the current graph."""
         report = self.evaluate_circuit_health()
@@ -1152,6 +1174,8 @@ class TrackDesignerEngine(BaseEngine):
             "health_subtitle": report.subtitle,
             "gap_mm": report.gap_mm,
             "angle_deflection_deg": report.angle_deflection_deg,
+            "gap_midpoint": report.gap_midpoint,
+            "has_open_gap": bool(not report.is_closed and report.gap_midpoint is not None),
             "lane_lengths_m": report.lane_lengths_m,
             "footprint_width_m": width_m,
             "footprint_height_m": height_m,

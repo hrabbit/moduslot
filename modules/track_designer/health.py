@@ -1,4 +1,4 @@
-"""Circuit health evaluation, slop-tolerance loop closure, and lane continuity analyzer."""
+"""Circuit health evaluation, directed reachability solver, and slop-tolerance closure."""
 
 from __future__ import annotations
 
@@ -11,11 +11,14 @@ from typing import Any
 from modules.track_designer.models import (
     OpenPortInfo,
     PartLookupFn,
+    PlacedPiece,
     TrackCircuitGraph,
 )
 
 DEFAULT_SLOP_GAP_TOLERANCE_MM = 15.0
 DEFAULT_SLOP_ANGLE_TOLERANCE_DEG = 5.0
+
+_NodeState = tuple[str, str, str]  # (instance_id, terminal_id, "in" | "out")
 
 
 class CircuitHealthState(StrEnum):
@@ -45,6 +48,23 @@ class CircuitHealthReport:
     angle_deflection_deg: float
     lane_lengths_m: dict[str, float]
     slop_bridge: tuple[OpenPortInfo, OpenPortInfo] | None = None
+    reachable_open_ports: tuple[OpenPortInfo, ...] = ()
+    inert_open_ports: tuple[OpenPortInfo, ...] = ()
+    gap_pair: tuple[OpenPortInfo, OpenPortInfo] | None = None
+    gap_midpoint: tuple[float, float] | None = None
+    reachable_piece_ids: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class _ReachabilityResult:
+    """Internal result of one directed multigraph reachability evaluation."""
+
+    is_closed: bool
+    reachable_states: frozenset[_NodeState]
+    returning_states: frozenset[_NodeState]
+    reachable_open_terminals: frozenset[tuple[str, str]]
+    return_open_terminals: frozenset[tuple[str, str]]
+    reachable_piece_ids: frozenset[str]
 
 
 def _resolve_graph_and_lookup(
@@ -68,9 +88,12 @@ def _resolve_graph_and_lookup(
     )
 
 
-def _is_powerbase_part(part_def: dict[str, Any] | None) -> bool:
+def is_powerbase_part(part_def: dict[str, Any] | None) -> bool:
+    """Return True when ``part_def`` represents a powerbase or power-feed track piece."""
     if not isinstance(part_def, dict):
         return False
+    if bool(part_def.get("is_powerbase")):
+        return True
     category = str(part_def.get("category") or "").strip().lower()
     if category in {"powerbase", "terminal track"}:
         return True
@@ -110,37 +133,249 @@ def _closest_open_port_pair(
     return (best_pair, best_dist, angle_deg)
 
 
-def _build_piece_adjacency(
+def _extract_piece_port_terminals(
+    piece: PlacedPiece,
+    part_def: dict[str, Any] | None,
+) -> dict[str, list[tuple[str, tuple[float, float]]]]:
+    """Return ``port_id -> [(terminal_id, world_pos), ...]`` with legacy port fallback."""
+    if not isinstance(part_def, dict):
+        return {}
+    raw_ports = part_def.get("ports", [])
+    if not isinstance(raw_ports, list):
+        return {}
+    result: dict[str, list[tuple[str, tuple[float, float]]]] = {}
+    for port in raw_ports:
+        if not isinstance(port, dict):
+            continue
+        port_id = str(port.get("port_id", "")).strip()
+        if not port_id:
+            continue
+        pos = port.get("position", {})
+        px = float(pos.get("x", 0.0)) if isinstance(pos, dict) else 0.0
+        py = float(pos.get("y", 0.0)) if isinstance(pos, dict) else 0.0
+        raw_terms = port.get("terminals", [])
+        terms: list[tuple[str, tuple[float, float]]] = []
+        if isinstance(raw_terms, list) and raw_terms:
+            for idx, term in enumerate(raw_terms):
+                if not isinstance(term, dict):
+                    continue
+                tid = str(term.get("terminal_id", f"{port_id}_L{idx}"))
+                tpos = term.get("position", {})
+                tx = float(tpos.get("x", px)) if isinstance(tpos, dict) else px
+                ty = float(tpos.get("y", py)) if isinstance(tpos, dict) else py
+                terms.append((tid, piece.world_point(tx, ty)))
+        else:
+            terms.append((f"{port_id}_L0", piece.world_point(px, py)))
+        result[port_id] = terms
+    return result
+
+
+def _pair_terminals_by_proximity(
+    terms_a: list[tuple[str, tuple[float, float]]],
+    terms_b: list[tuple[str, tuple[float, float]]],
+) -> list[tuple[str, str]]:
+    """Greedily match terminals on two opposing ports by shortest Euclidean distance."""
+    pairs: list[tuple[str, str]] = []
+    used_b: set[str] = set()
+    for tid_a, pos_a in terms_a:
+        best_b: str | None = None
+        best_dist = float("inf")
+        for tid_b, pos_b in terms_b:
+            if tid_b in used_b:
+                continue
+            dist = math.hypot(pos_a[0] - pos_b[0], pos_a[1] - pos_b[1])
+            if dist < best_dist:
+                best_dist = dist
+                best_b = tid_b
+        if best_b is not None:
+            used_b.add(best_b)
+            pairs.append((tid_a, best_b))
+    return pairs
+
+
+def _build_directed_slot_graph(
     graph: TrackCircuitGraph,
+    lookup: PartLookupFn | None,
     slop_bridge: tuple[OpenPortInfo, OpenPortInfo] | None = None,
-) -> dict[str, set[str]]:
-    """Build undirected piece adjacency including an optional virtual slop-bridge edge."""
-    adj: dict[str, set[str]] = {iid: set() for iid in graph.pieces}
+) -> tuple[
+    dict[_NodeState, set[_NodeState]],
+    dict[_NodeState, set[_NodeState]],
+    dict[tuple[str, str], str],
+    set[tuple[str, str]],
+]:
+    """Build directed internal (slot) and external (mating) transition graphs.
+
+    Every terminal ``(iid, tid)`` has two directed flow states:
+      * ``(iid, tid, "in")``  -- car entering piece ``iid`` at terminal ``tid``.
+      * ``(iid, tid, "out")`` -- car exiting piece ``iid`` at terminal ``tid``.
+
+    Internal edges connect ``"in" -> "out"`` along Layer 3 slots (respecting
+    ``bidirectional``). External edges connect ``"out" -> "in"`` across mated
+    terminals (and optional ``slop_bridge``).
+
+    Returns:
+        ``(fwd_adj, rev_adj, term_to_port, mated_terminals)``.
+    """
+    fwd: dict[_NodeState, set[_NodeState]] = {}
+    rev: dict[_NodeState, set[_NodeState]] = {}
+    term_to_port: dict[tuple[str, str], str] = {}
+    port_terms_map: dict[tuple[str, str], list[tuple[str, tuple[float, float]]]] = {}
+    mated_terminals: set[tuple[str, str]] = set()
+
+    def _add_edge(src: _NodeState, dst: _NodeState) -> None:
+        fwd.setdefault(src, set()).add(dst)
+        rev.setdefault(dst, set()).add(src)
+        fwd.setdefault(dst, set())
+        rev.setdefault(src, set())
+
+    # 1. Internal Layer 3 slot edges
     for iid, piece in graph.pieces.items():
-        for other_id, _other_port in piece.connected_ports.values():
-            if other_id in adj and other_id != iid:
-                adj[iid].add(other_id)
-                adj[other_id].add(iid)
-        for other_id, _other_port, _other_term in piece.connected_terminals.values():
-            if other_id in adj and other_id != iid:
-                adj[iid].add(other_id)
-                adj[other_id].add(iid)
+        part_def = lookup(piece.part_number) if lookup is not None else None
+        pterms = _extract_piece_port_terminals(piece, part_def)
+        for port_id, tlist in pterms.items():
+            port_terms_map[(iid, port_id)] = tlist
+            for tid, _wpos in tlist:
+                term_to_port[(iid, tid)] = port_id
+                fwd.setdefault((iid, tid, "in"), set())
+                fwd.setdefault((iid, tid, "out"), set())
+                rev.setdefault((iid, tid, "in"), set())
+                rev.setdefault((iid, tid, "out"), set())
+
+        if not isinstance(part_def, dict):
+            continue
+        slots = part_def.get("slots", [])
+        added_slot_edge = False
+        if isinstance(slots, list):
+            for slot in slots:
+                if not isinstance(slot, dict):
+                    continue
+                s_tid = str(slot.get("start_terminal_id") or "").strip()
+                e_tid = str(slot.get("end_terminal_id") or "").strip()
+                if not s_tid or not e_tid:
+                    continue
+                _add_edge((iid, s_tid, "in"), (iid, e_tid, "out"))
+                if bool(slot.get("bidirectional", True)):
+                    _add_edge((iid, e_tid, "in"), (iid, s_tid, "out"))
+                added_slot_edge = True
+
+        # Legacy port-only fallback when part defines 2 ports without slot terminal IDs
+        if not added_slot_edge and len(pterms) == 2:
+            port_lists = list(pterms.values())
+            for (tid_a, _), (tid_b, _) in zip(port_lists[0], port_lists[1], strict=False):
+                _add_edge((iid, tid_a, "in"), (iid, tid_b, "out"))
+                _add_edge((iid, tid_b, "in"), (iid, tid_a, "out"))
+
+    # 2. External discrete terminal mating edges
+    for iid, piece in graph.pieces.items():
+        for local_tid, (other_id, _other_port, other_tid) in piece.connected_terminals.items():
+            if other_id not in graph.pieces:
+                continue
+            _add_edge((iid, local_tid, "out"), (other_id, other_tid, "in"))
+            _add_edge((other_id, other_tid, "out"), (iid, local_tid, "in"))
+            mated_terminals.add((iid, local_tid))
+            mated_terminals.add((other_id, other_tid))
+
+    # 3. External legacy port-level mating edges (when no terminal-level records exist for port)
+    visited_port_pairs: set[frozenset[tuple[str, str]]] = set()
+    for iid, piece in graph.pieces.items():
+        for port_id, (other_id, other_port) in piece.connected_ports.items():
+            if other_id not in graph.pieces:
+                continue
+            pair_key = frozenset({(iid, port_id), (other_id, other_port)})
+            if pair_key in visited_port_pairs:
+                continue
+            visited_port_pairs.add(pair_key)
+
+            terms_a = port_terms_map.get((iid, port_id), [])
+            terms_b = port_terms_map.get((other_id, other_port), [])
+            if any((iid, tid) in mated_terminals for tid, _ in terms_a):
+                continue
+            for tid_a, tid_b in _pair_terminals_by_proximity(terms_a, terms_b):
+                _add_edge((iid, tid_a, "out"), (other_id, tid_b, "in"))
+                _add_edge((other_id, tid_b, "out"), (iid, tid_a, "in"))
+                mated_terminals.add((iid, tid_a))
+                mated_terminals.add((other_id, tid_b))
+
+    # 4. Optional virtual slop bridge between two opposing open ports
     if slop_bridge is not None:
         pa, pb = slop_bridge
-        if pa.instance_id in adj and pb.instance_id in adj and pa.instance_id != pb.instance_id:
-            adj[pa.instance_id].add(pb.instance_id)
-            adj[pb.instance_id].add(pa.instance_id)
-    return adj
+        terms_a = [
+            item
+            for item in port_terms_map.get((pa.instance_id, pa.port_id), [])
+            if (pa.instance_id, item[0]) not in mated_terminals
+        ]
+        terms_b = [
+            item
+            for item in port_terms_map.get((pb.instance_id, pb.port_id), [])
+            if (pb.instance_id, item[0]) not in mated_terminals
+        ]
+        for tid_a, tid_b in _pair_terminals_by_proximity(terms_a, terms_b):
+            _add_edge((pa.instance_id, tid_a, "out"), (pb.instance_id, tid_b, "in"))
+            _add_edge((pb.instance_id, tid_b, "out"), (pa.instance_id, tid_a, "in"))
+            mated_terminals.add((pa.instance_id, tid_a))
+            mated_terminals.add((pb.instance_id, tid_b))
+
+    return (fwd, rev, term_to_port, mated_terminals)
 
 
-def _traverse_reachable(adj: dict[str, set[str]], start_ids: list[str]) -> set[str]:
-    """Return all piece IDs reachable from ``start_ids`` via BFS."""
-    visited: set[str] = set()
-    queue: deque[str] = deque()
-    for sid in start_ids:
-        if sid in adj and sid not in visited:
-            visited.add(sid)
-            queue.append(sid)
+def _powerbase_root_sets(
+    graph: TrackCircuitGraph,
+    powerbase_ids: list[str],
+    lookup: PartLookupFn | None,
+) -> list[set[_NodeState]]:
+    """Return candidate Powerbase exit root sets ``S`` (forward first, optional reverse)."""
+    forward_roots: set[_NodeState] = set()
+    reverse_roots: set[_NodeState] = set()
+    all_bidirectional = True
+
+    for pb_id in powerbase_ids:
+        piece = graph.get_piece(pb_id)
+        if piece is None or lookup is None:
+            continue
+        part_def = lookup(piece.part_number)
+        if not isinstance(part_def, dict):
+            continue
+        slots = part_def.get("slots", [])
+        pb_fwd: set[_NodeState] = set()
+        pb_rev: set[_NodeState] = set()
+        if isinstance(slots, list):
+            for slot in slots:
+                if not isinstance(slot, dict):
+                    continue
+                s_tid = str(slot.get("start_terminal_id") or "").strip()
+                e_tid = str(slot.get("end_terminal_id") or "").strip()
+                if e_tid:
+                    pb_fwd.add((pb_id, e_tid, "out"))
+                if s_tid:
+                    pb_rev.add((pb_id, s_tid, "out"))
+                if not bool(slot.get("bidirectional", True)):
+                    all_bidirectional = False
+        if not pb_fwd:
+            pterms = _extract_piece_port_terminals(piece, part_def)
+            port_lists = list(pterms.values())
+            if len(port_lists) >= 2:
+                pb_rev.update((pb_id, tid, "out") for tid, _ in port_lists[0])
+                pb_fwd.update((pb_id, tid, "out") for tid, _ in port_lists[1])
+            elif len(port_lists) == 1:
+                pb_fwd.update((pb_id, tid, "out") for tid, _ in port_lists[0])
+        forward_roots.update(pb_fwd)
+        reverse_roots.update(pb_rev)
+
+    candidates: list[set[_NodeState]] = []
+    if forward_roots:
+        candidates.append(forward_roots)
+    if all_bidirectional and reverse_roots and reverse_roots != forward_roots:
+        candidates.append(reverse_roots)
+    return candidates
+
+
+def _bfs_directed(
+    adj: dict[_NodeState, set[_NodeState]],
+    starts: set[_NodeState],
+) -> set[_NodeState]:
+    """Return all states reachable in >= 0 steps from ``starts``."""
+    visited: set[_NodeState] = set(starts)
+    queue: deque[_NodeState] = deque(starts)
     while queue:
         cur = queue.popleft()
         for nxt in adj.get(cur, ()):
@@ -150,9 +385,105 @@ def _traverse_reachable(adj: dict[str, set[str]], start_ids: list[str]) -> set[s
     return visited
 
 
+def _evaluate_directed_reachability(
+    fwd: dict[_NodeState, set[_NodeState]],
+    rev: dict[_NodeState, set[_NodeState]],
+    mated_terminals: set[tuple[str, str]],
+    roots: set[_NodeState],
+) -> _ReachabilityResult:
+    """Evaluate Specification Section 5.1 directed reachability and loop closure."""
+    if not roots:
+        return _ReachabilityResult(
+            is_closed=False,
+            reachable_states=frozenset(),
+            returning_states=frozenset(),
+            reachable_open_terminals=frozenset(),
+            return_open_terminals=frozenset(),
+            reachable_piece_ids=frozenset(),
+        )
+
+    reachable = _bfs_directed(fwd, roots)
+    returning = _bfs_directed(rev, roots)
+
+    # Open terminals reachable forward from S (cars can drive off the track here)
+    reachable_open_terms: set[tuple[str, str]] = {
+        (iid, tid)
+        for (iid, tid, side) in reachable
+        if side == "out" and (iid, tid) not in mated_terminals
+    }
+
+    # Open terminals that can reach S in reverse (e.g. unconnected PB entry or downstream gap)
+    return_open_terms: set[tuple[str, str]] = {
+        (iid, tid)
+        for (iid, tid, side) in returning
+        if side == "in" and (iid, tid) not in mated_terminals
+    }
+
+    # Every root exit must leave the Powerbase, and every reachable state must return to S
+    all_roots_exit = all(bool(fwd.get(r)) for r in roots)
+    all_reachable_return = all(state in returning for state in reachable)
+    # Also ensure every state in R has at least one outgoing edge (no one-way dead ends)
+    no_dead_ends = all(bool(fwd.get(state)) for state in reachable)
+    is_closed = bool(
+        all_roots_exit
+        and all_reachable_return
+        and no_dead_ends
+        and not reachable_open_terms
+        and not return_open_terms
+    )
+
+    reachable_pieces = frozenset(iid for (iid, _tid, _side) in reachable)
+    return _ReachabilityResult(
+        is_closed=is_closed,
+        reachable_states=frozenset(reachable),
+        returning_states=frozenset(returning),
+        reachable_open_terminals=frozenset(reachable_open_terms),
+        return_open_terminals=frozenset(return_open_terms),
+        reachable_piece_ids=reachable_pieces,
+    )
+
+
+def _select_best_reachability(
+    graph: TrackCircuitGraph,
+    powerbase_ids: list[str],
+    lookup: PartLookupFn | None,
+    slop_bridge: tuple[OpenPortInfo, OpenPortInfo] | None = None,
+) -> tuple[_ReachabilityResult, dict[tuple[str, str], str]]:
+    """Run directed reachability for candidate Powerbase polarities and return the best."""
+    fwd, rev, term_to_port, mated_terminals = _build_directed_slot_graph(
+        graph,
+        lookup,
+        slop_bridge=slop_bridge,
+    )
+    candidates = _powerbase_root_sets(graph, powerbase_ids, lookup)
+    if not candidates:
+        return (
+            _ReachabilityResult(
+                is_closed=False,
+                reachable_states=frozenset(),
+                returning_states=frozenset(),
+                reachable_open_terminals=frozenset(),
+                return_open_terminals=frozenset(),
+                reachable_piece_ids=frozenset(),
+            ),
+            term_to_port,
+        )
+
+    results = [
+        _evaluate_directed_reachability(fwd, rev, mated_terminals, roots) for roots in candidates
+    ]
+    for res in results:
+        if res.is_closed:
+            return (res, term_to_port)
+
+    # Prefer the polarity that traverses the most reachable states (tie-break: forward first)
+    best = max(results, key=lambda r: len(r.reachable_states))
+    return (best, term_to_port)
+
+
 def _compute_lane_lengths_m(
     graph: TrackCircuitGraph,
-    piece_ids: set[str],
+    piece_ids: set[str] | frozenset[str],
     lookup: PartLookupFn | None,
 ) -> dict[str, float]:
     """Sum per-lane slot arc lengths (in meters) across ``piece_ids``."""
@@ -180,8 +511,23 @@ def _compute_lane_lengths_m(
     return {f"Lane {idx + 1}": total_mm / 1000.0 for idx, total_mm in sorted(lane_mm.items())}
 
 
+def _gap_midpoint_for_ports(
+    gap_pair: tuple[OpenPortInfo, OpenPortInfo] | None,
+    active_open_ports: list[OpenPortInfo],
+) -> tuple[float, float] | None:
+    if gap_pair is not None:
+        pa, pb = gap_pair
+        return (
+            0.5 * (pa.world_pos[0] + pb.world_pos[0]),
+            0.5 * (pa.world_pos[1] + pb.world_pos[1]),
+        )
+    if active_open_ports:
+        return active_open_ports[0].world_pos
+    return None
+
+
 class CircuitHealthAnalyzer:
-    """Evaluates circuit loop closure, slop tolerance bridging, and lane continuity."""
+    """Evaluates circuit loop closure via directed reachability and slop tolerance."""
 
     def __init__(
         self,
@@ -239,41 +585,160 @@ class CircuitHealthAnalyzer:
         powerbase_ids: list[str] = []
         if lookup is not None:
             for piece in pieces:
-                if _is_powerbase_part(lookup(piece.part_number)):
+                if is_powerbase_part(lookup(piece.part_number)):
                     powerbase_ids.append(piece.instance_id)
         has_powerbase = bool(powerbase_ids)
 
-        # Restrict closure inspection to the active powerbase island when present
-        base_adj = _build_piece_adjacency(graph)
         if has_powerbase:
-            active_component = _traverse_reachable(base_adj, powerbase_ids)
-            active_open_ports = [p for p in open_ports if p.instance_id in active_component]
-        else:
-            active_component = set(graph.pieces.keys())
-            active_open_ports = list(open_ports)
+            return self._evaluate_with_powerbase(graph, lookup, powerbase_ids, open_ports)
+        return self._evaluate_without_powerbase(graph, lookup, open_ports)
 
-        active_open_count = len(active_open_ports)
-        best_pair, gap_mm, angle_deg = _closest_open_port_pair(active_open_ports)
+    def _evaluate_with_powerbase(
+        self,
+        graph: TrackCircuitGraph,
+        lookup: PartLookupFn | None,
+        powerbase_ids: list[str],
+        all_open_ports: list[OpenPortInfo],
+    ) -> CircuitHealthReport:
+        """Evaluate directed reachability rooted at placed Powerbase exit terminals."""
+        piece_count = len(graph.pieces)
+        reach, term_to_port = _select_best_reachability(graph, powerbase_ids, lookup)
+
+        active_open_term_set = reach.reachable_open_terminals | reach.return_open_terminals
+        active_open_port_keys = {
+            (iid, term_to_port[(iid, tid)])
+            for (iid, tid) in active_open_term_set
+            if (iid, tid) in term_to_port
+        }
+
+        active_open_ports = [
+            p for p in all_open_ports if (p.instance_id, p.port_id) in active_open_port_keys
+        ]
+        inert_open_ports = [
+            p for p in all_open_ports if (p.instance_id, p.port_id) not in active_open_port_keys
+        ]
 
         slop_bridge: tuple[OpenPortInfo, OpenPortInfo] | None = None
-        if active_open_count == 0:
+        gap_pair: tuple[OpenPortInfo, OpenPortInfo] | None = None
+        gap_mm = 0.0
+        angle_deg = 0.0
+
+        if reach.is_closed:
             state = CircuitHealthState.CLOSED_CIRCUIT
             status = "Closed Circuit"
             status_chip = "✓ Closed Circuit"
             subtitle = "0 open port(s) • Gap: 0.0 mm | Deflection: 0.0°"
             is_closed = True
             is_slop_closed = False
+            open_port_count = 0
+            reachable_pieces = reach.reachable_piece_ids
+        else:
+            best_pair, cand_gap_mm, cand_angle_deg = _closest_open_port_pair(active_open_ports)
+            bridged_closed = False
+            bridged_pieces = reach.reachable_piece_ids
+            if (
+                best_pair is not None
+                and cand_gap_mm <= self._gap_tolerance_mm
+                and cand_angle_deg <= self._angle_tolerance_deg
+            ):
+                bridged_reach, _ = _select_best_reachability(
+                    graph,
+                    powerbase_ids,
+                    lookup,
+                    slop_bridge=best_pair,
+                )
+                if bridged_reach.is_closed:
+                    bridged_closed = True
+                    bridged_pieces = bridged_reach.reachable_piece_ids
+
+            if bridged_closed and best_pair is not None:
+                state = CircuitHealthState.CLOSED_CIRCUIT_WITH_SLOP
+                status = "Closed Circuit (Slop)"
+                status_chip = "✓ Closed Circuit (Slop)"
+                subtitle = f"Gap: {cand_gap_mm:.1f} mm | Deflection: {cand_angle_deg:.1f}°"
+                is_closed = True
+                is_slop_closed = True
+                slop_bridge = best_pair
+                gap_mm = cand_gap_mm
+                angle_deg = cand_angle_deg
+                open_port_count = len(active_open_ports)
+                reachable_pieces = bridged_pieces
+            else:
+                state = CircuitHealthState.OPEN_CIRCUIT
+                status = "Open Circuit"
+                status_chip = "⚠️ Open Circuit"
+                gap_pair = best_pair
+                gap_mm = cand_gap_mm
+                angle_deg = cand_angle_deg
+                open_port_count = len(active_open_ports)
+                if open_port_count >= 2:
+                    subtitle = (
+                        f"{open_port_count} open port(s) • "
+                        f"Gap: {gap_mm:.1f} mm | Deflection: {angle_deg:.1f}°"
+                    )
+                else:
+                    subtitle = f"{open_port_count} open port(s)"
+                is_closed = False
+                is_slop_closed = False
+                reachable_pieces = reach.reachable_piece_ids
+
+        electrically_continuous = bool(is_closed and len(reachable_pieces) > 0)
+        metric_piece_ids = reachable_pieces if is_closed else frozenset(graph.pieces.keys())
+        lane_lengths_m = _compute_lane_lengths_m(graph, metric_piece_ids, lookup)
+        gap_midpoint = None if is_closed else _gap_midpoint_for_ports(gap_pair, active_open_ports)
+
+        return CircuitHealthReport(
+            state=state,
+            status=status,
+            status_chip=status_chip,
+            subtitle=subtitle,
+            is_closed=is_closed,
+            is_slop_closed=is_slop_closed,
+            has_powerbase=True,
+            electrically_continuous=electrically_continuous,
+            piece_count=piece_count,
+            open_port_count=open_port_count,
+            gap_mm=gap_mm,
+            angle_deflection_deg=angle_deg,
+            lane_lengths_m=lane_lengths_m,
+            slop_bridge=slop_bridge,
+            reachable_open_ports=tuple(active_open_ports),
+            inert_open_ports=tuple(inert_open_ports),
+            gap_pair=gap_pair,
+            gap_midpoint=gap_midpoint,
+            reachable_piece_ids=reachable_pieces,
+        )
+
+    def _evaluate_without_powerbase(
+        self,
+        graph: TrackCircuitGraph,
+        lookup: PartLookupFn | None,
+        open_ports: list[OpenPortInfo],
+    ) -> CircuitHealthReport:
+        """Evaluate layouts without a placed Powerbase (always flags Missing Powerbase)."""
+        piece_count = len(graph.pieces)
+        best_pair, gap_mm, angle_deg = _closest_open_port_pair(open_ports)
+        slop_bridge: tuple[OpenPortInfo, OpenPortInfo] | None = None
+        gap_pair: tuple[OpenPortInfo, OpenPortInfo] | None = None
+
+        if len(open_ports) == 0:
+            state = CircuitHealthState.CLOSED_CIRCUIT
+            status = "Closed Circuit"
+            status_chip = "⚠️ Missing Powerbase"
+            subtitle = "0 open port(s) • Gap: 0.0 mm | Deflection: 0.0°"
+            is_closed = True
+            is_slop_closed = False
             gap_mm = 0.0
             angle_deg = 0.0
         elif (
-            active_open_count == 2
+            len(open_ports) == 2
             and best_pair is not None
             and gap_mm <= self._gap_tolerance_mm
             and angle_deg <= self._angle_tolerance_deg
         ):
             state = CircuitHealthState.CLOSED_CIRCUIT_WITH_SLOP
             status = "Closed Circuit (Slop)"
-            status_chip = "✓ Closed Circuit (Slop)"
+            status_chip = "⚠️ Missing Powerbase"
             subtitle = f"Gap: {gap_mm:.1f} mm | Deflection: {angle_deg:.1f}°"
             is_closed = True
             is_slop_closed = True
@@ -282,8 +747,8 @@ class CircuitHealthAnalyzer:
             state = CircuitHealthState.OPEN_CIRCUIT
             status = "Open Circuit"
             status_chip = "⚠️ Open Circuit"
+            gap_pair = best_pair
             if len(open_ports) >= 2:
-                _all_pair, gap_mm, angle_deg = _closest_open_port_pair(open_ports)
                 subtitle = (
                     f"{len(open_ports)} open port(s) • "
                     f"Gap: {gap_mm:.1f} mm | Deflection: {angle_deg:.1f}°"
@@ -293,25 +758,8 @@ class CircuitHealthAnalyzer:
             is_closed = False
             is_slop_closed = False
 
-        # Route virtual conductor rail continuity across the slop bridge when present
-        bridged_adj = _build_piece_adjacency(graph, slop_bridge=slop_bridge)
-        if has_powerbase:
-            traversed_ids = _traverse_reachable(bridged_adj, powerbase_ids)
-        else:
-            traversed_ids = set(graph.pieces.keys())
-
-        electrically_continuous = bool(
-            is_closed
-            and has_powerbase
-            and len(traversed_ids) > 0
-            and all(len(bridged_adj.get(iid, ())) >= 2 for iid in traversed_ids)
-        )
-
-        # Evaluate lane lengths over the traversed loop (or full layout if open/no powerbase)
-        metric_piece_ids = (
-            traversed_ids if (is_closed and has_powerbase) else set(graph.pieces.keys())
-        )
-        lane_lengths_m = _compute_lane_lengths_m(graph, metric_piece_ids, lookup)
+        lane_lengths_m = _compute_lane_lengths_m(graph, frozenset(graph.pieces.keys()), lookup)
+        gap_midpoint = None if is_closed else _gap_midpoint_for_ports(gap_pair, open_ports)
 
         return CircuitHealthReport(
             state=state,
@@ -320,12 +768,17 @@ class CircuitHealthAnalyzer:
             subtitle=subtitle,
             is_closed=is_closed,
             is_slop_closed=is_slop_closed,
-            has_powerbase=has_powerbase,
-            electrically_continuous=electrically_continuous,
+            has_powerbase=False,
+            electrically_continuous=False,
             piece_count=piece_count,
             open_port_count=0 if state == CircuitHealthState.CLOSED_CIRCUIT else len(open_ports),
             gap_mm=gap_mm,
             angle_deflection_deg=angle_deg,
             lane_lengths_m=lane_lengths_m,
             slop_bridge=slop_bridge,
+            reachable_open_ports=tuple(open_ports),
+            inert_open_ports=(),
+            gap_pair=gap_pair,
+            gap_midpoint=gap_midpoint,
+            reachable_piece_ids=frozenset(),
         )

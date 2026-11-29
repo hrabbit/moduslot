@@ -29,6 +29,10 @@ from modules.track_designer.commands import (
 from modules.track_designer.dock import TrackPropertiesDock
 from modules.track_designer.engine import DEFAULT_GRID_SPACING_MM, TrackDesignerEngine
 from modules.track_designer.palette import PartsPaletteWidget
+from modules.track_designer.power import (
+    POWER_OVERLAY_AVAILABLE_TOOLTIP,
+    POWER_OVERLAY_UNAVAILABLE_TOOLTIP,
+)
 from modules.track_designer.recent_tracks import add_recent_track, remove_recent_track
 from modules.track_designer.ruler_tool import ToolMode
 from modules.track_designer.space_selector import SpaceUnderlaySelector
@@ -157,11 +161,14 @@ class TrackDesignerView(BaseView):
         self.properties_widget.layer_change_requested.connect(self.apply_layer_change)
         self.properties_widget.flip_requested.connect(self._on_flip_requested)
         self.properties_widget.delete_requested.connect(self._on_delete_requested)
+        self.properties_widget.locate_gap_requested.connect(self.canvas.locate_gap)
 
         # Create Toolbar & Menu Actions
         self._create_actions()
         self._refresh_action_icons()
         self._icon_manager.icons_updated.connect(self._refresh_action_icons)
+        self._td_engine.circuit_changed.connect(self._update_power_overlay_availability)
+        self._update_power_overlay_availability()
 
         # Sync dirty state with shell window title via EventBus
         self._td_engine.dirty_changed.connect(self._emit_document_state)
@@ -241,6 +248,19 @@ class TrackDesignerView(BaseView):
         )
         self.action_snap.setProperty("sf_icon_name", "tool_snap")
         self.action_snap.toggled.connect(self._td_engine.set_snap_enabled)
+
+        self.action_power_overlay = QAction(
+            i18n.tr("track_designer.toolbar.power_overlay", default="⚡ Power Overlay"),
+            self,
+        )
+        self.action_power_overlay.setObjectName("action_power_overlay")
+        self.action_power_overlay.setCheckable(True)
+        self.action_power_overlay.setChecked(False)
+        self.action_power_overlay.setEnabled(False)
+        self.action_power_overlay.setToolTip(POWER_OVERLAY_UNAVAILABLE_TOOLTIP)
+        self.action_power_overlay.setProperty("sf_icon_name", "power_overlay")
+        self.action_power_overlay.toggled.connect(self._on_power_overlay_toggled)
+        self.addAction(self.action_power_overlay)
 
         # Mutually exclusive canvas tool mode actions (Select / Measure)
         self.tool_action_group = QActionGroup(self)
@@ -447,6 +467,7 @@ class TrackDesignerView(BaseView):
             self.action_measure_tool,
             self.action_grid,
             self.action_snap,
+            self.action_power_overlay,
             self.action_zoom_fit,
             self.action_center,
             self.action_flip,
@@ -494,6 +515,29 @@ class TrackDesignerView(BaseView):
         target_mode = ToolMode.MEASURE if checked else ToolMode.SELECT
         if self.canvas.tool_mode != target_mode:
             self.canvas.set_tool_mode(target_mode)
+
+    def _on_power_overlay_toggled(self, checked: bool) -> None:
+        """Toggle Layer 3 voltage drop heatmap and dock electrical telemetry card."""
+        if not shiboken6.isValid(self):
+            return
+        self.canvas.set_power_overlay_enabled(checked)
+        self.properties_widget.set_power_overlay_active(checked)
+
+    def _update_power_overlay_availability(self, *_args: object) -> None:
+        """Enable Power Overlay only when active system has electrical_baseline & powerbase."""
+        if not shiboken6.isValid(self) or not shiboken6.isValid(self.action_power_overlay):
+            return
+        sim = self._td_engine.evaluate_power_distribution()
+        if sim.available:
+            self.action_power_overlay.setEnabled(True)
+            self.action_power_overlay.setToolTip(POWER_OVERLAY_AVAILABLE_TOOLTIP)
+        else:
+            if self.action_power_overlay.isChecked():
+                self.action_power_overlay.setChecked(False)
+            self.action_power_overlay.setEnabled(False)
+            self.action_power_overlay.setToolTip(
+                sim.unavailable_reason or POWER_OVERLAY_UNAVAILABLE_TOOLTIP
+            )
 
     def _on_canvas_tool_mode_changed(self, mode: object) -> None:
         """Keep toolbar tool-group checked state synchronized with ``TrackCanvas.tool_mode``."""

@@ -45,6 +45,7 @@ class TrackPropertiesDock(QWidget):
     layer_change_requested = Signal(str)
     flip_requested = Signal()
     delete_requested = Signal()
+    locate_gap_requested = Signal()
 
     GLOBAL_PAGE_INDEX = 0
     SELECTION_PAGE_INDEX = 1
@@ -65,6 +66,7 @@ class TrackPropertiesDock(QWidget):
         self._tokens: dict[str, str] = self._theme_manager.get_tokens()
         self._base_angle_deg: float = 0.0
         self._updating_ui: bool = False
+        self._power_overlay_active: bool = False
 
         outer_layout = QVBoxLayout(self)
         outer_layout.setContentsMargins(0, 0, 0, 0)
@@ -100,6 +102,7 @@ class TrackPropertiesDock(QWidget):
         self.btn_flip.clicked.connect(self.flip_requested.emit)
         self.btn_delete.clicked.connect(self.delete_requested.emit)
         self.btn_view_in_catalog.clicked.connect(self._on_view_in_catalog_clicked)
+        self.btn_locate_gap.clicked.connect(self.locate_gap_requested.emit)
 
         # Wire Engine state updates
         self._engine.selection_changed.connect(self.refresh)
@@ -149,6 +152,13 @@ class TrackPropertiesDock(QWidget):
         self.health_detail_label.hide()
         health_layout.addWidget(self.health_detail_label)
 
+        self.btn_locate_gap = QPushButton("🎯 Locate Gap", self.health_card)
+        self.btn_locate_gap.setObjectName("btn_locate_gap")
+        self.btn_locate_gap.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_locate_gap.setToolTip("Center and zoom the canvas onto the open circuit gap")
+        self.btn_locate_gap.hide()
+        health_layout.addWidget(self.btn_locate_gap)
+
         layout.addWidget(self.health_card)
 
         # Lane Metrics & Footprint Card
@@ -177,6 +187,35 @@ class TrackPropertiesDock(QWidget):
         metrics_layout.addWidget(self.footprint_label)
 
         layout.addWidget(self.metrics_card)
+
+        # Electrical Telemetry Card (shown when Power Overlay is active)
+        self.electrical_card = QFrame(page)
+        self.electrical_card.setObjectName("ElectricalTelemetryCard")
+        elec_layout = QVBoxLayout(self.electrical_card)
+        elec_layout.setContentsMargins(10, 10, 10, 10)
+        elec_layout.setSpacing(4)
+
+        self.electrical_header = QLabel("ELECTRICAL TELEMETRY", self.electrical_card)
+        self.electrical_header.setFont(hdr_font)
+        elec_layout.addWidget(self.electrical_header)
+
+        self.supply_voltage_label = QLabel("Supply Voltage: —", self.electrical_card)
+        self.supply_voltage_label.setObjectName("lbl_power_supply_voltage")
+        self.supply_voltage_label.setWordWrap(True)
+        elec_layout.addWidget(self.supply_voltage_label)
+
+        self.max_drop_label = QLabel("Max Predicted Drop: —", self.electrical_card)
+        self.max_drop_label.setObjectName("lbl_power_max_drop")
+        self.max_drop_label.setWordWrap(True)
+        elec_layout.addWidget(self.max_drop_label)
+
+        self.booster_taps_label = QLabel("Booster Taps Required: 0", self.electrical_card)
+        self.booster_taps_label.setObjectName("lbl_power_booster_taps")
+        self.booster_taps_label.setWordWrap(True)
+        elec_layout.addWidget(self.booster_taps_label)
+
+        self.electrical_card.hide()
+        layout.addWidget(self.electrical_card)
 
         # Live Bill of Materials (BOM) Section
         self.bom_header = QLabel("BILL OF MATERIALS (BOM)", page)
@@ -398,6 +437,16 @@ class TrackPropertiesDock(QWidget):
         """Return True when the dock is displaying Selection Mode controls."""
         return self.mode_stack.currentIndex() == self.SELECTION_PAGE_INDEX
 
+    @property
+    def power_overlay_active(self) -> bool:
+        """Return True when the Electrical Telemetry card is enabled for Power Overlay."""
+        return self._power_overlay_active
+
+    def set_power_overlay_active(self, active: bool) -> None:
+        """Show or hide the Electrical Telemetry Card when Power Overlay toggles."""
+        self._power_overlay_active = bool(active)
+        self._refresh_electrical_telemetry()
+
     @Slot(str, str)
     def _on_theme_changed(self, _style: str, color_mode: str) -> None:
         if not shiboken6.isValid(self):
@@ -418,6 +467,7 @@ class TrackPropertiesDock(QWidget):
         for card in (
             self.health_card,
             self.metrics_card,
+            self.electrical_card,
             self.selection_header_card,
             self.rotation_card,
             self.layer_card,
@@ -433,6 +483,7 @@ class TrackPropertiesDock(QWidget):
             self.health_header,
             self.lane_header,
             self.footprint_header,
+            self.electrical_header,
             self.bom_header,
             self.header_label,
             self.rotation_header,
@@ -483,21 +534,26 @@ class TrackPropertiesDock(QWidget):
         piece_count = int(metrics["piece_count"])
         is_closed = bool(metrics["is_closed"])
         has_powerbase = bool(metrics["has_powerbase"])
+        status_text = str(metrics["health_status"])
         status_chip = str(metrics["health_status_chip"])
         subtitle = str(metrics["health_subtitle"])
+        has_open_gap = bool(metrics.get("has_open_gap", False))
 
         if piece_count == 0:
             self.health_status_label.setText("No pieces placed")
             self.health_detail_label.setText("")
             self.health_detail_label.hide()
+            self.btn_locate_gap.hide()
         elif is_closed and has_powerbase:
             self.health_status_label.setText(status_chip)
             self.health_detail_label.setText(subtitle)
             self.health_detail_label.show()
+            self.btn_locate_gap.hide()
         elif is_closed and not has_powerbase:
             self.health_status_label.setText("⚠️ Missing Powerbase")
-            self.health_detail_label.setText(f"{status_chip} ({piece_count} pieces) • {subtitle}")
+            self.health_detail_label.setText(f"{status_text} ({piece_count} pieces) • {subtitle}")
             self.health_detail_label.show()
+            self.btn_locate_gap.hide()
         else:
             detail_text = subtitle
             if not has_powerbase:
@@ -505,6 +561,9 @@ class TrackPropertiesDock(QWidget):
             self.health_status_label.setText(status_chip)
             self.health_detail_label.setText(detail_text)
             self.health_detail_label.show()
+            self.btn_locate_gap.setVisible(has_open_gap)
+
+        self._refresh_electrical_telemetry()
 
         lane_lengths: dict[str, float] = metrics["lane_lengths_m"]
         if lane_lengths:
@@ -529,6 +588,29 @@ class TrackPropertiesDock(QWidget):
             self.bom_table.setItem(row_idx, 0, sku_item)
             self.bom_table.setItem(row_idx, 1, name_item)
             self.bom_table.setItem(row_idx, 2, qty_item)
+
+    def _refresh_electrical_telemetry(self) -> None:
+        """Populate and toggle the Electrical Telemetry Card when Power Overlay is active."""
+        if not self._power_overlay_active:
+            self.electrical_card.hide()
+            return
+        sim = self._engine.evaluate_power_distribution()
+        if not sim.available:
+            self.electrical_card.hide()
+            return
+        self.supply_voltage_label.setText(f"Supply Voltage: {sim.supply_label}")
+        self.max_drop_label.setText(
+            f"Max Predicted Drop: {sim.max_drop_v:.2f} V at "
+            f"{sim.max_drop_distance_m:.1f} m ({sim.max_drop_lane})"
+        )
+        if sim.booster_taps:
+            joints = ", ".join(tap.joint_id for tap in sim.booster_taps)
+            self.booster_taps_label.setText(
+                f"Booster Taps Required: {len(sim.booster_taps)} ({joints})"
+            )
+        else:
+            self.booster_taps_label.setText("Booster Taps Required: 0")
+        self.electrical_card.show()
 
     def refresh_from_selection(self, *_args: object) -> None:
         """Synchronize the dock mode and selection controls with the engine's selection."""
