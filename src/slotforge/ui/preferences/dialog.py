@@ -264,26 +264,35 @@ class PreferencesDialog(QDialog):
         self._refresh_module_nav_items(self.modules_tab.get_enabled_order())
 
     @staticmethod
-    def _invoke_widget_factory(factory: Any, parent: QWidget | None) -> Any:
-        """Invoke a module preferences factory, passing ``parent`` if accepted."""
+    def _invoke_widget_factory(
+        factory: Any,
+        parent: QWidget | None,
+        config_manager: ConfigManager | None = None,
+    ) -> Any:
+        """Invoke a module preferences factory, passing supported keyword arguments."""
         try:
             sig = inspect.signature(factory)
             params = sig.parameters
-            accepts_parent = "parent" in params or any(
-                p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
-            )
+            has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+            accepts_parent = "parent" in params or has_var_kw
+            accepts_config = "config_manager" in params or has_var_kw
         except (TypeError, ValueError):
             accepts_parent = False
+            accepts_config = False
 
+        kwargs: dict[str, Any] = {}
         if accepts_parent:
-            return factory(parent=parent)
-        return factory()
+            kwargs["parent"] = parent
+        if accepts_config and config_manager is not None:
+            kwargs["config_manager"] = config_manager
+        return factory(**kwargs)
 
     @classmethod
     def _resolve_module_preference_widget(
         cls,
         module: BaseModule,
         parent: QWidget | None = None,
+        config_manager: ConfigManager | None = None,
     ) -> QWidget | None:
         """Query a module's preference widget, supporting factory and getter conventions."""
         for attr_name in (
@@ -295,7 +304,11 @@ class PreferencesDialog(QDialog):
             if not callable(getter):
                 continue
             try:
-                widget = cls._invoke_widget_factory(getter, parent)
+                widget = cls._invoke_widget_factory(
+                    getter,
+                    parent,
+                    config_manager=config_manager,
+                )
             except RuntimeError as exc:
                 _logger.warning(
                     "Module %r preference widget getter %s failed: %s",
@@ -356,6 +369,7 @@ class PreferencesDialog(QDialog):
                 pref_widget = self._resolve_module_preference_widget(
                     module,
                     parent=self.stacked_widget,
+                    config_manager=self._config_manager,
                 )
                 if pref_widget is not None:
                     self._cached_module_widgets[mod_id] = pref_widget
@@ -393,7 +407,7 @@ class PreferencesDialog(QDialog):
         module_settings = copy.deepcopy(
             current_all.get("module_settings", self._initial_config.get("module_settings", {}))
         )
-        return {
+        payload: dict[str, Any] = {
             "general": self.general_tab.export_config(),
             "appearance": self.general_tab.export_appearance_config(),
             "ui": self.general_tab.export_ui_config(),
@@ -401,6 +415,10 @@ class PreferencesDialog(QDialog):
             "modules": self.modules_tab.export_config(),
             "module_settings": module_settings,
         }
+        for key, value in current_all.items():
+            if key not in payload:
+                payload[key] = copy.deepcopy(value)
+        return payload
 
     def _save_active_module_settings(self) -> None:
         """Persist settings on all currently valid dynamic module preference widgets."""

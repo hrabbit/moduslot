@@ -172,14 +172,13 @@ class ConfigManager:
             assert self._config is not None
 
             result: dict[str, Any] = copy.deepcopy(defaults) if isinstance(defaults, dict) else {}
-            module_settings = self._config.get("module_settings")
-            if isinstance(module_settings, dict) and isinstance(module_settings.get(section), dict):
-                result.update(copy.deepcopy(module_settings[section]))
-                return result
-
             top_section = self._config.get(section)
             if isinstance(top_section, dict):
                 result.update(copy.deepcopy(top_section))
+
+            module_settings = self._config.get("module_settings")
+            if isinstance(module_settings, dict) and isinstance(module_settings.get(section), dict):
+                result.update(copy.deepcopy(module_settings[section]))
             return result
 
     def set_section(self, section: str, values: dict[str, Any]) -> None:
@@ -191,6 +190,9 @@ class ConfigManager:
 
             if section in DEFAULT_CONFIG and section != "module_settings":
                 self._config[section] = copy.deepcopy(values)
+                module_settings = self._config.get("module_settings")
+                if isinstance(module_settings, dict):
+                    module_settings.pop(section, None)
                 return
 
             module_settings = self._config.get("module_settings")

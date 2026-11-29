@@ -101,7 +101,7 @@ class TrackPropertiesDock(QWidget):
 
         self.btn_flip.clicked.connect(self.flip_requested.emit)
         self.btn_delete.clicked.connect(self.delete_requested.emit)
-        self.btn_view_in_catalog.clicked.connect(self._on_view_in_catalog_clicked)
+        self.btn_show_in_part_manager.clicked.connect(self.on_show_in_part_manager_clicked)
         self.btn_locate_gap.clicked.connect(self.locate_gap_requested.emit)
 
         # Wire Engine state updates
@@ -281,7 +281,7 @@ class TrackPropertiesDock(QWidget):
         self.btn_view_in_catalog = QPushButton(
             i18n.tr(
                 "track_designer.properties.view_in_catalog",
-                default="View in Parts Catalog",
+                default="Show in Part Manager",
             ),
             page,
         )
@@ -290,13 +290,14 @@ class TrackPropertiesDock(QWidget):
             i18n.tr(
                 "track_designer.properties.view_in_catalog_tooltip",
                 default=(
-                    "Open this track piece in the Parts Manager catalog to inspect "
-                    "CAD blueprints and layer specifications."
+                    "Inspect this part's 2D CAD blueprint and technical "
+                    "specifications in the Parts Catalog"
                 ),
             )
         )
         self.btn_view_in_catalog.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_view_in_catalog.hide()
+        self.btn_show_in_part_manager = self.btn_view_in_catalog
         layout.addWidget(self.btn_view_in_catalog)
 
         # Rotation Angle Control
@@ -704,7 +705,7 @@ class TrackPropertiesDock(QWidget):
         if abs(delta) > 1e-6:
             self.rotation_apply_requested.emit(delta)
 
-    def _on_view_in_catalog_clicked(self) -> None:
+    def on_show_in_part_manager_clicked(self) -> None:
         """Request cross-module inspection of the single selected track piece in Parts Manager."""
         ids = self._engine.selected_piece_ids
         if len(ids) != 1:
@@ -713,10 +714,16 @@ class TrackPropertiesDock(QWidget):
         if piece is None:
             return
         part_number = str(piece.part_number)
-        system_id = str(piece.system_id or "")
+        system_id = str(getattr(piece, "system_id", "") or "")
         if not system_id:
             part_def = self._engine.get_part_definition(part_number)
             if part_def is not None:
                 system_id = str(part_def.get("system_id") or "")
+        if not system_id:
+            system_id = "scalextric_sport_132"
         bus = self._event_bus if self._event_bus is not None else get_event_bus()
         bus.inspect_part_requested.emit(part_number, system_id)
+
+    def _on_view_in_catalog_clicked(self) -> None:
+        """Backward-compatible alias for ``on_show_in_part_manager_clicked``."""
+        self.on_show_in_part_manager_clicked()

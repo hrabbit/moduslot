@@ -102,6 +102,7 @@ class MainWindow(QMainWindow):
         self._event_bus.ribbon_style_changed.connect(self.button_bar.set_button_style)
         self._event_bus.document_state_changed.connect(self.update_window_title)
         self._event_bus.preferences_requested.connect(self._on_preferences_requested)
+        self._event_bus.inspect_part_requested.connect(self._on_inspect_part_requested)
         self._module_manager.module_state_changed.connect(self._on_module_state_changed)
 
     @property
@@ -509,6 +510,16 @@ class MainWindow(QMainWindow):
         """Respond to module switch requests emitted on ``EventBus.active_module_changed``."""
         if module_id != self._active_module_id:
             self.set_active_module(module_id)
+
+    def _on_inspect_part_requested(self, part_number: str, system_id: str) -> None:
+        """Switch to the catalog module exposing ``select_part_by_sku`` and inspect the SKU."""
+        for mod_id, module in self._module_manager.get_all_modules().items():
+            view = getattr(module, "view", None)
+            select_fn = getattr(view, "select_part_by_sku", None)
+            if callable(select_fn):
+                self.set_active_module(mod_id)
+                select_fn(part_number, system_id or None)
+                return
 
     def set_active_module(self, module_id: str) -> bool:
         """Activate ``module_id`` in the shell workspace, ribbon, and dynamic side dock."""

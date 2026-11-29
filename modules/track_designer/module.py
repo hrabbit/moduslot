@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 from typing import Any, override
 
@@ -12,9 +13,12 @@ from PySide6.QtWidgets import QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
 
 from modules.track_designer.dock import TrackPropertiesDock
 from modules.track_designer.engine import DEFAULT_GRID_SPACING_MM, TrackDesignerEngine
+from modules.track_designer.health import DEFAULT_TRACK_DESIGNER_TOLERANCE_CONFIG
+from modules.track_designer.preferences_widget import TrackDesignerPreferencesWidget
 from modules.track_designer.recent_tracks import clear_recent_tracks, get_recent_tracks
 from modules.track_designer.view import TrackDesignerView
 from slotforge.core import paths
+from slotforge.core.config import ConfigManager
 from slotforge.core.i18n import get_i18n
 from slotforge.modules.base import BaseEngine, BaseModule, BaseView
 from slotforge.services.db import DatabaseManager
@@ -148,6 +152,7 @@ class TrackDesignerModule(BaseModule):
                     )
 
         super().initialize(event_bus, db_manager)
+        event_bus.preferences_updated.connect(self._on_preferences_updated)
 
         parts_engine = self._resolve_parts_engine()
         if parts_engine is not None and isinstance(self._engine, TrackDesignerEngine):
@@ -411,17 +416,40 @@ class TrackDesignerModule(BaseModule):
         )
         return TrackDesignerSummaryCard(saved_count=saved_count, event_bus=self._event_bus)
 
+    def _on_preferences_updated(self, _config: dict[str, object]) -> None:
+        """Reactively recalculate circuit health when preferences change."""
+        if isinstance(self._engine, TrackDesignerEngine):
+            self._engine.reload_tolerance_settings()
+
+    @override
+    def get_preferences_widget(
+        self,
+        parent: QWidget | None = None,
+        config_manager: ConfigManager | None = None,
+    ) -> QWidget | None:
+        """Return a fresh ``TrackDesignerPreferencesWidget`` for ``PreferencesDialog``."""
+        engine = self._engine if isinstance(self._engine, TrackDesignerEngine) else None
+        return TrackDesignerPreferencesWidget(
+            engine=engine,
+            config_manager=config_manager,
+            parent=parent,
+        )
+
     @override
     def get_default_config(self) -> dict[str, Any]:
         """Return default configuration values for ``track_designer``."""
         return {
             "grid_spacing_mm": DEFAULT_GRID_SPACING_MM,
             "snap_enabled": True,
+            **DEFAULT_TRACK_DESIGNER_TOLERANCE_CONFIG,
         }
 
     @override
     def teardown(self) -> None:
         """Release cached menu actions and tear down base module resources."""
+        if self._event_bus is not None:
+            with contextlib.suppress(RuntimeError, TypeError):
+                self._event_bus.preferences_updated.disconnect(self._on_preferences_updated)
         self._recent_tracks_menu = None
         self._action_open_tracks_folder = None
         self._sep_after_recent = None

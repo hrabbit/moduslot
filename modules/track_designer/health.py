@@ -14,11 +14,42 @@ from modules.track_designer.models import (
     PlacedPiece,
     TrackCircuitGraph,
 )
+from slotforge.core.config import ConfigManager, get_config_manager
 
+DEFAULT_TOLERANCE_MODE = "dynamic"
+DEFAULT_SLOP_PER_PIECE_MM = 2.0
+DEFAULT_MIN_GAP_FLOOR_MM = 4.0
+DEFAULT_MAX_GAP_CEILING_MM = 25.0
 DEFAULT_SLOP_GAP_TOLERANCE_MM = 15.0
 DEFAULT_SLOP_ANGLE_TOLERANCE_DEG = 5.0
 
+DEFAULT_TRACK_DESIGNER_TOLERANCE_CONFIG: dict[str, Any] = {
+    "tolerance_mode": DEFAULT_TOLERANCE_MODE,
+    "slop_per_piece_mm": DEFAULT_SLOP_PER_PIECE_MM,
+    "min_gap_floor_mm": DEFAULT_MIN_GAP_FLOOR_MM,
+    "max_gap_ceiling_mm": DEFAULT_MAX_GAP_CEILING_MM,
+    "angular_deflection_deg": DEFAULT_SLOP_ANGLE_TOLERANCE_DEG,
+}
+
 _NodeState = tuple[str, str, str]  # (instance_id, terminal_id, "in" | "out")
+
+
+def calculate_allowed_gap_mm(
+    piece_count: int,
+    *,
+    tolerance_mode: str = DEFAULT_TOLERANCE_MODE,
+    slop_per_piece_mm: float = DEFAULT_SLOP_PER_PIECE_MM,
+    min_gap_floor_mm: float = DEFAULT_MIN_GAP_FLOOR_MM,
+    max_gap_ceiling_mm: float = DEFAULT_MAX_GAP_CEILING_MM,
+) -> float:
+    """Compute the maximum allowable closure gap (mm) for a circuit of ``piece_count`` pieces."""
+    mode = str(tolerance_mode).strip().lower()
+    ceiling = float(max_gap_ceiling_mm)
+    if mode == "fixed":
+        return ceiling
+    floor = float(min_gap_floor_mm)
+    per_piece = float(slop_per_piece_mm)
+    return min(ceiling, max(floor, max(0, int(piece_count)) * per_piece))
 
 
 class CircuitHealthState(StrEnum):
@@ -531,24 +562,85 @@ class CircuitHealthAnalyzer:
 
     def __init__(
         self,
-        gap_tolerance_mm: float = DEFAULT_SLOP_GAP_TOLERANCE_MM,
-        angle_tolerance_deg: float = DEFAULT_SLOP_ANGLE_TOLERANCE_DEG,
+        gap_tolerance_mm: float | None = None,
+        angle_tolerance_deg: float | None = None,
         *,
         part_lookup: PartLookupFn | None = None,
+        config_manager: ConfigManager | None = None,
     ) -> None:
-        self._gap_tolerance_mm = float(gap_tolerance_mm)
-        self._angle_tolerance_deg = float(angle_tolerance_deg)
+        self._gap_tolerance_override_mm: float | None = (
+            float(gap_tolerance_mm) if gap_tolerance_mm is not None else None
+        )
+        self._angle_tolerance_override_deg: float | None = (
+            float(angle_tolerance_deg) if angle_tolerance_deg is not None else None
+        )
         self._part_lookup = part_lookup
+        self._config_manager = config_manager
+        self._tolerance_mode: str = DEFAULT_TOLERANCE_MODE
+        self._slop_per_piece_mm: float = DEFAULT_SLOP_PER_PIECE_MM
+        self._min_gap_floor_mm: float = DEFAULT_MIN_GAP_FLOOR_MM
+        self._max_gap_ceiling_mm: float = DEFAULT_MAX_GAP_CEILING_MM
+        self._angular_deflection_deg: float = DEFAULT_SLOP_ANGLE_TOLERANCE_DEG
+        self.reload_tolerances()
+
+    def _resolve_config_manager(self) -> ConfigManager:
+        if self._config_manager is not None:
+            return self._config_manager
+        return get_config_manager()
+
+    def reload_tolerances(self) -> dict[str, Any]:
+        """Refresh tolerance thresholds from ``ConfigManager``."""
+        cfg = self._resolve_config_manager()
+        section = cfg.get_section(
+            "track_designer",
+            defaults=DEFAULT_TRACK_DESIGNER_TOLERANCE_CONFIG,
+        )
+        mode = str(section.get("tolerance_mode", DEFAULT_TOLERANCE_MODE)).strip().lower()
+        self._tolerance_mode = mode if mode in {"dynamic", "fixed"} else DEFAULT_TOLERANCE_MODE
+        self._slop_per_piece_mm = float(section.get("slop_per_piece_mm", DEFAULT_SLOP_PER_PIECE_MM))
+        self._min_gap_floor_mm = float(section.get("min_gap_floor_mm", DEFAULT_MIN_GAP_FLOOR_MM))
+        self._max_gap_ceiling_mm = float(
+            section.get("max_gap_ceiling_mm", DEFAULT_MAX_GAP_CEILING_MM)
+        )
+        self._angular_deflection_deg = float(
+            section.get("angular_deflection_deg", DEFAULT_SLOP_ANGLE_TOLERANCE_DEG)
+        )
+        return {
+            "tolerance_mode": self._tolerance_mode,
+            "slop_per_piece_mm": self._slop_per_piece_mm,
+            "min_gap_floor_mm": self._min_gap_floor_mm,
+            "max_gap_ceiling_mm": self._max_gap_ceiling_mm,
+            "angular_deflection_deg": self._angular_deflection_deg,
+        }
+
+    def compute_allowed_gap_mm(self, piece_count: int) -> float:
+        """Return the allowable closure gap (mm) for a layout with ``piece_count`` pieces."""
+        if self._gap_tolerance_override_mm is not None:
+            return self._gap_tolerance_override_mm
+        self.reload_tolerances()
+        return calculate_allowed_gap_mm(
+            piece_count,
+            tolerance_mode=self._tolerance_mode,
+            slop_per_piece_mm=self._slop_per_piece_mm,
+            min_gap_floor_mm=self._min_gap_floor_mm,
+            max_gap_ceiling_mm=self._max_gap_ceiling_mm,
+        )
 
     @property
     def gap_tolerance_mm(self) -> float:
-        """Maximum Euclidean gap (mm) permitted for slop-tolerance loop closure."""
-        return self._gap_tolerance_mm
+        """Maximum Euclidean gap ceiling (mm) permitted for slop-tolerance loop closure."""
+        if self._gap_tolerance_override_mm is not None:
+            return self._gap_tolerance_override_mm
+        self.reload_tolerances()
+        return self._max_gap_ceiling_mm
 
     @property
     def angle_tolerance_deg(self) -> float:
         """Maximum angular deflection (deg) permitted for slop-tolerance loop closure."""
-        return self._angle_tolerance_deg
+        if self._angle_tolerance_override_deg is not None:
+            return self._angle_tolerance_override_deg
+        self.reload_tolerances()
+        return self._angular_deflection_deg
 
     def evaluate(
         self,
@@ -636,10 +728,12 @@ class CircuitHealthAnalyzer:
             best_pair, cand_gap_mm, cand_angle_deg = _closest_open_port_pair(active_open_ports)
             bridged_closed = False
             bridged_pieces = reach.reachable_piece_ids
+            allowed_gap_mm = self.compute_allowed_gap_mm(piece_count)
+            allowed_angle_deg = self.angle_tolerance_deg
             if (
                 best_pair is not None
-                and cand_gap_mm <= self._gap_tolerance_mm
-                and cand_angle_deg <= self._angle_tolerance_deg
+                and cand_gap_mm <= allowed_gap_mm
+                and cand_angle_deg <= allowed_angle_deg
             ):
                 bridged_reach, _ = _select_best_reachability(
                     graph,
@@ -721,6 +815,8 @@ class CircuitHealthAnalyzer:
         slop_bridge: tuple[OpenPortInfo, OpenPortInfo] | None = None
         gap_pair: tuple[OpenPortInfo, OpenPortInfo] | None = None
 
+        allowed_gap_mm = self.compute_allowed_gap_mm(piece_count)
+        allowed_angle_deg = self.angle_tolerance_deg
         if len(open_ports) == 0:
             state = CircuitHealthState.CLOSED_CIRCUIT
             status = "Closed Circuit"
@@ -733,8 +829,8 @@ class CircuitHealthAnalyzer:
         elif (
             len(open_ports) == 2
             and best_pair is not None
-            and gap_mm <= self._gap_tolerance_mm
-            and angle_deg <= self._angle_tolerance_deg
+            and gap_mm <= allowed_gap_mm
+            and angle_deg <= allowed_angle_deg
         ):
             state = CircuitHealthState.CLOSED_CIRCUIT_WITH_SLOP
             status = "Closed Circuit (Slop)"

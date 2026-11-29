@@ -1097,6 +1097,17 @@ class TrackDesignerEngine(BaseEngine):
             part_lookup=self.get_part_definition,
         )
 
+    @property
+    def health_analyzer(self) -> CircuitHealthAnalyzer:
+        """Return the ``CircuitHealthAnalyzer`` used for loop closure evaluation."""
+        return self._health_analyzer
+
+    def reload_tolerance_settings(self) -> dict[str, Any]:
+        """Reload circuit closure tolerances from ``ConfigManager`` and notify listeners."""
+        settings = self._health_analyzer.reload_tolerances()
+        self.circuit_changed.emit()
+        return settings
+
     def evaluate_circuit_health(self) -> CircuitHealthReport:
         """Evaluate circuit closure, slop-tolerance bridging, and lane continuity."""
         self._graph.part_lookup = self.get_part_definition
