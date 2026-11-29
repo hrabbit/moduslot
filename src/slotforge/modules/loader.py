@@ -160,6 +160,7 @@ class ModuleManager(QObject):
     module_discovered = Signal(str)
     module_loaded = Signal(str)
     module_unloaded = Signal(str)
+    module_state_changed = Signal(str, object)
     module_error = Signal(str, str)
 
     def __init__(
@@ -556,13 +557,81 @@ class ModuleManager(QObject):
         if loaded.engine.is_running:
             loaded.engine.stop()
 
-        loaded.thread.quit()
-        loaded.thread.wait(2000)
+        if loaded.thread.isRunning():
+            loaded.thread.quit()
+            loaded.thread.wait(2000)
+
         loaded.engine.teardown()
         loaded.module.state = ModuleState.UNLOADED
         self._i18n.unregister_module_dictionary(module_id)
         self.module_unloaded.emit(module_id)
         return True
+
+    def get_enabled_module_ids(self) -> list[str]:
+        """Return module IDs currently in the ``ModuleState.ENABLED`` state."""
+        return [
+            mod_id
+            for mod_id, entry in self._loaded.items()
+            if entry.module.state == ModuleState.ENABLED
+        ]
+
+    def set_module_enabled(self, module_id: str, enabled: bool) -> bool:
+        """Transition a loaded module between ``ENABLED`` and ``DISABLED`` states."""
+        loaded = self._loaded.get(module_id)
+        if loaded is None:
+            return False
+
+        module = loaded.module
+        if not enabled:
+            if module.state != ModuleState.ENABLED:
+                return False
+            if loaded.engine.is_running:
+                loaded.engine.stop()
+            if loaded.thread.isRunning():
+                loaded.thread.quit()
+                loaded.thread.wait(2000)
+            module.teardown()
+            module.state = ModuleState.DISABLED
+            self._disabled[module_id] = "Disabled by user"
+            self.module_state_changed.emit(module_id, ModuleState.DISABLED)
+            return True
+
+        if module.state != ModuleState.DISABLED:
+            return False
+
+        thread: QThread | None = None
+        engine: BaseEngine | None = None
+        try:
+            module.initialize(event_bus=self._event_bus, db_manager=self._db_manager)
+            engine = module.engine
+            view = module.get_view()
+            if engine is None or (module.metadata.has_view and view is None):
+                msg = f"Module {module_id!r} did not initialize both engine and view."
+                raise RuntimeError(msg)
+
+            thread = QThread()
+            engine.moveToThread(thread)
+            thread.started.connect(engine.start)
+            module.state = ModuleState.ENABLED
+            thread.start()
+
+            loaded.engine = engine
+            loaded.view = view
+            loaded.thread = thread
+            self._disabled.pop(module_id, None)
+            self.module_state_changed.emit(module_id, ModuleState.ENABLED)
+            return True
+        except Exception as exc:
+            _logger.error("Failed to re-enable module %r: %s", module_id, exc)
+            if thread is not None and thread.isRunning():
+                thread.quit()
+                thread.wait(2000)
+            if engine is not None:
+                engine.teardown()
+            module.state = ModuleState.DISABLED
+            self._disabled[module_id] = str(exc)
+            self.module_error.emit(module_id, str(exc))
+            return False
 
     def get_module(self, module_id: str) -> BaseModule | None:
         """Return the loaded ``BaseModule`` for ``module_id``, or ``None``."""

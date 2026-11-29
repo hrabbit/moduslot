@@ -102,6 +102,12 @@ class MainWindow(QMainWindow):
         self._event_bus.ribbon_style_changed.connect(self.button_bar.set_button_style)
         self._event_bus.document_state_changed.connect(self.update_window_title)
         self._event_bus.preferences_requested.connect(self._on_preferences_requested)
+        self._module_manager.module_state_changed.connect(self._on_module_state_changed)
+
+    @property
+    def module_manager(self) -> ModuleManager:
+        """Return the ``ModuleManager`` bound to this window."""
+        return self._module_manager
 
     @property
     def active_module_id(self) -> str | None:
@@ -429,8 +435,37 @@ class MainWindow(QMainWindow):
                 initial_id = first_module_id
             self.switch_to_module(initial_id)
 
+    def refresh_status_bar_modules(self, enabled_module_ids: set[str] | None = None) -> None:
+        """Synchronize status bar widgets with the set of currently enabled modules."""
+        if enabled_module_ids is None:
+            enabled_module_ids = set(self._module_manager.get_enabled_module_ids())
+
+        global_widgets = set(self.app_status_bar.global_module_widgets)
+        all_modules = self._module_manager.get_all_modules()
+        for mod_id, module in all_modules.items():
+            get_widgets = getattr(module, "get_status_bar_widgets", None)
+            if not callable(get_widgets):
+                continue
+            is_global = not module.metadata.has_view
+            is_enabled = mod_id in enabled_module_ids
+            if not is_global and is_enabled and mod_id != self._active_module_id:
+                continue
+            widgets = list(get_widgets())
+            for widget in widgets:
+                if widget is None or not shiboken6.isValid(widget):
+                    continue
+                if is_global or widget in global_widgets or widget.parent() is not None:
+                    widget.setVisible(is_enabled)
+        self.app_status_bar.sync_global_widgets_visibility()
+
+    def _on_module_state_changed(self, _module_id: str, _state: object) -> None:
+        """Reflect programmatic ``ModuleManager`` enable/disable transitions in the status bar."""
+        if not shiboken6.isValid(self):
+            return
+        self.refresh_status_bar_modules()
+
     def refresh_sidebar_modules(self) -> None:
-        """Synchronize ``NavSidebar`` ordering and visibility with persisted module config."""
+        """Synchronize ``NavSidebar``, module lifecycle states, and status bar widgets."""
         modules_cfg = self._config_manager.load_config().get("modules", {})
         enabled_order = [str(m) for m in modules_cfg.get("enabled_order", []) if isinstance(m, str)]
         disabled_ids = {
@@ -442,14 +477,25 @@ class MainWindow(QMainWindow):
         if enabled_order:
             self.nav_sidebar.reorder_modules(enabled_order)
 
-        enabled_ids = (set(self.nav_sidebar.module_ids) - disabled_ids) | {"dashboard"}
-        self.nav_sidebar.update_visibility(enabled_ids)
+        all_loaded_ids = set(self._module_manager.get_all_modules().keys())
+        enabled_sidebar_ids = (set(self.nav_sidebar.module_ids) - disabled_ids) | {"dashboard"}
+        self.nav_sidebar.update_visibility(enabled_sidebar_ids)
 
         if self._active_module_id is not None and self._active_module_id in disabled_ids:
             if self._module_manager.get_view("dashboard") is not None:
                 self.set_active_module("dashboard")
             elif self.nav_sidebar.visible_module_ids:
                 self.set_active_module(self.nav_sidebar.visible_module_ids[0])
+
+        enabled_all_ids = (all_loaded_ids | set(self.nav_sidebar.module_ids)) - disabled_ids
+        enabled_all_ids.add("dashboard")
+
+        for mod_id in all_loaded_ids:
+            if mod_id == "dashboard":
+                continue
+            self._module_manager.set_module_enabled(mod_id, mod_id not in disabled_ids)
+
+        self.refresh_status_bar_modules(enabled_all_ids)
 
     def _on_preferences_updated(self, config: dict[str, object]) -> None:
         """Refresh sidebar visibility, ordering, and toolbar display style immediately."""

@@ -218,6 +218,12 @@ class AppStatusBar(QStatusBar):
 
         self._global_widgets_container.setVisible(bool(self._global_module_widgets))
 
+    def sync_global_widgets_visibility(self) -> None:
+        """Show the global module container only when at least one child widget is not hidden."""
+        valid_widgets = [w for w in self._global_module_widgets if shiboken6.isValid(w)]
+        has_visible = any(not w.isHidden() for w in valid_widgets)
+        self._global_widgets_container.setVisible(has_visible)
+
     def set_module_widgets(self, widgets: list[QWidget]) -> None:
         """Mount ``widgets`` contributed by the active module, hiding any previous ones."""
         for previous in self._module_widgets:

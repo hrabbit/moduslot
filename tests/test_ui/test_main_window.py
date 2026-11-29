@@ -746,3 +746,148 @@ class DocModule(BaseModule):
         assert doc_mod.status_chip.isVisible() is False
     finally:
         window.close()
+
+
+def test_main_window_refresh_status_bar_modules_and_preferences_toggle(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """Toggling scalextric_arc_pro hides/shows its status bar pill and stops BLE service."""
+    from PySide6.QtCore import Qt
+
+    from modules.scalextric_arc_pro.engine import ArcProEngine
+    from modules.scalextric_arc_pro.module import ScalextricArcProModule
+    from modules.scalextric_arc_pro.status_bar_widget import ArcProStatusBarWidget
+    from slotforge.core.config import ConfigManager
+    from slotforge.modules.base import ModuleState
+    from slotforge.ui.preferences.dialog import PreferencesDialog
+
+    config_mgr = ConfigManager(config_path=isolated_runtime_root / "config.json")
+    bus = EventBus()
+    db_mgr = DatabaseManager()
+    mqtt_svc = MqttService(event_bus=bus)
+    mod_mgr = ModuleManager(event_bus=bus, db_manager=db_mgr)
+    mod_mgr.discover_modules()
+    assert mod_mgr.load_module("dashboard") is True
+    assert mod_mgr.load_module("scalextric_arc_pro") is True
+
+    arc_mod = mod_mgr.get_module("scalextric_arc_pro")
+    assert isinstance(arc_mod, ScalextricArcProModule)
+
+    window = MainWindow(
+        event_bus=bus,
+        db_manager=db_mgr,
+        mqtt_service=mqtt_svc,
+        module_manager=mod_mgr,
+        config_manager=config_mgr,
+    )
+    qtbot.addWidget(window)
+    window.register_loaded_modules()
+    window.show()
+    qtbot.waitExposed(window)
+
+    try:
+        assert window.module_manager is mod_mgr
+        widgets = arc_mod.get_status_bar_widgets()
+        assert len(widgets) == 1
+        pill = widgets[0]
+        assert isinstance(pill, ArcProStatusBarWidget)
+
+        # Initially enabled -> status bar pill is visible
+        assert pill.isVisible() is True
+
+        # Direct refresh_status_bar_modules() hides when removed from enabled_ids
+        window.refresh_status_bar_modules({"dashboard"})
+        assert pill.isVisible() is False
+
+        # Direct refresh_status_bar_modules() shows when restored to enabled_ids
+        window.refresh_status_bar_modules({"dashboard", "scalextric_arc_pro"})
+        assert pill.isVisible() is True
+
+        # Start BLE service, then disable scalextric_arc_pro via PreferencesDialog (ModulesTab)
+        assert isinstance(arc_mod.engine, ArcProEngine)
+        arc_mod.engine.ble_service.start()
+        arc_mod.engine.ble_service.wait_until_ready(timeout=1.0)
+        assert arc_mod.is_service_running() is True
+
+        dialog = PreferencesDialog(
+            config_manager=config_mgr,
+            event_bus=bus,
+            module_manager=mod_mgr,
+            nav_sidebar=window.nav_sidebar,
+            parent=window,
+        )
+        qtbot.addWidget(dialog)
+
+        arc_item = None
+        for row in range(dialog.modules_tab.module_list.count()):
+            item = dialog.modules_tab.module_list.item(row)
+            if item.data(Qt.ItemDataRole.UserRole) == "scalextric_arc_pro":
+                arc_item = item
+                break
+        assert arc_item is not None
+        assert arc_item.checkState() == Qt.CheckState.Checked
+
+        # Uncheck and apply -> module tears down, BLE service stops, status bar pill hides
+        arc_item.setCheckState(Qt.CheckState.Unchecked)
+        assert dialog.apply_changes() is True
+        assert arc_mod.state == ModuleState.DISABLED
+        assert arc_mod.is_service_running() is False
+        assert pill.isVisible() is False
+
+        # Re-check and apply -> module re-initializes and status bar pill reappears
+        arc_item.setCheckState(Qt.CheckState.Checked)
+        assert dialog.apply_changes() is True
+        assert arc_mod.state == ModuleState.ENABLED
+        assert pill.isVisible() is True
+
+        # Default refresh_status_bar_modules(None) uses module_manager.get_enabled_module_ids()
+        window.refresh_status_bar_modules()
+        assert pill.isVisible() is True
+    finally:
+        window.close()
+
+
+def test_main_window_hides_status_bar_widget_when_module_starts_disabled(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """Status bar widgets for modules persisted in config.modules.disabled start hidden."""
+    from modules.scalextric_arc_pro.module import ScalextricArcProModule
+    from slotforge.core.config import ConfigManager
+    from slotforge.modules.base import ModuleState
+
+    config_mgr = ConfigManager(config_path=isolated_runtime_root / "config.json")
+    cfg = config_mgr.load_config()
+    cfg["modules"] = {"enabled_order": [], "disabled": ["scalextric_arc_pro"]}
+    assert config_mgr.save_config(cfg) is True
+
+    bus = EventBus()
+    db_mgr = DatabaseManager()
+    mqtt_svc = MqttService(event_bus=bus)
+    mod_mgr = ModuleManager(event_bus=bus, db_manager=db_mgr)
+    mod_mgr.discover_modules()
+    assert mod_mgr.load_module("dashboard") is True
+    assert mod_mgr.load_module("scalextric_arc_pro") is True
+
+    arc_mod = mod_mgr.get_module("scalextric_arc_pro")
+    assert isinstance(arc_mod, ScalextricArcProModule)
+
+    window = MainWindow(
+        event_bus=bus,
+        db_manager=db_mgr,
+        mqtt_service=mqtt_svc,
+        module_manager=mod_mgr,
+        config_manager=config_mgr,
+    )
+    qtbot.addWidget(window)
+    window.register_loaded_modules()
+    window.show()
+    qtbot.waitExposed(window)
+
+    try:
+        pill = arc_mod.get_status_bar_widgets()[0]
+        assert arc_mod.state == ModuleState.DISABLED
+        assert pill.isVisible() is False
+    finally:
+        window.close()

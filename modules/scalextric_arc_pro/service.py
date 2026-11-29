@@ -255,11 +255,16 @@ class ArcProService(QThread):
                 self._stop_requested = False
                 return
             self._loop = loop
-        self._loop_ready.set()
         self.service_state_changed.emit(True)
         stop_was_requested = False
         try:
-            loop.run_forever()
+            with self._lock:
+                if self._stop_requested:
+                    stop_was_requested = True
+                else:
+                    loop.call_soon(self._loop_ready.set)
+            if not stop_was_requested:
+                loop.run_forever()
         finally:
             pending = asyncio.all_tasks(loop)
             for task in pending:
@@ -283,6 +288,10 @@ class ArcProService(QThread):
             if not stop_was_requested:
                 self.service_state_changed.emit(False)
 
+    def stop(self, timeout_ms: int = 2000) -> None:
+        """Alias for ``stop_service()`` to cleanly disconnect and terminate the BLE worker."""
+        self.stop_service(timeout_ms=timeout_ms)
+
     def stop_service(self, timeout_ms: int = 2000) -> None:
         """Disconnect active BLE clients, stop the asyncio loop, and join the thread."""
         with self._lock:
@@ -290,13 +299,16 @@ class ArcProService(QThread):
             loop = self._loop
             device_ids = list(self._clients.keys())
 
-        if loop is not None and loop.is_running():
-            for device_id in device_ids:
-                fut = asyncio.run_coroutine_threadsafe(self._disconnect_async(device_id), loop)
-                try:
-                    fut.result(timeout=1.0)
-                except Exception as exc:
-                    _logger.debug("Disconnect during shutdown for %s failed: %s", device_id, exc)
+        if loop is not None and not loop.is_closed():
+            if loop.is_running():
+                for device_id in device_ids:
+                    fut = asyncio.run_coroutine_threadsafe(self._disconnect_async(device_id), loop)
+                    try:
+                        fut.result(timeout=1.0)
+                    except Exception as exc:
+                        _logger.debug(
+                            "Disconnect during shutdown for %s failed: %s", device_id, exc
+                        )
             loop.call_soon_threadsafe(loop.stop)
 
         if self.isRunning():

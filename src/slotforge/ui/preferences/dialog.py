@@ -476,6 +476,12 @@ class PreferencesDialog(QDialog):
 
         self._initial_config = copy.deepcopy(new_config)
         self._event_bus.preferences_updated.emit(copy.deepcopy(new_config))
+        if new_order != old_order or new_disabled != old_disabled:
+            new_disabled_set = set(new_disabled)
+            for mod_id in list(self._module_manager.get_all_modules().keys()):
+                if mod_id == "dashboard":
+                    continue
+                self._module_manager.set_module_enabled(mod_id, mod_id not in new_disabled_set)
         self._event_bus.status_badge_updated.emit("preferences", "Saved")
         self._event_bus.toast_requested.emit("Preferences", "Settings saved.", "success")
         return True

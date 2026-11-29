@@ -120,6 +120,21 @@ class ArcProStatusBarWidget(QFrame):
             return bool(self._module.is_service_running())
         return self._service_running
 
+    def set_offline(self) -> None:
+        """Force the status bar indicator pill into the Offline (gray LED) state."""
+        self.update_status(
+            {
+                "adapter_available": self._adapter_available,
+                "adapter_error": "",
+                "autostart": False,
+                "total_devices": 0,
+                "connected_devices": 0,
+                "connecting_devices": 0,
+                "failed_devices": 0,
+                "service_running": False,
+            }
+        )
+
     def update_status(self, summary: dict[str, Any]) -> None:
         """Update LED color, icon tint, and dynamic tooltip from an engine status summary."""
         if not shiboken6.isValid(self):

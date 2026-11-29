@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import shiboken6
 from PySide6.QtWidgets import QWidget
 
 from modules.scalextric_arc_pro.engine import DEFAULT_ARC_PRO_CONFIG, ArcProEngine
@@ -52,7 +53,10 @@ class ScalextricArcProModule(BaseModule):
     def initialize(self, event_bus: EventBus, db_manager: DatabaseManager) -> None:
         """Initialize the headless engine and global status bar telemetry widget."""
         super().initialize(event_bus=event_bus, db_manager=db_manager)
-        self.status_bar_widget = ArcProStatusBarWidget(module=self, event_bus=event_bus)
+        if self.status_bar_widget is None or not shiboken6.isValid(self.status_bar_widget):
+            self.status_bar_widget = ArcProStatusBarWidget(module=self, event_bus=event_bus)
+        else:
+            self.status_bar_widget._event_bus = event_bus
         if isinstance(self._engine, ArcProEngine):
             self._engine.summary_changed.connect(self.status_bar_widget.update_status)
             self.status_bar_widget.update_status(self._engine.get_status_summary())
@@ -111,16 +115,29 @@ class ScalextricArcProModule(BaseModule):
 
     def get_status_bar_widgets(self) -> list[QWidget]:
         """Return the global status bar indicator widget for this hardware service."""
-        if self.status_bar_widget is None:
+        if self.status_bar_widget is None or not shiboken6.isValid(self.status_bar_widget):
             self.status_bar_widget = ArcProStatusBarWidget(module=self, event_bus=self._event_bus)
             if isinstance(self._engine, ArcProEngine):
                 self._engine.summary_changed.connect(self.status_bar_widget.update_status)
                 self.status_bar_widget.update_status(self._engine.get_status_summary())
         return [self.status_bar_widget]
 
+    def deactivate(self) -> None:
+        """Immediately tear down background BLE services when the module is deactivated."""
+        self.teardown()
+
     def teardown(self) -> None:
-        """Cleanly shut down the BLE engine and release UI references."""
-        self.status_bar_widget = None
+        """Gracefully shut down all background BLE services and release hardware resources."""
+        if hasattr(self, "_service") and self._service is not None:
+            stop_fn = getattr(self._service, "stop", None) or getattr(
+                self._service, "stop_service", None
+            )
+            if callable(stop_fn):
+                stop_fn()
+        self.stop_service()
+        if self.status_bar_widget is not None and shiboken6.isValid(self.status_bar_widget):
+            self.status_bar_widget.set_offline()
+            self.status_bar_widget.hide()
         super().teardown()
 
 
