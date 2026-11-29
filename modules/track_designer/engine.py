@@ -43,6 +43,7 @@ from modules.track_designer.topology import (
     DEFAULT_RECONCILE_TOLERANCE_MM,
     reconcile_topology,
 )
+from slotforge.core import paths
 from slotforge.core.logger import get_logger
 from slotforge.modules.base import BaseEngine
 
@@ -1743,6 +1744,15 @@ class TrackDesignerEngine(BaseEngine):
         self.selection_changed.emit(None)
         self.circuit_changed.emit()
         self._refresh_ghost_preview()
+
+    def get_tracks_dir(self) -> Path:
+        """Return ``~/.slotforge/documents/tracks/``, creating it if missing."""
+        return paths.get_tracks_dir()
+
+    def list_saved_tracks(self) -> list[Path]:
+        """Return sorted list of saved ``.json`` track files in the tracks directory."""
+        tracks_dir = self.get_tracks_dir()
+        return sorted(p for p in tracks_dir.glob("*.json") if p.is_file())
 
     def save_track(self, path: Path) -> bool:
         """Serialize the active circuit graph to ``path`` as JSON."""

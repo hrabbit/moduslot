@@ -64,6 +64,13 @@ def get_spaces_dir() -> Path:
     return spaces_dir
 
 
+def get_tracks_dir() -> Path:
+    """Return ``~/.slotforge/documents/tracks/``, creating it if missing."""
+    tracks_dir = get_documents_dir() / "tracks"
+    tracks_dir.mkdir(parents=True, exist_ok=True)
+    return tracks_dir
+
+
 def get_modules_dir() -> Path:
     """Return the directory for user-installed SlotForge modules."""
     return get_runtime_root() / "modules"
@@ -104,6 +111,7 @@ def ensure_runtime_directories() -> None:
         get_runtime_root(),
         get_data_dir(),
         get_documents_dir(),
+        get_tracks_dir(),
         get_modules_dir(),
         get_languages_dir(),
         get_themes_dir(),

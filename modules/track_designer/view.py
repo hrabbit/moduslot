@@ -720,11 +720,11 @@ class TrackDesignerView(BaseView):
         """Prompt user for a saved track layout JSON and load it."""
         if self.is_dirty() and not self.prompt_save_dialog():
             return False
-        docs_dir = paths.get_documents_dir()
+        tracks_dir = paths.get_tracks_dir()
         selected, _ = QFileDialog.getOpenFileName(
             self,
             "Open Track Layout",
-            str(docs_dir),
+            str(tracks_dir),
             "SlotForge Track (*.json);;All Files (*)",
         )
         if not selected:
@@ -735,11 +735,11 @@ class TrackDesignerView(BaseView):
         """Save to current path or prompt for a destination filename."""
         target = self._td_engine.current_file_path
         if target is None:
-            docs_dir = paths.get_documents_dir()
+            tracks_dir = paths.get_tracks_dir()
             selected, _ = QFileDialog.getSaveFileName(
                 self,
                 "Save Track Layout",
-                str(docs_dir / "track_layout.json"),
+                str(tracks_dir / "track_layout.json"),
                 "SlotForge Track (*.json);;All Files (*)",
             )
             if not selected:
@@ -780,6 +780,7 @@ class TrackDesignerView(BaseView):
         ok = self._td_engine.save_track(path)
         if ok:
             self._emit_document_state()
+            self._event_bus.track_saved.emit(str(path.resolve()))
         return ok
 
     @override

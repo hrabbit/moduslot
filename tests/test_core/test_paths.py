@@ -22,6 +22,7 @@ from slotforge.core.paths import (
     get_runtime_root,
     get_spaces_dir,
     get_themes_dir,
+    get_tracks_dir,
     set_runtime_root,
 )
 
@@ -71,6 +72,17 @@ def test_get_spaces_dir_resolves_and_creates_directory(isolated_runtime_root: Pa
     assert resolved.is_dir()
 
 
+def test_get_tracks_dir_resolves_and_creates_directory(isolated_runtime_root: Path) -> None:
+    """get_tracks_dir resolves ~/.slotforge/documents/tracks/ and creates it if missing."""
+    expected = isolated_runtime_root / "documents" / "tracks"
+    assert not expected.exists()
+
+    resolved = get_tracks_dir()
+    assert resolved == expected
+    assert resolved.parts[-2:] == ("documents", "tracks")
+    assert resolved.is_dir()
+
+
 @pytest.mark.parametrize("bad_id", ["", "   ", ".", "..", "../escape", "a/b", "a\\b"])
 def test_get_module_db_path_rejects_invalid_module_ids(
     isolated_runtime_root: Path,
@@ -88,6 +100,7 @@ def test_ensure_runtime_directories_creates_expected_tree(isolated_runtime_root:
         isolated_runtime_root,
         get_data_dir(),
         get_documents_dir(),
+        isolated_runtime_root / "documents" / "tracks",
         get_modules_dir(),
         get_languages_dir(),
         get_themes_dir(),

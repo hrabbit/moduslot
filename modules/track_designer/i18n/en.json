@@ -29,6 +29,8 @@
   "track_designer.palette.all_brands": "All Brands",
   "track_designer.palette.all_systems": "All Systems",
   "track_designer.palette.empty": "No parts match the selected filter.",
+  "menu.open_tracks_folder": "Open Tracks Folder",
+  "menu.open_tracks_folder_tip": "Open the default tracks document directory in your system file manager",
   "track_designer.menu.new_track": "New Track",
   "track_designer.menu.open_track": "Open Track...",
   "track_designer.menu.save_track": "Save Track",

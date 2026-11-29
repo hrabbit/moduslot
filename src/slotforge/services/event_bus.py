@@ -23,6 +23,7 @@ class EventBus(QObject):
     toolbar_style_changed = Signal(str)
     document_state_changed = Signal()
     space_saved = Signal(str)
+    track_saved = Signal(str)
     log_emitted = Signal(str, str)
     preferences_requested = Signal(str)
 

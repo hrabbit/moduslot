@@ -274,7 +274,7 @@ def test_track_designer_module_ribbon_menus_dock_and_dirty_lifecycle(
     menus = module.get_menu_items()
     assert "File" in menus
     assert "View" in menus
-    assert len(menus["File"]) == 3
+    assert len(menus["File"]) == 5
     assert len(menus["View"]) == 5
     assert module.get_menu_actions() == menus
     assert module.get_default_config()["grid_spacing_mm"] == 50.0

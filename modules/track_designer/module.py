@@ -6,13 +6,14 @@ from pathlib import Path
 from typing import Any, override
 
 import shiboken6
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QAction, QDesktopServices
 from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
 from modules.track_designer.dock import TrackPropertiesDock
 from modules.track_designer.engine import DEFAULT_GRID_SPACING_MM, TrackDesignerEngine
 from modules.track_designer.view import TrackDesignerView
+from slotforge.core import paths
 from slotforge.core.i18n import get_i18n
 from slotforge.modules.base import BaseEngine, BaseModule, BaseView
 from slotforge.services.db import DatabaseManager
@@ -22,12 +23,17 @@ from slotforge.ui.button_bar import make_toolbar_separator
 _I18N_DIR = Path(__file__).resolve().parent / "i18n"
 
 
+def _count_saved_tracks() -> int:
+    """Return the number of saved ``.json`` track documents in ``paths.get_tracks_dir()``."""
+    return sum(1 for p in paths.get_tracks_dir().glob("*.json") if p.is_file())
+
+
 class TrackDesignerSummaryCard(QWidget):
     """Dashboard summary card contributed by the Track Designer module."""
 
     def __init__(
         self,
-        piece_count: int,
+        saved_count: int | None = None,
         event_bus: EventBus | None = None,
         parent: QWidget | None = None,
     ) -> None:
@@ -43,9 +49,9 @@ class TrackDesignerSummaryCard(QWidget):
         self.title_label.setProperty("role", "card_title")
         layout.addWidget(self.title_label)
 
-        noun = "piece" if piece_count == 1 else "pieces"
-        self.count_label = QLabel(f"{piece_count} placed {noun}", self)
-        self.count_label.setObjectName("lbl_track_designer_piece_count")
+        initial_count = _count_saved_tracks() if saved_count is None else saved_count
+        self.count_label = QLabel(self._format_count(initial_count), self)
+        self.count_label.setObjectName("lbl_track_designer_saved_count")
         self.count_label.setProperty("role", "metric_value")
         layout.addWidget(self.count_label)
 
@@ -64,12 +70,32 @@ class TrackDesignerSummaryCard(QWidget):
         )
         layout.addWidget(self.launch_button)
 
+        self._event_bus.track_saved.connect(self._on_tracks_changed)
+        self._event_bus.document_state_changed.connect(self._on_tracks_changed)
+
+    @staticmethod
+    def _format_count(count: int) -> str:
+        noun = "track" if count == 1 else "tracks"
+        return f"{count} saved {noun}"
+
+    def _on_tracks_changed(self, *_args: object) -> None:
+        self.refresh_count()
+
+    def refresh_count(self) -> int:
+        """Re-scan the tracks directory and update the displayed saved track count."""
+        count = _count_saved_tracks()
+        if shiboken6.isValid(self) and shiboken6.isValid(self.count_label):
+            self.count_label.setText(self._format_count(count))
+        return count
+
 
 class TrackDesignerModule(BaseModule):
     """Interactive 2D CAD slot car circuit layout planner module."""
 
     def __init__(self, metadata) -> None:
         super().__init__(metadata)
+        self._action_open_tracks_folder: QAction | None = None
+        self._sep_after_open: QAction | None = None
 
     @property
     def properties_widget(self) -> TrackPropertiesDock | None:
@@ -193,15 +219,65 @@ class TrackDesignerModule(BaseModule):
             selector,
         ]
 
+    def open_tracks_folder(self) -> None:
+        """Open ``~/.slotforge/documents/tracks/`` in the system file manager."""
+        tracks_dir = paths.get_tracks_dir()
+        url = QUrl.fromLocalFile(str(tracks_dir.resolve()))
+        event_bus = self._event_bus if self._event_bus is not None else get_event_bus()
+        success = QDesktopServices.openUrl(url)
+        if success:
+            event_bus.toast_requested.emit(
+                "Track Designer",
+                f"Opened tracks folder: {tracks_dir}",
+                "info",
+            )
+        else:
+            event_bus.toast_requested.emit(
+                "File System Error",
+                f"Failed to open folder: {tracks_dir}",
+                "error",
+            )
+
+    def _ensure_file_menu_extras(self, view: TrackDesignerView) -> tuple[QAction, QAction]:
+        i18n = get_i18n()
+        label = i18n.tr("menu.open_tracks_folder", default="Open Tracks Folder")
+        tip = i18n.tr(
+            "menu.open_tracks_folder_tip",
+            default="Open the default tracks document directory in your system file manager",
+        )
+        if self._action_open_tracks_folder is None or not shiboken6.isValid(
+            self._action_open_tracks_folder
+        ):
+            action = QAction(label, view)
+            action.setStatusTip(tip)
+            action.setToolTip(tip)
+            action.setProperty("sf_icon_name", "file_open")
+            action.triggered.connect(self.open_tracks_folder)
+            self._action_open_tracks_folder = action
+        else:
+            self._action_open_tracks_folder.setText(label)
+            self._action_open_tracks_folder.setStatusTip(tip)
+            self._action_open_tracks_folder.setToolTip(tip)
+
+        if self._sep_after_open is None or not shiboken6.isValid(self._sep_after_open):
+            sep_open = QAction(view)
+            sep_open.setSeparator(True)
+            self._sep_after_open = sep_open
+
+        return self._action_open_tracks_folder, self._sep_after_open
+
     @override
     def get_menu_items(self) -> dict[str, list[QAction]]:
         """Return File, Edit, and View menu actions contributed when Track Designer is active."""
         if not isinstance(self._view, TrackDesignerView):
             return {}
+        open_folder_action, sep_after_open = self._ensure_file_menu_extras(self._view)
         return {
             "File": [
                 self._view.action_new_track,
                 self._view.action_open_track,
+                open_folder_action,
+                sep_after_open,
                 self._view.action_save_track,
             ],
             "Edit": [
@@ -248,9 +324,13 @@ class TrackDesignerModule(BaseModule):
 
     @override
     def get_dashboard_widget(self) -> QWidget | None:
-        """Return a summary card showing active piece count and quick launch."""
-        count = len(self._engine.graph) if isinstance(self._engine, TrackDesignerEngine) else 0
-        return TrackDesignerSummaryCard(piece_count=count, event_bus=self._event_bus)
+        """Return a summary card displaying saved track count and quick launch."""
+        saved_count = (
+            len(self._engine.list_saved_tracks())
+            if isinstance(self._engine, TrackDesignerEngine)
+            else _count_saved_tracks()
+        )
+        return TrackDesignerSummaryCard(saved_count=saved_count, event_bus=self._event_bus)
 
     @override
     def get_default_config(self) -> dict[str, Any]:
@@ -259,3 +339,10 @@ class TrackDesignerModule(BaseModule):
             "grid_spacing_mm": DEFAULT_GRID_SPACING_MM,
             "snap_enabled": True,
         }
+
+    @override
+    def teardown(self) -> None:
+        """Release cached menu actions and tear down base module resources."""
+        self._action_open_tracks_folder = None
+        self._sep_after_open = None
+        super().teardown()
