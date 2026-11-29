@@ -508,7 +508,7 @@ class MainWindow(QMainWindow):
     def _on_external_module_switch(self, module_id: str) -> None:
         """Respond to module switch requests emitted on ``EventBus.active_module_changed``."""
         if module_id != self._active_module_id:
-            self.switch_to_module(module_id)
+            self.set_active_module(module_id)
 
     def set_active_module(self, module_id: str) -> bool:
         """Activate ``module_id`` in the shell workspace, ribbon, and dynamic side dock."""

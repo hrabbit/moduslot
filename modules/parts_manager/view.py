@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
     QTreeWidget,
     QTreeWidgetItem,
+    QTreeWidgetItemIterator,
     QVBoxLayout,
     QWidget,
 )
@@ -48,10 +49,13 @@ from modules.parts_manager.dock import PartsSpecificationsDock
 from modules.parts_manager.engine import PartsManagerEngine
 from modules.parts_manager.exporters.pdf_exporter import export_part_to_pdf
 from modules.parts_manager.geometry import geometry_from_dict
+from slotforge.core.logger import get_logger
 from slotforge.core.theme import ThemeManager, get_theme_manager
 from slotforge.modules.base import BaseView
 from slotforge.services.event_bus import EventBus
 from slotforge.ui.icons import get_icon_manager
+
+_logger = get_logger("modules.parts_manager.view")
 
 ISOMETRIC_ELEV_DEG = 32.0
 ISOMETRIC_AZIM_DEG = -60.0
@@ -1563,6 +1567,17 @@ class PartsManagerView(BaseView):
                             Qt.ItemDataRole.UserRole + 3,
                             "user" if is_user else "bundled",
                         )
+                        leaf.setData(0, Qt.ItemDataRole.UserRole + 4, part_num)
+                        leaf.setData(
+                            0,
+                            Qt.ItemDataRole.UserRole + 5,
+                            str(part.get("system_id") or ""),
+                        )
+                        leaf.setData(
+                            0,
+                            Qt.ItemDataRole.UserRole + 6,
+                            str(part.get("catalog_sku") or ""),
+                        )
                         if is_user:
                             leaf.setToolTip(0, "User-Defined Track Part")
                         cat_item.addChild(leaf)
@@ -1609,6 +1624,127 @@ class PartsManagerView(BaseView):
                     self._dock.set_part(track_set)
                 return
             self._parts_engine.select_part(part_id)
+
+    def _find_tree_item_by_sku(
+        self,
+        target_sku: str,
+        target_system: str,
+    ) -> QTreeWidgetItem | None:
+        """Locate a catalog tree leaf matching ``target_sku`` and optional ``target_system``."""
+        exact_match: QTreeWidgetItem | None = None
+        sku_match: QTreeWidgetItem | None = None
+        fallback_match: QTreeWidgetItem | None = None
+
+        iterator = QTreeWidgetItemIterator(self.catalog_tree)
+        while iterator.value() is not None:
+            item = iterator.value()
+            iterator += 1
+            if item.data(0, Qt.ItemDataRole.UserRole + 2) != "part":
+                continue
+
+            item_id = str(item.data(0, Qt.ItemDataRole.UserRole) or "").strip().lower()
+            item_pn = str(item.data(0, Qt.ItemDataRole.UserRole + 4) or "").strip().lower()
+            item_sys = str(item.data(0, Qt.ItemDataRole.UserRole + 5) or "").strip().lower()
+            item_sku = str(item.data(0, Qt.ItemDataRole.UserRole + 6) or "").strip().lower()
+
+            matches_exact = target_sku in {item_id, item_pn}
+            matches_sku = bool(item_sku) and target_sku == item_sku
+            if not matches_exact and not matches_sku:
+                continue
+
+            system_matches = not target_system or item_sys == target_system
+            if system_matches:
+                if matches_exact:
+                    exact_match = item
+                    break
+                if sku_match is None:
+                    sku_match = item
+            elif not item_sys and fallback_match is None:
+                fallback_match = item
+
+        return exact_match or sku_match or fallback_match
+
+    def _clear_catalog_filters(self) -> bool:
+        """Reset all catalog search/facet filters if any are active.
+
+        Returns:
+            True if at least one filter was modified and the tree was repopulated.
+        """
+        changed = False
+        if self.search_input.text().strip():
+            self.search_input.blockSignals(True)
+            self.search_input.clear()
+            self.search_input.blockSignals(False)
+            changed = True
+
+        for combo in (
+            self.brand_filter,
+            self.scale_filter,
+            self.category_filter,
+            self.system_filter,
+        ):
+            if combo.currentIndex() != 0:
+                combo.blockSignals(True)
+                combo.setCurrentIndex(0)
+                combo.blockSignals(False)
+                changed = True
+
+        if changed:
+            self._apply_filters()
+        return changed
+
+    def select_part_by_sku(
+        self,
+        part_number: str,
+        system_id: str | None = None,
+    ) -> bool:
+        """Programmatically locate, select, and inspect a part in the catalog tree.
+
+        Args:
+            part_number: SKU or part identifier (e.g. ``'C8201'``, ``'C8205'``).
+            system_id: Optional system identifier (e.g. ``'scalextric_sport_132'``)
+                for disambiguation.
+
+        Returns:
+            True if the part was found and selected, False otherwise.
+        """
+        target_sku = str(part_number).strip().lower()
+        target_system = str(system_id).strip().lower() if system_id else ""
+        if not target_sku:
+            _logger.warning("Cannot inspect part with empty part_number.")
+            return False
+
+        matched = self._find_tree_item_by_sku(target_sku, target_system)
+        if matched is None and self._clear_catalog_filters():
+            matched = self._find_tree_item_by_sku(target_sku, target_system)
+
+        if matched is None:
+            _logger.warning(
+                "Requested part %r (system_id=%r) not found in Parts Manager catalog.",
+                part_number,
+                system_id,
+            )
+            return False
+
+        parent = matched.parent()
+        while parent is not None:
+            parent.setExpanded(True)
+            parent = parent.parent()
+
+        already_current = self.catalog_tree.currentItem() is matched
+        self.catalog_tree.setCurrentItem(matched)
+        self.catalog_tree.scrollToItem(matched)
+
+        part_id = str(matched.data(0, Qt.ItemDataRole.UserRole) or "")
+        if part_id and (
+            already_current
+            or self._selected_part is None
+            or str(self._selected_part.get("id", "")) != part_id
+        ):
+            self._parts_engine.select_part(part_id)
+
+        self.scroll_to_schematics()
+        return True
 
     def _scroll_to_widget(self, target: QWidget) -> None:
         """Scroll ``central_scroll_area`` so ``target`` aligns near the top of the viewport."""

@@ -26,6 +26,7 @@ class EventBus(QObject):
     track_saved = Signal(str)
     log_emitted = Signal(str, str)
     preferences_requested = Signal(str)
+    inspect_part_requested = Signal(str, str)
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)

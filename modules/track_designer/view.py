@@ -124,7 +124,7 @@ class TrackDesignerView(BaseView):
         layout.addWidget(self.workspace_splitter, 1)
 
         # Right-hand Track Properties Dock widget (mounted via module.get_dock_panel())
-        self.properties_widget = TrackPropertiesDock(engine=engine)
+        self.properties_widget = TrackPropertiesDock(engine=engine, event_bus=self._event_bus)
         self.properties_panel = self.properties_widget
         self.properties_dock = self.properties_widget
 

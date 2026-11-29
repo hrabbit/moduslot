@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 
 import shiboken6
@@ -213,8 +214,29 @@ class PartsManagerModule(BaseModule):
             self._engine.part_selected.connect(self._view.display_part)
             self._engine.reload_catalog()
 
+        event_bus.inspect_part_requested.connect(self._on_inspect_part_requested)
+
+    def _on_inspect_part_requested(self, part_number: str, system_id: str) -> None:
+        """Switch to Parts Manager and select the requested part in the catalog."""
+        main_window = getattr(self, "_main_window", None)
+        if main_window is None:
+            ctx = getattr(self, "context", None)
+            app = getattr(ctx, "app", None) if ctx is not None else None
+            main_window = getattr(app, "main_window", None) if app is not None else None
+
+        if main_window is not None and hasattr(main_window, "set_active_module"):
+            main_window.set_active_module("parts_manager")
+        elif self._event_bus is not None:
+            self._event_bus.active_module_changed.emit("parts_manager")
+
+        if isinstance(self._view, PartsManagerView) and shiboken6.isValid(self._view):
+            self._view.select_part_by_sku(part_number, system_id or None)
+
     def teardown(self) -> None:
         """Cleanly disconnect signals, release dock reference, and tear down engine/view."""
+        if self._event_bus is not None:
+            with contextlib.suppress(RuntimeError, TypeError):
+                self._event_bus.inspect_part_requested.disconnect(self._on_inspect_part_requested)
         if isinstance(self._engine, PartsManagerEngine) and isinstance(
             self._view, PartsManagerView
         ):

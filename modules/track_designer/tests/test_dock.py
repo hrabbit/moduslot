@@ -5,12 +5,14 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
 from modules.parts_manager.engine import PartsManagerEngine
 from modules.track_designer.dock import TrackPropertiesDock
 from modules.track_designer.engine import TrackDesignerEngine
 from modules.track_designer.view import TrackDesignerView
+from slotforge.services.event_bus import EventBus
 
 
 def _make_engine(tmp_path: Path) -> TrackDesignerEngine:
@@ -146,3 +148,58 @@ def test_dock_selection_mode_shows_rotation_layer_and_action_controls(
     dock.btn_delete.click()
     assert engine.graph.get_piece(p1.instance_id) is None
     assert dock.is_selection_mode is False
+
+
+def test_view_in_catalog_button_visibility(
+    qtbot: QtBot,
+    tmp_path: Path,
+) -> None:
+    """View in Parts Catalog button is visible only when exactly 1 piece is selected."""
+    engine = _make_engine(tmp_path)
+    dock = TrackPropertiesDock(engine=engine)
+    qtbot.addWidget(dock)
+    dock.show()
+
+    # 0 pieces selected -> button hidden
+    assert dock.btn_view_in_catalog.isHidden() is True
+
+    p1 = engine.place_at_track_head("C8205")
+    p2 = engine.place_at_track_head("C8205")
+    assert p1 is not None and p2 is not None
+
+    # 1 piece selected -> button visible
+    engine.select_piece(p1.instance_id)
+    assert dock.btn_view_in_catalog.isHidden() is False
+    assert dock.btn_view_in_catalog.isVisible() is True
+
+    # 2 pieces selected -> button hidden
+    engine.select_pieces([p1.instance_id, p2.instance_id])
+    assert dock.btn_view_in_catalog.isHidden() is True
+
+    # Deselected -> button hidden
+    engine.select_piece(None)
+    assert dock.btn_view_in_catalog.isHidden() is True
+
+
+def test_view_in_catalog_signal_emission(
+    qtbot: QtBot,
+    tmp_path: Path,
+) -> None:
+    """Clicking View in Parts Catalog emits EventBus.inspect_part_requested(sku, system_id)."""
+    engine = _make_engine(tmp_path)
+    bus = EventBus()
+    dock = TrackPropertiesDock(engine=engine, event_bus=bus)
+    qtbot.addWidget(dock)
+    dock.show()
+
+    piece = engine.place_at_track_head("C8205")
+    assert piece is not None
+    piece.system_id = "scalextric_sport_132"
+    engine.select_piece(piece.instance_id)
+
+    emitted: list[tuple[str, str]] = []
+    bus.inspect_part_requested.connect(lambda pn, sys_id: emitted.append((pn, sys_id)))
+
+    qtbot.mouseClick(dock.btn_view_in_catalog, Qt.MouseButton.LeftButton)
+
+    assert emitted == [("C8205", "scalextric_sport_132")]

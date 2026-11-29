@@ -9,7 +9,7 @@ Lane Lengths, Footprint, and Live BOM table) when no pieces are selected.
 from __future__ import annotations
 
 import shiboken6
-from PySide6.QtCore import Qt, Signal, Slot
+from PySide6.QtCore import QSize, Qt, Signal, Slot
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -32,6 +32,8 @@ from PySide6.QtWidgets import (
 from modules.track_designer.engine import TrackDesignerEngine
 from slotforge.core.i18n import get_i18n
 from slotforge.core.theme import ThemeManager, get_theme_manager
+from slotforge.services.event_bus import EventBus, get_event_bus
+from slotforge.ui.icons import IconManager, get_icon_manager
 
 
 class TrackPropertiesDock(QWidget):
@@ -51,12 +53,15 @@ class TrackPropertiesDock(QWidget):
         self,
         engine: TrackDesignerEngine,
         theme_manager: ThemeManager | None = None,
+        event_bus: EventBus | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("TrackPropertiesDock")
         self._engine = engine
         self._theme_manager = theme_manager if theme_manager is not None else get_theme_manager()
+        self._event_bus = event_bus
+        self._icon_manager: IconManager = get_icon_manager()
         self._tokens: dict[str, str] = self._theme_manager.get_tokens()
         self._base_angle_deg: float = 0.0
         self._updating_ui: bool = False
@@ -94,6 +99,7 @@ class TrackPropertiesDock(QWidget):
 
         self.btn_flip.clicked.connect(self.flip_requested.emit)
         self.btn_delete.clicked.connect(self.delete_requested.emit)
+        self.btn_view_in_catalog.clicked.connect(self._on_view_in_catalog_clicked)
 
         # Wire Engine state updates
         self._engine.selection_changed.connect(self.refresh)
@@ -232,6 +238,27 @@ class TrackPropertiesDock(QWidget):
         sel_hdr_layout.addWidget(self.selection_summary_label)
 
         layout.addWidget(self.selection_header_card)
+
+        self.btn_view_in_catalog = QPushButton(
+            i18n.tr(
+                "track_designer.properties.view_in_catalog",
+                default="View in Parts Catalog",
+            ),
+            page,
+        )
+        self.btn_view_in_catalog.setObjectName("btn_view_in_catalog")
+        self.btn_view_in_catalog.setToolTip(
+            i18n.tr(
+                "track_designer.properties.view_in_catalog_tooltip",
+                default=(
+                    "Open this track piece in the Parts Manager catalog to inspect "
+                    "CAD blueprints and layer specifications."
+                ),
+            )
+        )
+        self.btn_view_in_catalog.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_view_in_catalog.hide()
+        layout.addWidget(self.btn_view_in_catalog)
 
         # Rotation Angle Control
         self.rotation_card = QFrame(page)
@@ -414,6 +441,35 @@ class TrackPropertiesDock(QWidget):
             if shiboken6.isValid(hdr):
                 hdr.setStyleSheet(hdr_qss)
 
+        if shiboken6.isValid(self.btn_view_in_catalog):
+            text_primary = self._tokens["text_primary"]
+            border_focused = self._tokens["border_focused"]
+            accent_primary = self._tokens.get("accent_primary", self._tokens["accent_electric"])
+            self.btn_view_in_catalog.setStyleSheet(
+                f"QPushButton#btn_view_in_catalog {{ "
+                f"background-color: {bg_card}; "
+                f"border: 1px solid {border_subtle}; "
+                f"border-radius: 6px; "
+                f"color: {text_primary}; "
+                f"padding: 6px 10px; "
+                f"font-weight: 600; "
+                f"}} "
+                f"QPushButton#btn_view_in_catalog:hover {{ "
+                f"border-color: {border_focused}; "
+                f"color: {accent_primary}; "
+                f"}}"
+            )
+            icon_name = (
+                "parts_manager" if self._icon_manager.has_icon("parts_manager") else "search"
+            )
+            self.btn_view_in_catalog.setIcon(
+                self._icon_manager.get_icon(
+                    icon_name,
+                    color_token="text-primary",
+                    size=QSize(16, 16),
+                )
+            )
+
     # ------------------------------------------------------------------
     # State Synchronization
     # ------------------------------------------------------------------
@@ -482,6 +538,7 @@ class TrackPropertiesDock(QWidget):
             if not ids:
                 self._base_angle_deg = 0.0
                 self.selection_summary_label.setText("No pieces selected")
+                self.btn_view_in_catalog.hide()
                 self.rotation_spinbox.setValue(0.0)
                 self.rotation_slider.setValue(0)
                 self.rotation_spinbox.setEnabled(False)
@@ -508,6 +565,7 @@ class TrackPropertiesDock(QWidget):
                 )
                 self.selection_summary_label.setText(f"{part_name} ({piece.part_number})")
                 self.z_index_label.setText(f"Z-Index: {piece.z_index}")
+                self.btn_view_in_catalog.show()
             else:
                 primary = (
                     self._engine.graph.get_piece(self._engine.selected_piece_id)
@@ -523,6 +581,7 @@ class TrackPropertiesDock(QWidget):
                     self.z_index_label.setText(f"Z-Index: {next(iter(z_values))}")
                 else:
                     self.z_index_label.setText("Z-Index: Mixed")
+                self.btn_view_in_catalog.hide()
 
             self.rotation_spinbox.setEnabled(True)
             self.rotation_slider.setEnabled(True)
@@ -562,3 +621,20 @@ class TrackPropertiesDock(QWidget):
         self.rotation_preview_cleared.emit()
         if abs(delta) > 1e-6:
             self.rotation_apply_requested.emit(delta)
+
+    def _on_view_in_catalog_clicked(self) -> None:
+        """Request cross-module inspection of the single selected track piece in Parts Manager."""
+        ids = self._engine.selected_piece_ids
+        if len(ids) != 1:
+            return
+        piece = self._engine.graph.get_piece(next(iter(ids)))
+        if piece is None:
+            return
+        part_number = str(piece.part_number)
+        system_id = str(piece.system_id or "")
+        if not system_id:
+            part_def = self._engine.get_part_definition(part_number)
+            if part_def is not None:
+                system_id = str(part_def.get("system_id") or "")
+        bus = self._event_bus if self._event_bus is not None else get_event_bus()
+        bus.inspect_part_requested.emit(part_number, system_id)
