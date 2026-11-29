@@ -20,7 +20,6 @@ class ScalextricArcProModule(BaseModule):
     def __init__(self, metadata: ModuleMetadata) -> None:
         super().__init__(metadata)
         self.status_bar_widget: ArcProStatusBarWidget | None = None
-        self._preferences_widget: ArcProPreferencesWidget | None = None
 
     def create_engine(self) -> ArcProEngine:
         """Instantiate the decoupled ``ArcProEngine``."""
@@ -58,21 +57,24 @@ class ScalextricArcProModule(BaseModule):
             self._engine.summary_changed.connect(self.status_bar_widget.update_status)
             self.status_bar_widget.update_status(self._engine.get_status_summary())
 
-    def get_preferences_widget(self) -> QWidget:
-        """Return the ``ArcProPreferencesWidget`` for Preferences -> Module Settings."""
+    def create_preferences_widget(self, parent: QWidget | None = None) -> QWidget:
+        """Instantiate a fresh ``ArcProPreferencesWidget`` for Preferences -> Module Settings."""
         if not isinstance(self._engine, ArcProEngine):
             self.init()
         assert isinstance(self._engine, ArcProEngine)
-        if self._preferences_widget is None:
-            self._preferences_widget = ArcProPreferencesWidget(
-                engine=self._engine,
-                event_bus=self._event_bus,
-            )
-        return self._preferences_widget
+        return ArcProPreferencesWidget(
+            engine=self._engine,
+            event_bus=self._event_bus,
+            parent=parent,
+        )
+
+    def get_preferences_widget(self, parent: QWidget | None = None) -> QWidget:
+        """Return a fresh ``ArcProPreferencesWidget`` for Preferences -> Module Settings."""
+        return self.create_preferences_widget(parent=parent)
 
     def get_preference_widget(self) -> QWidget | None:
-        """Standard ``BaseModule`` hook returning ``ArcProPreferencesWidget``."""
-        return self.get_preferences_widget()
+        """Standard ``BaseModule`` hook returning a fresh ``ArcProPreferencesWidget``."""
+        return self.create_preferences_widget()
 
     def get_status_bar_widgets(self) -> list[QWidget]:
         """Return the global status bar indicator widget for this hardware service."""
@@ -85,6 +87,5 @@ class ScalextricArcProModule(BaseModule):
 
     def teardown(self) -> None:
         """Cleanly shut down the BLE engine and release UI references."""
-        self._preferences_widget = None
         self.status_bar_widget = None
         super().teardown()

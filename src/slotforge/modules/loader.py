@@ -330,6 +330,30 @@ class ModuleManager(QObject):
         reachable = self._collect_reachable_ids(module_ids)
         return [mod_id for mod_id in load_order if mod_id in reachable]
 
+    def bootstrap_module_dependencies(self) -> None:
+        """Provision missing ``python_dependencies`` for discovered modules before load."""
+        self._venv_manager.mount_site_packages()
+
+        missing_deps: list[str] = []
+        for mod_id, entry in self._discovered.items():
+            if mod_id in self._disabled or not getattr(entry.metadata, "enabled", True):
+                continue
+            for req in entry.metadata.python_dependencies:
+                if not self._venv_manager.is_package_installed(req) and req not in missing_deps:
+                    missing_deps.append(req)
+
+        if not missing_deps:
+            return
+
+        _logger.info("Automatically provisioning missing module dependencies: %s", missing_deps)
+        self._venv_manager.ensure_venv()
+        success = self._venv_manager.install_requirements(missing_deps)
+        if success:
+            self._venv_manager.mount_site_packages()
+            importlib.invalidate_caches()
+        else:
+            _logger.error("Failed to auto-provision module dependencies: %s", missing_deps)
+
     def _provision_python_dependencies(self, entry: _DiscoveredEntry) -> bool:
         """Install declared Python dependencies for third-party modules via ``VenvManager``."""
         if _is_bundled_dir(entry.directory):

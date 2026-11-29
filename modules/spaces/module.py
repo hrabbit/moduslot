@@ -265,16 +265,20 @@ class SpacesModule(BaseModule):
             ],
         }
 
-    @override
-    def get_preference_widget(self) -> QWidget | None:
-        """Return the Spaces Preferences page for the vertical Preferences sidebar."""
+    def create_preferences_widget(self, parent: QWidget | None = None) -> QWidget | None:
+        """Instantiate a fresh Spaces Preferences page for the vertical Preferences sidebar."""
         if not isinstance(self._engine, SpacesEngine):
             return None
-        return SpacesPreferencesWidget(engine=self._engine)
+        return SpacesPreferencesWidget(engine=self._engine, parent=parent)
 
-    def get_preferences_widget(self) -> QWidget | None:
-        """Alias for ``get_preference_widget()`` matching PreferencesDialog lookup."""
-        return self.get_preference_widget()
+    @override
+    def get_preference_widget(self) -> QWidget | None:
+        """Return a fresh Spaces Preferences page for the vertical Preferences sidebar."""
+        return self.create_preferences_widget()
+
+    def get_preferences_widget(self, parent: QWidget | None = None) -> QWidget | None:
+        """Alias for ``create_preferences_widget()`` matching PreferencesDialog lookup."""
+        return self.create_preferences_widget(parent=parent)
 
     @override
     def get_dashboard_widget(self) -> QWidget | None:

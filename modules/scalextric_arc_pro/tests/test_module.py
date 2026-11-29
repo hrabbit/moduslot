@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import shiboken6
 from PySide6.QtWidgets import QWidget
 
 from modules.scalextric_arc_pro.module import ScalextricArcProModule
@@ -54,9 +55,17 @@ def test_module_headless_lifecycle_and_widgets(qtbot, tmp_path: Path, monkeypatc
     assert module.get_default_config() == {"autostart": False}
 
     pref_widget = module.get_preferences_widget()
-    qtbot.addWidget(pref_widget)
     assert isinstance(pref_widget, ArcProPreferencesWidget)
-    assert module.get_preference_widget() is pref_widget
+    assert shiboken6.isValid(pref_widget) is True
+    shiboken6.delete(pref_widget)
+    assert shiboken6.isValid(pref_widget) is False
+
+    # Calling get_preferences_widget() / get_preference_widget() again creates fresh valid instances
+    second_pref = module.get_preference_widget()
+    qtbot.addWidget(second_pref)
+    assert isinstance(second_pref, ArcProPreferencesWidget)
+    assert shiboken6.isValid(second_pref) is True
+    assert second_pref is not pref_widget
 
     status_widgets = module.get_status_bar_widgets()
     assert len(status_widgets) == 1

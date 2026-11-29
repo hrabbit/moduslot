@@ -131,6 +131,7 @@ def bootstrap_application(
         module_manager = get_module_manager()
 
     module_manager.discover_modules()
+    module_manager.bootstrap_module_dependencies()
     module_manager.load_all()
 
     bind_services = getattr(app, "bind_services", None)

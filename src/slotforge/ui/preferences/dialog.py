@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import copy
+import inspect
 from typing import Any, override
 
+import shiboken6
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QShowEvent
+from PySide6.QtGui import QCloseEvent, QShowEvent
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -21,6 +23,7 @@ from PySide6.QtWidgets import (
 
 from slotforge.core.config import ConfigManager, get_config_manager
 from slotforge.core.i18n import I18nManager, get_i18n
+from slotforge.core.logger import get_logger
 from slotforge.core.theme import ThemeManager, get_theme_manager
 from slotforge.modules.base import BaseModule, ModuleMetadata
 from slotforge.modules.loader import ModuleManager, get_module_manager
@@ -30,6 +33,8 @@ from slotforge.ui.preferences.general_tab import GeneralTab
 from slotforge.ui.preferences.modules_tab import ModulesTab
 from slotforge.ui.preferences.mqtt_tab import MqttTab
 from slotforge.ui.widgets.nav_sidebar import NavSidebar
+
+_logger = get_logger("ui.preferences.dialog")
 
 _ROLE_MODULE_ID = Qt.ItemDataRole.UserRole
 _ROLE_STACK_INDEX = Qt.ItemDataRole.UserRole + 1
@@ -72,6 +77,7 @@ class PreferencesDialog(QDialog):
 
         self._cached_module_widgets: dict[str, QWidget] = {}
         self._active_module_prefs: list[tuple[str, QWidget]] = []
+        self._settings_saved_in_ok = False
 
         root_layout = QVBoxLayout(self)
         root_layout.setContentsMargins(0, 0, 0, 12)
@@ -258,14 +264,57 @@ class PreferencesDialog(QDialog):
         self._refresh_module_nav_items(self.modules_tab.get_enabled_order())
 
     @staticmethod
-    def _resolve_module_preference_widget(module: BaseModule) -> QWidget | None:
-        """Query a module's preference widget, supporting both method name variants."""
-        alt_getter = getattr(module, "get_preferences_widget", None)
-        if callable(alt_getter):
-            widget = alt_getter()
-            if isinstance(widget, QWidget):
+    def _invoke_widget_factory(factory: Any, parent: QWidget | None) -> Any:
+        """Invoke a module preferences factory, passing ``parent`` if accepted."""
+        try:
+            sig = inspect.signature(factory)
+            params = sig.parameters
+            accepts_parent = "parent" in params or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+            )
+        except (TypeError, ValueError):
+            accepts_parent = False
+
+        if accepts_parent:
+            return factory(parent=parent)
+        return factory()
+
+    @classmethod
+    def _resolve_module_preference_widget(
+        cls,
+        module: BaseModule,
+        parent: QWidget | None = None,
+    ) -> QWidget | None:
+        """Query a module's preference widget, supporting factory and getter conventions."""
+        for attr_name in (
+            "create_preferences_widget",
+            "get_preferences_widget",
+            "get_preference_widget",
+        ):
+            getter = getattr(module, attr_name, None)
+            if not callable(getter):
+                continue
+            try:
+                widget = cls._invoke_widget_factory(getter, parent)
+            except RuntimeError as exc:
+                _logger.warning(
+                    "Module %r preference widget getter %s failed: %s",
+                    module.metadata.id,
+                    attr_name,
+                    exc,
+                )
+                return None
+            if widget is None:
+                return None
+            if isinstance(widget, QWidget) and shiboken6.isValid(widget):
                 return widget
-        return module.get_preference_widget()
+            _logger.warning(
+                "Module %r returned an invalid or deleted preference widget from %s.",
+                module.metadata.id,
+                attr_name,
+            )
+            return None
+        return None
 
     def _refresh_module_nav_items(self, ordered_enabled_ids: list[str]) -> None:
         """Rebuild dynamic module entries below the separator in ``nav_list``."""
@@ -276,11 +325,12 @@ class PreferencesDialog(QDialog):
         while self.nav_list.count() > self._separator_row + 1:
             self.nav_list.takeItem(self.nav_list.count() - 1)
 
-        # Detach dynamic module widgets from stacked_widget while keeping cached instances alive
+        # Detach dynamic module widgets from stacked_widget while keeping valid instances alive
         for _mod_id, widget in self._active_module_prefs:
-            self.stacked_widget.removeWidget(widget)
-            widget.setParent(self.stacked_widget)
-            widget.hide()
+            if shiboken6.isValid(widget):
+                self.stacked_widget.removeWidget(widget)
+                widget.setParent(self.stacked_widget)
+                widget.hide()
         self._active_module_prefs.clear()
 
         loaded_modules: dict[str, BaseModule] = self._module_manager.get_all_modules()
@@ -298,15 +348,32 @@ class PreferencesDialog(QDialog):
                 continue
 
             pref_widget = self._cached_module_widgets.get(mod_id)
+            if pref_widget is not None and not shiboken6.isValid(pref_widget):
+                self._cached_module_widgets.pop(mod_id, None)
+                pref_widget = None
+
             if pref_widget is None:
-                pref_widget = self._resolve_module_preference_widget(module)
+                pref_widget = self._resolve_module_preference_widget(
+                    module,
+                    parent=self.stacked_widget,
+                )
                 if pref_widget is not None:
                     self._cached_module_widgets[mod_id] = pref_widget
 
-            if pref_widget is None:
+            if pref_widget is None or not shiboken6.isValid(pref_widget):
                 continue
 
-            stack_index = self.stacked_widget.addWidget(pref_widget)
+            try:
+                stack_index = self.stacked_widget.addWidget(pref_widget)
+            except RuntimeError as exc:
+                _logger.warning(
+                    "Skipping preference widget for module %r due to C++ lifetime error: %s",
+                    mod_id,
+                    exc,
+                )
+                self._cached_module_widgets.pop(mod_id, None)
+                continue
+
             item = QListWidgetItem(module.metadata.name)
             item.setSizeHint(QSize(0, _NAV_ITEM_HEIGHT))
             item.setData(_ROLE_MODULE_ID, mod_id)
@@ -335,6 +402,20 @@ class PreferencesDialog(QDialog):
             "module_settings": module_settings,
         }
 
+    def _save_active_module_settings(self) -> None:
+        """Persist settings on all currently valid dynamic module preference widgets."""
+        for _mod_id, pref_widget in self._active_module_prefs:
+            if not shiboken6.isValid(pref_widget):
+                continue
+            save_fn = getattr(pref_widget, "save_settings", None)
+            if callable(save_fn):
+                save_fn()
+
+    def _cleanup_module_widgets(self) -> None:
+        """Dereference dynamic module preference widgets safely on dialog teardown."""
+        self._active_module_prefs.clear()
+        self._cached_module_widgets.clear()
+
     def apply_changes(self) -> bool:
         """Validate, persist preferences, and propagate live subsystem updates."""
         if not self.mqtt_tab.is_valid():
@@ -346,10 +427,7 @@ class PreferencesDialog(QDialog):
             )
             return False
 
-        for _mod_id, pref_widget in self._active_module_prefs:
-            save_fn = getattr(pref_widget, "save_settings", None)
-            if callable(save_fn):
-                save_fn()
+        self._save_active_module_settings()
 
         new_config = self._build_config_payload()
         if not self._config_manager.save_config(new_config):
@@ -404,8 +482,19 @@ class PreferencesDialog(QDialog):
 
     def _on_ok_clicked(self) -> None:
         if self.apply_changes():
+            self._settings_saved_in_ok = True
             self.accept()
 
+    @override
+    def accept(self) -> None:
+        """Save active module preference widgets and release references before accepting."""
+        if not self._settings_saved_in_ok:
+            self._save_active_module_settings()
+        self._settings_saved_in_ok = False
+        self._cleanup_module_widgets()
+        super().accept()
+
+    @override
     def reject(self) -> None:
         """Revert any live appearance or ribbon preview changes before closing on Cancel."""
         initial_appearance = self._initial_config.get("appearance", {})
@@ -431,4 +520,11 @@ class PreferencesDialog(QDialog):
                 self._config_manager.save_config(self._config_manager.get_all())
                 self._event_bus.toolbar_style_changed.emit(orig_toolbar)
                 self._event_bus.ribbon_style_changed.emit(orig_toolbar)
+        self._cleanup_module_widgets()
         super().reject()
+
+    @override
+    def closeEvent(self, event: QCloseEvent) -> None:
+        """Ensure stacked module widget references are cleared when the dialog closes."""
+        self._cleanup_module_widgets()
+        super().closeEvent(event)

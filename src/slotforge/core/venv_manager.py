@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
+import re
 import site
 import subprocess
 import sys
@@ -16,6 +18,7 @@ from slotforge.core.logger import get_logger
 _logger = get_logger("core.venv_manager")
 
 DEFAULT_PIP_TIMEOUT_SECONDS = 300
+_PKG_NAME_RE = re.compile(r"^\s*([A-Za-z0-9_.-]+)")
 
 
 class VenvManager:
@@ -86,6 +89,32 @@ class VenvManager:
             site.addsitedir(resolved)
             _logger.debug("Mounted venv site-packages into sys.path: %s", resolved)
         return True
+
+    @staticmethod
+    def parse_package_name(requirement: str) -> str:
+        """Extract the distribution/package name from a PEP 508 requirement specifier."""
+        match = _PKG_NAME_RE.match(requirement)
+        return match.group(1) if match is not None else ""
+
+    def is_package_installed(self, requirement: str) -> bool:
+        """Return True if the package named in ``requirement`` is importable."""
+        pkg_name = self.parse_package_name(requirement)
+        if not pkg_name:
+            return False
+
+        self.mount_site_packages()
+        candidates = [pkg_name]
+        normalized = pkg_name.replace("-", "_")
+        if normalized != pkg_name:
+            candidates.append(normalized)
+
+        for candidate in candidates:
+            try:
+                if importlib.util.find_spec(candidate) is not None:
+                    return True
+            except (ImportError, ModuleNotFoundError, ValueError):
+                continue
+        return False
 
     def _run_pip(self, pip_args: list[str]) -> bool:
         """Execute pip inside the managed venv with full failure containment."""
