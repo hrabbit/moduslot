@@ -27,6 +27,7 @@ class ArcProEngine(BaseEngine):
 
     devices_changed = Signal()
     summary_changed = Signal(dict)
+    service_state_changed = Signal(bool)
 
     def __init__(
         self,
@@ -56,6 +57,7 @@ class ArcProEngine(BaseEngine):
 
         self.adapter_checker.adapter_status_changed.connect(self._on_adapter_status_changed)
         self.ble_service.connection_state_changed.connect(self._on_device_connection_changed)
+        self.ble_service.service_state_changed.connect(self._on_service_state_changed)
 
     def initialize(
         self,
@@ -85,6 +87,7 @@ class ArcProEngine(BaseEngine):
         states = self.ble_service.device_states
         total = len(devices)
         connected = sum(1 for dev in devices if states.get(dev["id"]) == "connected")
+        connecting = sum(1 for dev in devices if states.get(dev["id"]) == "connecting")
         failed = sum(1 for dev in devices if states.get(dev["id"]) == "error")
         return {
             "adapter_available": self.adapter_checker.is_available,
@@ -92,9 +95,14 @@ class ArcProEngine(BaseEngine):
             "autostart": self.is_autostart_enabled(),
             "total_devices": total,
             "connected_devices": connected,
+            "connecting_devices": connecting,
             "failed_devices": failed,
-            "service_running": self.ble_service.isRunning(),
+            "service_running": self.is_ble_service_running(),
         }
+
+    def is_ble_service_running(self) -> bool:
+        """Return True while the background BLE worker thread is active."""
+        return bool(self.ble_service.isRunning())
 
     def check_bluetooth_adapter(self) -> tuple[bool, str]:
         """Execute a host Bluetooth adapter health check."""
@@ -114,9 +122,15 @@ class ArcProEngine(BaseEngine):
         """Start the background BLE thread and optionally connect configured powerbases."""
         if not self.ble_service.isRunning():
             self.ble_service.start()
+            self.ble_service.wait_until_ready(timeout=1.0)
         if auto_connect:
             for device in self.repository.get_all_devices():
                 self.ble_service.connect_device(device["id"], device["mac_address"])
+        self._emit_summary()
+
+    def stop_ble_service(self) -> None:
+        """Disconnect all active BLE clients and stop the background BLE worker thread."""
+        self.ble_service.stop_service()
         self._emit_summary()
 
     def stop(self) -> None:
@@ -145,6 +159,10 @@ class ArcProEngine(BaseEngine):
     def _on_device_connection_changed(self, device_id: str, state: str) -> None:
         if state == "connected" and self.repository.get_device(device_id) is not None:
             self.repository.update_connection_timestamp(device_id)
+        self._emit_summary()
+
+    def _on_service_state_changed(self, running: bool) -> None:
+        self.service_state_changed.emit(running)
         self._emit_summary()
 
     def notify_devices_changed(self) -> None:

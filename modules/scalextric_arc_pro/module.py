@@ -52,10 +52,43 @@ class ScalextricArcProModule(BaseModule):
     def initialize(self, event_bus: EventBus, db_manager: DatabaseManager) -> None:
         """Initialize the headless engine and global status bar telemetry widget."""
         super().initialize(event_bus=event_bus, db_manager=db_manager)
-        self.status_bar_widget = ArcProStatusBarWidget(event_bus=event_bus)
+        self.status_bar_widget = ArcProStatusBarWidget(module=self, event_bus=event_bus)
         if isinstance(self._engine, ArcProEngine):
             self._engine.summary_changed.connect(self.status_bar_widget.update_status)
             self.status_bar_widget.update_status(self._engine.get_status_summary())
+
+    @property
+    def service_state_changed(self) -> Any:
+        """Return the engine's ``service_state_changed(bool)`` signal if initialized."""
+        if isinstance(self._engine, ArcProEngine):
+            return self._engine.service_state_changed
+        return None
+
+    def is_service_running(self) -> bool:
+        """Return True if the BLE driver service/worker thread is active."""
+        if isinstance(self._engine, ArcProEngine):
+            return self._engine.is_ble_service_running()
+        return False
+
+    def start_service(self) -> None:
+        """Start the background BLE worker thread and connect to configured powerbases."""
+        if not isinstance(self._engine, ArcProEngine):
+            self.init()
+        if isinstance(self._engine, ArcProEngine):
+            self._engine.start_ble_service(auto_connect=True)
+
+    def stop_service(self) -> None:
+        """Disconnect all active BLE connections and terminate the worker thread."""
+        if isinstance(self._engine, ArcProEngine):
+            self._engine.stop_ble_service()
+
+    def toggle_service(self) -> bool:
+        """Toggle running state and return new state (True = running, False = stopped)."""
+        if self.is_service_running():
+            self.stop_service()
+            return False
+        self.start_service()
+        return True
 
     def create_preferences_widget(self, parent: QWidget | None = None) -> QWidget:
         """Instantiate a fresh ``ArcProPreferencesWidget`` for Preferences -> Module Settings."""
@@ -79,7 +112,7 @@ class ScalextricArcProModule(BaseModule):
     def get_status_bar_widgets(self) -> list[QWidget]:
         """Return the global status bar indicator widget for this hardware service."""
         if self.status_bar_widget is None:
-            self.status_bar_widget = ArcProStatusBarWidget(event_bus=self._event_bus)
+            self.status_bar_widget = ArcProStatusBarWidget(module=self, event_bus=self._event_bus)
             if isinstance(self._engine, ArcProEngine):
                 self._engine.summary_changed.connect(self.status_bar_widget.update_status)
                 self.status_bar_widget.update_status(self._engine.get_status_summary())
@@ -89,3 +122,6 @@ class ScalextricArcProModule(BaseModule):
         """Cleanly shut down the BLE engine and release UI references."""
         self.status_bar_widget = None
         super().teardown()
+
+
+ArcProModule = ScalextricArcProModule

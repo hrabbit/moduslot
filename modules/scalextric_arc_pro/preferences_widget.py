@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import shiboken6
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
@@ -28,12 +29,20 @@ from modules.scalextric_arc_pro.scan_dialog import ArcProScanDialog, HandshakeFn
 from slotforge.services.event_bus import EventBus, get_event_bus
 
 _ROLE_DEVICE_ID = Qt.ItemDataRole.UserRole
+_ROLE_DEVICE_STATE = Qt.ItemDataRole.UserRole + 1
 
 _STATUS_DOT_COLORS: dict[str, str] = {
     "connected": "#10B981",
     "disconnected": "#6B7280",
     "connecting": "#F59E0B",
-    "error": "#F59E0B",
+    "error": "#EF4444",
+}
+
+_STATUS_BADGE_LABELS: dict[str, str] = {
+    "connected": "Online",
+    "connecting": "Connecting",
+    "disconnected": "Offline",
+    "error": "Error",
 }
 
 
@@ -98,6 +107,9 @@ class ArcProPreferencesWidget(QWidget):
         service_group = QGroupBox("BLE Service & Startup", self)
         service_layout = QVBoxLayout(service_group)
         service_layout.setSpacing(8)
+        self.service_status_label = QLabel("Service Status: Offline", service_group)
+        self.service_status_label.setObjectName("lbl_arcpro_service_status")
+        service_layout.addWidget(self.service_status_label)
         self.autostart_checkbox = QCheckBox(
             "Enable BLE service on startup and auto-connect to configured powerbases",
             service_group,
@@ -169,6 +181,8 @@ class ArcProPreferencesWidget(QWidget):
         self._engine.ble_service.connection_state_changed.connect(
             self._on_device_connection_changed
         )
+        self._engine.service_state_changed.connect(self._on_service_state_changed)
+        self._engine.summary_changed.connect(self._on_summary_changed)
         self._engine.devices_changed.connect(self.refresh_devices)
 
         self.refresh_devices()
@@ -176,15 +190,41 @@ class ArcProPreferencesWidget(QWidget):
             self._engine.adapter_checker.is_available,
             self._engine.adapter_checker.error_message,
         )
+        self._update_service_status_badge(self._engine.get_status_summary())
 
     def apply_adapter_status(self, is_available: bool, _error_message: str = "") -> None:
         """Show/hide Bluetooth warning banner and enable/disable interactive controls."""
+        if not shiboken6.isValid(self):
+            return
         self._adapter_available = bool(is_available)
         self.warning_banner.setVisible(not self._adapter_available)
         self.autostart_checkbox.setEnabled(self._adapter_available)
         self.device_list.setEnabled(self._adapter_available)
         self.add_powerbase_btn.setEnabled(self._adapter_available)
         self._update_detail_controls_enabled()
+        self._update_service_status_badge(self._engine.get_status_summary())
+
+    def _update_service_status_badge(self, summary: dict[str, Any]) -> None:
+        if not shiboken6.isValid(self):
+            return
+        adapter_ok = bool(summary.get("adapter_available", False))
+        service_running = bool(summary.get("service_running", False))
+        total = int(summary.get("total_devices", 0))
+        connected = int(summary.get("connected_devices", 0))
+        connecting = int(summary.get("connecting_devices", 0))
+        failed = int(summary.get("failed_devices", 0))
+
+        if not adapter_ok:
+            text = "Service Status: Bluetooth Adapter Missing"
+        elif not service_running:
+            text = "Service Status: Offline"
+        elif (total > 0 and connected == total and failed == 0 and connecting == 0) or (
+            total == 0 and failed == 0 and connecting == 0
+        ):
+            text = f"Service Status: Online ({connected}/{total} connected)"
+        else:
+            text = "Service Status: Connecting..."
+        self.service_status_label.setText(text)
 
     def _update_detail_controls_enabled(self) -> None:
         has_selection = self._selected_device_id() is not None
@@ -202,24 +242,29 @@ class ArcProPreferencesWidget(QWidget):
 
     def refresh_devices(self) -> None:
         """Reload all configured powerbases from ``DeviceRepository`` into the list."""
+        if not shiboken6.isValid(self):
+            return
         previously_selected = self._selected_device_id()
         self.device_list.clear()
         self._devices_by_id.clear()
 
         devices = self._engine.repository.get_all_devices()
         states = self._engine.ble_service.device_states
+        service_running = self._engine.is_ble_service_running()
         restored_row = -1
 
         for idx, device in enumerate(devices):
             dev_id = device["id"]
             self._devices_by_id[dev_id] = device
             fw = device.get("firmware_version") or "Unknown"
-            label = f"{device['name']} ({device['mac_address']}) — FW: {fw}"
-            state = states.get(dev_id, "disconnected")
+            state = states.get(dev_id, "disconnected") if service_running else "disconnected"
+            badge = _STATUS_BADGE_LABELS.get(state, "Offline")
+            label = f"{device['name']} ({device['mac_address']}) — FW: {fw} [{badge}]"
             dot_color = _STATUS_DOT_COLORS.get(state, "#6B7280")
 
             item = QListWidgetItem(_make_status_dot_icon(dot_color), label)
             item.setData(_ROLE_DEVICE_ID, dev_id)
+            item.setData(_ROLE_DEVICE_STATE, state)
             self.device_list.addItem(item)
             if dev_id == previously_selected:
                 restored_row = idx
@@ -262,7 +307,21 @@ class ArcProPreferencesWidget(QWidget):
         self._update_detail_controls_enabled()
 
     def _on_device_connection_changed(self, _device_id: str, _state: str) -> None:
+        if not shiboken6.isValid(self):
+            return
         self.refresh_devices()
+        self._update_service_status_badge(self._engine.get_status_summary())
+
+    def _on_service_state_changed(self, _running: bool) -> None:
+        if not shiboken6.isValid(self):
+            return
+        self.refresh_devices()
+        self._update_service_status_badge(self._engine.get_status_summary())
+
+    def _on_summary_changed(self, summary: dict[str, Any]) -> None:
+        if not shiboken6.isValid(self):
+            return
+        self._update_service_status_badge(summary)
 
     def _on_rename_clicked(self) -> None:
         dev_id = self._selected_device_id()

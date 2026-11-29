@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QSize, Qt, Signal
+import shiboken6
+from PySide6.QtCore import QPoint, QSize, Qt, Signal
 from PySide6.QtGui import QMouseEvent
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QWidget
 
 from modules.scalextric_arc_pro.storage import MODULE_ID
 from slotforge.services.event_bus import EventBus, get_event_bus
@@ -17,22 +18,41 @@ STATUS_ICON_SIZE = QSize(14, 14)
 LED_COLOR_GREEN = "#10B981"
 LED_COLOR_GRAY = "#6B7280"
 LED_COLOR_ORANGE = "#F59E0B"
+LED_COLOR_RED = "#EF4444"
 
 _STATE_COLORS: dict[str, str] = {
     "connected": LED_COLOR_GREEN,
-    "inactive": LED_COLOR_GRAY,
+    "connecting": LED_COLOR_ORANGE,
     "warning": LED_COLOR_ORANGE,
+    "offline": LED_COLOR_GRAY,
+    "inactive": LED_COLOR_GRAY,
+    "error": LED_COLOR_RED,
 }
+
+_STATE_ICON_TOKENS: dict[str, str] = {
+    "connected": "accent-success",
+    "connecting": "accent-warning",
+    "warning": "accent-warning",
+    "offline": "text-secondary",
+    "inactive": "text-secondary",
+    "error": "accent-danger",
+}
+
+TOAST_TITLE = "Scalextric ARC PRO"
+TOAST_STARTED_MESSAGE = "BLE service started. Connecting to configured powerbases..."
+TOAST_STOPPED_MESSAGE = "BLE service stopped (Offline)."
 
 
 class ArcProStatusBarWidget(QFrame):
-    """Clickable global status bar pill displaying ARC PRO BLE connection health."""
+    """Interactive global status bar pill for Scalextric ARC PRO BLE service control."""
 
     clicked = Signal()
+    service_toggled = Signal(bool)
 
     def __init__(
         self,
         *,
+        module: Any | None = None,
         event_bus: EventBus | None = None,
         icon_manager: IconManager | None = None,
         parent: QWidget | None = None,
@@ -43,10 +63,13 @@ class ArcProStatusBarWidget(QFrame):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedHeight(20)
 
+        self._module = module
         self._event_bus = event_bus if event_bus is not None else get_event_bus()
         self._icon_manager = icon_manager if icon_manager is not None else get_icon_manager()
-        self._led_state = "inactive"
+        self._led_state = "offline"
         self._led_color = LED_COLOR_GRAY
+        self._adapter_available = True
+        self._service_running = False
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(6, 0, 6, 0)
@@ -76,6 +99,7 @@ class ArcProStatusBarWidget(QFrame):
                 "autostart": False,
                 "total_devices": 0,
                 "connected_devices": 0,
+                "connecting_devices": 0,
                 "failed_devices": 0,
                 "service_running": False,
             }
@@ -83,7 +107,7 @@ class ArcProStatusBarWidget(QFrame):
 
     @property
     def led_state(self) -> str:
-        """Return the current semantic LED state (``connected``, ``inactive``, ``warning``)."""
+        """Return the active semantic LED state (connected, connecting, offline, or error)."""
         return self._led_state
 
     @property
@@ -91,26 +115,46 @@ class ArcProStatusBarWidget(QFrame):
         """Return the active hex color rendered on the status LED globe."""
         return self._led_color
 
+    def _is_service_running(self) -> bool:
+        if self._module is not None and hasattr(self._module, "is_service_running"):
+            return bool(self._module.is_service_running())
+        return self._service_running
+
     def update_status(self, summary: dict[str, Any]) -> None:
         """Update LED color, icon tint, and dynamic tooltip from an engine status summary."""
+        if not shiboken6.isValid(self):
+            return
+
         adapter_ok = bool(summary.get("adapter_available", False))
         autostart = bool(summary.get("autostart", False))
         total = int(summary.get("total_devices", 0))
         connected = int(summary.get("connected_devices", 0))
+        connecting = int(summary.get("connecting_devices", 0))
         failed = int(summary.get("failed_devices", 0))
+        if "service_running" in summary:
+            service_running = bool(summary["service_running"])
+        else:
+            service_running = (
+                connected > 0 or connecting > 0 or failed > 0 or (total > 0 and autostart)
+            )
+
+        self._adapter_available = adapter_ok
+        self._service_running = service_running
 
         if not adapter_ok:
-            state = "warning"
-            tooltip = "ARC PRO: Bluetooth Adapter Unavailable"
-        elif total > 0 and connected == total and failed == 0:
+            state = "error"
+            tooltip = "ARC PRO: Bluetooth Adapter Missing • Click to inspect"
+        elif not service_running:
+            state = "offline"
+            tooltip = "ARC PRO: Offline • Click to connect"
+        elif (total > 0 and connected == total and failed == 0 and connecting == 0) or (
+            total == 0 and failed == 0 and connecting == 0
+        ):
             state = "connected"
-            tooltip = f"ARC PRO: {connected}/{total} Connected | Bluetooth OK"
-        elif failed > 0 or (total > 0 and (connected > 0 or autostart)):
-            state = "warning"
-            tooltip = f"ARC PRO: {connected}/{total} Connected | Bluetooth OK"
+            tooltip = f"ARC PRO: Online (Connected: {connected}/{total}) • Click to disconnect"
         else:
-            state = "inactive"
-            tooltip = f"ARC PRO: {connected}/{total} Connected | Bluetooth OK"
+            state = "connecting"
+            tooltip = "ARC PRO: Connecting... • Click to cancel"
 
         self._led_state = state
         self._led_color = _STATE_COLORS[state]
@@ -121,21 +165,68 @@ class ArcProStatusBarWidget(QFrame):
         self._refresh_icon()
 
     def _refresh_icon(self) -> None:
-        token = (
-            "accent-success"
-            if self._led_state == "connected"
-            else ("accent-warning" if self._led_state == "warning" else "text-secondary")
-        )
+        if not shiboken6.isValid(self):
+            return
+        token = _STATE_ICON_TOKENS.get(self._led_state, "text-secondary")
         icon_name = "mqtt_online" if self._led_state == "connected" else "mqtt_offline"
         pixmap = self._icon_manager.get_pixmap(icon_name, color_token=token, size=STATUS_ICON_SIZE)
         if not pixmap.isNull():
             self._icon_label.setPixmap(pixmap)
 
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        """Emit ``clicked`` and request opening Preferences to Scalextric ARC PRO."""
-        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(
-            event.position().toPoint()
-        ):
+    def _toggle_service(self) -> bool | None:
+        """Toggle the ARC PRO BLE service via the bound module and dispatch a toast."""
+        if self._module is None or not hasattr(self._module, "toggle_service"):
+            self._open_preferences()
+            return None
+
+        running = bool(self._module.toggle_service())
+        self._service_running = running
+        self.service_toggled.emit(running)
+        if running:
+            self._event_bus.toast_requested.emit(TOAST_TITLE, TOAST_STARTED_MESSAGE, "info")
+        else:
+            self._event_bus.toast_requested.emit(TOAST_TITLE, TOAST_STOPPED_MESSAGE, "info")
+        return running
+
+    def _open_preferences(self) -> None:
+        """Request opening Preferences directly to the Scalextric ARC PRO settings tab."""
+        self._event_bus.preferences_requested.emit(MODULE_ID)
+
+    def build_context_menu(self) -> QMenu:
+        """Construct the right-click context menu for service control and configuration."""
+        menu = QMenu(self)
+        menu.setObjectName("arcpro_status_context_menu")
+
+        toggle_label = "Stop Service" if self._is_service_running() else "Start Service"
+        toggle_action = menu.addAction(toggle_label)
+        toggle_action.setEnabled(self._module is not None)
+        toggle_action.triggered.connect(self._toggle_service)
+
+        menu.addSeparator()
+
+        configure_action = menu.addAction("Configure ARC PRO...")
+        configure_action.triggered.connect(self._open_preferences)
+        return menu
+
+    def _exec_context_menu(self, menu: QMenu, global_pos: QPoint) -> None:
+        menu.exec(global_pos)
+
+    def _show_context_menu(self, global_pos: QPoint) -> None:
+        menu = self.build_context_menu()
+        self._exec_context_menu(menu, global_pos)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        """Left-click toggles the BLE service; right-click opens the context menu."""
+        if event.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit()
-            self._event_bus.preferences_requested.emit(MODULE_ID)
-        super().mouseReleaseEvent(event)
+            if not self._adapter_available:
+                self._open_preferences()
+            else:
+                self._toggle_service()
+            event.accept()
+            return
+        if event.button() == Qt.MouseButton.RightButton:
+            self._show_context_menu(event.globalPosition().toPoint())
+            event.accept()
+            return
+        super().mousePressEvent(event)

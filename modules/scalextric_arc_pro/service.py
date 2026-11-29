@@ -184,6 +184,7 @@ class ArcProService(QThread):
     controller_updated = Signal(object)
     heartbeat_received = Signal(object)
     connection_state_changed = Signal(str, str)
+    service_state_changed = Signal(bool)
 
     def __init__(
         self,
@@ -240,6 +241,10 @@ class ArcProService(QThread):
         except Exception as exc:
             _logger.debug("Skipping MQTT publish to %s: %s", topic, exc)
 
+    def wait_until_ready(self, timeout: float = 1.0) -> bool:
+        """Block briefly until the worker ``asyncio`` event loop is running."""
+        return self._loop_ready.wait(timeout=timeout)
+
     def run(self) -> None:
         """Run an isolated ``asyncio`` event loop for BLE operations inside this QThread."""
         loop = asyncio.new_event_loop()
@@ -251,6 +256,8 @@ class ArcProService(QThread):
                 return
             self._loop = loop
         self._loop_ready.set()
+        self.service_state_changed.emit(True)
+        stop_was_requested = False
         try:
             loop.run_forever()
         finally:
@@ -258,12 +265,23 @@ class ArcProService(QThread):
             for task in pending:
                 task.cancel()
             if pending:
-                loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+                try:
+                    loop.run_until_complete(
+                        asyncio.wait_for(
+                            asyncio.gather(*pending, return_exceptions=True),
+                            timeout=0.5,
+                        )
+                    )
+                except (TimeoutError, asyncio.CancelledError):
+                    _logger.debug("Timed out waiting for %d BLE tasks to cancel.", len(pending))
             loop.close()
             with self._lock:
+                stop_was_requested = self._stop_requested
                 self._loop = None
                 self._stop_requested = False
             self._loop_ready.clear()
+            if not stop_was_requested:
+                self.service_state_changed.emit(False)
 
     def stop_service(self, timeout_ms: int = 2000) -> None:
         """Disconnect active BLE clients, stop the asyncio loop, and join the thread."""
@@ -283,8 +301,18 @@ class ArcProService(QThread):
 
         if self.isRunning():
             self.wait(timeout_ms)
+
         with self._lock:
             self._stop_requested = False
+            self._clients.clear()
+            stale_ids = [
+                dev_id for dev_id, state in self._device_states.items() if state != "disconnected"
+            ]
+
+        for dev_id in stale_ids:
+            self._set_device_state(dev_id, "disconnected")
+
+        self.service_state_changed.emit(False)
 
     def _schedule_coro(self, coro: Any) -> bool:
         with self._lock:
@@ -327,6 +355,9 @@ class ArcProService(QThread):
                     ),
                 )
             self._set_device_state(device_id, "connected")
+        except asyncio.CancelledError:
+            _logger.debug("BLE connection attempt for %s cancelled.", device_id)
+            raise
         except Exception as exc:
             _logger.warning("Failed to connect ARC PRO %s (%s): %s", device_id, mac_address, exc)
             self._set_device_state(device_id, "error")
