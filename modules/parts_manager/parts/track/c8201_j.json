@@ -1,7 +1,7 @@
 {
   "schema_version": "2026-11-r1-draft.wip.1",
   "part_number": "C8201 (J)",
-  "name": "Radius 1 Hairpin Squeeze Curve 90\u00b0",
+  "name": "Radius 1 Hairpin Curve 90\u00b0 (Chicane Squeeze)",
   "brand": "Scalextric",
   "system_id": "scalextric_sport_132",
   "scales": [
@@ -11,8 +11,8 @@
     "analogue",
     "digital"
   ],
-  "category": "Hairpin",
-  "description": "Scalextric Sport 1:32 Radius 1 90-degree hairpin squeeze curve (R_in=144.0, R_out=300.0 mm, terminal lane pitch 78.0 mm converging to 40.0 mm at 45-degree apex, stamped 'J').",
+  "category": "Chicane",
+  "description": "Scalextric Sport 1:32 Radius 1 90-degree chicane squeeze curve (R_in=144.0, R_out=300.0 mm; constant-radius circular arcs R_L0=235.5 mm and R_L1=261.0 mm with 25.5 mm squeezed lane pitch and 39.0 mm outer border, stamped 'J').",
   "catalog_sku": "C8201",
   "subvariant_code": "J",
   "surface": {
@@ -200,7 +200,7 @@
           "terminal_id": "T_ENTRY_L0",
           "lane_index": 0,
           "position": {
-            "x": 183.0,
+            "x": 235.5,
             "y": 0.0
           },
           "polarity": "standard"
@@ -235,7 +235,7 @@
           "lane_index": 0,
           "position": {
             "x": 0.0,
-            "y": 183.0
+            "y": 235.5
           },
           "polarity": "standard"
         },
@@ -257,23 +257,14 @@
       "start_terminal_id": "T_ENTRY_L0",
       "end_terminal_id": "T_EXIT_L0",
       "geometry": {
-        "type": "cubic_bezier",
-        "p0": {
-          "x": 183.0,
+        "type": "arc",
+        "center": {
+          "x": 0.0,
           "y": 0.0
         },
-        "p1": {
-          "x": 183.0,
-          "y": 101.068109
-        },
-        "p2": {
-          "x": 101.068109,
-          "y": 183.0
-        },
-        "p3": {
-          "x": 0.0,
-          "y": 183.0
-        }
+        "radius": 235.5,
+        "start_angle_deg": 0.0,
+        "sweep_angle_deg": 90.0
       },
       "profile": {
         "slot_width_mm": 2.5,
@@ -288,23 +279,14 @@
       "start_terminal_id": "T_ENTRY_L1",
       "end_terminal_id": "T_EXIT_L1",
       "geometry": {
-        "type": "cubic_bezier",
-        "p0": {
-          "x": 261.0,
+        "type": "arc",
+        "center": {
+          "x": 0.0,
           "y": 0.0
         },
-        "p1": {
-          "x": 261.0,
-          "y": 72.492833
-        },
-        "p2": {
-          "x": 72.492833,
-          "y": 261.0
-        },
-        "p3": {
-          "x": 0.0,
-          "y": 261.0
-        }
+        "radius": 261.0,
+        "start_angle_deg": 0.0,
+        "sweep_angle_deg": 90.0
       },
       "profile": {
         "slot_width_mm": 2.5,

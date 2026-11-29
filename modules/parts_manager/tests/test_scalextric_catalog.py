@@ -194,7 +194,7 @@ def test_c8435_arc_pro_powerbase_physical_dimensions_and_sensors(tmp_path: Path)
 @pytest.mark.parametrize(
     ("part_number", "sweep_deg", "r_in", "r_l0", "r_l1", "r_out"),
     [
-        ("C8201 (J)", 90.0, 144.0, 183.0, 261.0, 300.0),
+        ("C8201 (J)", 90.0, 144.0, 235.5, 261.0, 300.0),
         ("C8203 (E)", 45.0, 300.0, 339.0, 417.0, 456.0),
     ],
 )
@@ -248,14 +248,10 @@ def test_scalextric_curves_c8201_and_c8203_topology_and_arc_lengths(
             slot = slots_by_id[slot_id]
             assert slot["start_terminal_id"] in terminal_ids
             assert slot["end_terminal_id"] in terminal_ids
+            assert slot["geometry"]["type"] == "arc"
+            assert slot["geometry"]["radius"] == pytest.approx(radius, abs=1e-6)
             geom = geometry_from_dict(slot["geometry"])
-            if slot_id == "SLOT_L1":
-                # Squeeze outer lane converges to R=223 mm at 45° apex (< 261 mm arc length)
-                assert slot["geometry"]["type"] == "cubic_bezier"
-                assert 375.0 < geom.length_mm() < radius * sweep_rad
-            else:
-                assert slot["geometry"]["type"] == "cubic_bezier"
-                assert geom.length_mm() == pytest.approx(radius * sweep_rad, abs=0.1)
+            assert geom.length_mm() == pytest.approx(radius * sweep_rad, abs=0.1)
 
 
 def test_scalextric_curves_concentric_alignment_with_c8206(tmp_path: Path) -> None:

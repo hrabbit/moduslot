@@ -1,4 +1,4 @@
-"""Geometric verification tests for Scalextric C8201 (J) Hairpin Squeeze 90° curve."""
+"""Geometric and rendering verification tests for Scalextric C8201 (J) 90° Chicane Squeeze curve."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from PySide6.QtCore import QPointF
 from pytestqt.qtbot import QtBot
 
 from modules.parts_manager.engine import PartsManagerEngine
-from modules.parts_manager.geometry import CubicBezier, Point2D, Vector2D, geometry_from_dict
+from modules.parts_manager.geometry import Arc, Point2D, Vector2D, geometry_from_dict
 from modules.parts_manager.validator import validate_track_part
 from modules.parts_manager.view import Blueprint2DCanvas
 from modules.track_designer.canvas import _sample_slot_polylines
@@ -47,11 +47,11 @@ def _point_strictly_inside_polygon(
 
 
 def test_c8201_terminal_geometry_and_port_origins(tmp_path: Path) -> None:
-    """PORT_ENTRY and PORT_EXIT have 78.0 mm terminal pitch and centered port origins."""
+    """PORT_ENTRY and PORT_EXIT have 25.5 mm pinched terminal pitch and centered port origins."""
     part = _load_c8201(tmp_path)
     assert validate_track_part(part, allow_legacy=False) == []
     assert part["part_number"] == "C8201 (J)"
-    assert "Hairpin Squeeze" in part["name"]
+    assert "Chicane Squeeze" in part["name"]
     assert part["surface"]["width_mm"] == pytest.approx(156.0)
     assert part["surface"]["sweep_angle_deg"] == pytest.approx(90.0)
 
@@ -63,7 +63,7 @@ def test_c8201_terminal_geometry_and_port_origins(tmp_path: Path) -> None:
     assert entry["normal"] == {"dx": 0.0, "dy": -1.0}
     entry_terms = {t["terminal_id"]: Point2D.from_dict(t["position"]) for t in entry["terminals"]}
     assert entry_terms["T_ENTRY_L0"].distance_to(entry_terms["T_ENTRY_L1"]) == pytest.approx(
-        78.0, abs=1e-6
+        25.5, abs=1e-6
     )
 
     exit_port = ports_by_id["PORT_EXIT"]
@@ -73,12 +73,12 @@ def test_c8201_terminal_geometry_and_port_origins(tmp_path: Path) -> None:
         t["terminal_id"]: Point2D.from_dict(t["position"]) for t in exit_port["terminals"]
     }
     assert exit_terms["T_EXIT_L0"].distance_to(exit_terms["T_EXIT_L1"]) == pytest.approx(
-        78.0, abs=1e-6
+        25.5, abs=1e-6
     )
 
 
 def test_c8201_slot_tangent_c1_continuity_at_ports(tmp_path: Path) -> None:
-    """Both CubicBezier slots have terminal tangents strictly collinear with port normals."""
+    """Both Arc slots have terminal tangents strictly collinear with port normals."""
     part = _load_c8201(tmp_path)
     ports_by_id = {port["port_id"]: port for port in part["ports"]}
     entry_normal = Vector2D.from_dict(ports_by_id["PORT_ENTRY"]["normal"]).normalized()
@@ -89,7 +89,7 @@ def test_c8201_slot_tangent_c1_continuity_at_ports(tmp_path: Path) -> None:
 
     for slot_id in ("SLOT_L0", "SLOT_L1"):
         geom = geometry_from_dict(slots_by_id[slot_id]["geometry"])
-        assert isinstance(geom, CubicBezier)
+        assert isinstance(geom, Arc)
 
         t_start = geom.tangent_at(0.0)
         t_end = geom.tangent_at(1.0)
@@ -101,37 +101,6 @@ def test_c8201_slot_tangent_c1_continuity_at_ports(tmp_path: Path) -> None:
         # Exit tangent points outward (parallel to outward PORT_EXIT normal)
         assert abs(t_end.cross(exit_normal)) == pytest.approx(0.0, abs=1e-6)
         assert t_end.dot(exit_normal) == pytest.approx(1.0, abs=1e-6)
-
-
-def test_c8201_apex_squeeze_clearance_is_40mm(tmp_path: Path) -> None:
-    """Minimum distance between SLOT_L0 and SLOT_L1 is 40.0 ± 1.0 mm near the 45° apex."""
-    part = _load_c8201(tmp_path)
-    slots_by_id = {slot["slot_id"]: slot for slot in part["slots"]}
-    geom_l0 = geometry_from_dict(slots_by_id["SLOT_L0"]["geometry"])
-    geom_l1 = geometry_from_dict(slots_by_id["SLOT_L1"]["geometry"])
-
-    num_samples = 101
-    pts_l0 = geom_l0.sample_points(num_samples)
-    pts_l1 = geom_l1.sample_points(num_samples)
-
-    min_dist = float("inf")
-    min_t0 = 0.0
-    min_t1 = 0.0
-    for i, p0 in enumerate(pts_l0):
-        for j, p1 in enumerate(pts_l1):
-            d = p0.distance_to(p1)
-            if d < min_dist:
-                min_dist = d
-                min_t0 = i / (num_samples - 1)
-                min_t1 = j / (num_samples - 1)
-
-    assert min_dist == pytest.approx(40.0, abs=1.0)
-    assert min_t0 == pytest.approx(0.5, abs=0.05)
-    assert min_t1 == pytest.approx(0.5, abs=0.05)
-
-    # Verify outer slot apex radius converges to R_L0 + 40.0 = 223.0 mm
-    apex_l1 = geom_l1.point_at(0.5)
-    assert math.hypot(apex_l1.x, apex_l1.y) == pytest.approx(223.0, abs=0.5)
 
 
 def test_c8201_slots_and_rails_strictly_inside_boundary_hull(tmp_path: Path) -> None:
@@ -162,11 +131,11 @@ def test_c8201_slots_and_rails_strictly_inside_boundary_hull(tmp_path: Path) -> 
             )
 
 
-def test_c8201_2d_and_track_canvas_bezier_rendering(
+def test_c8201_2d_and_track_canvas_arc_rendering(
     qtbot: QtBot,
     tmp_path: Path,
 ) -> None:
-    """Blueprint2DCanvas and TrackCanvas sample C8201 Bézier slots (N >= 32, ±4 mm rails)."""
+    """Blueprint2DCanvas and TrackCanvas sample C8201 constant-radius Arc slots (±4 mm rails)."""
     part = _load_c8201(tmp_path)
 
     canvas_2d = Blueprint2DCanvas()
