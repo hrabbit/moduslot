@@ -8,10 +8,11 @@ from typing import Any, override
 import shiboken6
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QAction, QDesktopServices
-from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
 
 from modules.track_designer.dock import TrackPropertiesDock
 from modules.track_designer.engine import DEFAULT_GRID_SPACING_MM, TrackDesignerEngine
+from modules.track_designer.recent_tracks import clear_recent_tracks, get_recent_tracks
 from modules.track_designer.view import TrackDesignerView
 from slotforge.core import paths
 from slotforge.core.i18n import get_i18n
@@ -94,8 +95,10 @@ class TrackDesignerModule(BaseModule):
 
     def __init__(self, metadata) -> None:
         super().__init__(metadata)
+        self._recent_tracks_menu: QMenu | None = None
         self._action_open_tracks_folder: QAction | None = None
-        self._sep_after_open: QAction | None = None
+        self._sep_after_recent: QAction | None = None
+        self._sep_after_save: QAction | None = None
 
     @property
     def properties_widget(self) -> TrackPropertiesDock | None:
@@ -238,8 +241,67 @@ class TrackDesignerModule(BaseModule):
                 "error",
             )
 
-    def _ensure_file_menu_extras(self, view: TrackDesignerView) -> tuple[QAction, QAction]:
+    def open_recent_track(self, file_path: Path | str) -> bool:
+        """Open a track layout from the recent tracks submenu with dirty-state guard."""
+        if isinstance(self._view, TrackDesignerView):
+            return self._view.open_recent_track(file_path)
+        return False
+
+    def clear_recent_tracks(self) -> None:
+        """Clear all recent track entries and immediately refresh the submenu."""
+        clear_recent_tracks()
+        self._rebuild_recent_tracks_menu()
+
+    def _rebuild_recent_tracks_menu(self) -> None:
+        """Dynamically populate the ``Open Recent`` submenu from persisted MRU history."""
+        if self._recent_tracks_menu is None or not shiboken6.isValid(self._recent_tracks_menu):
+            return
+        menu = self._recent_tracks_menu
+        menu.clear()
+
         i18n = get_i18n()
+        recent_files = get_recent_tracks()
+        if not recent_files:
+            placeholder = QAction(
+                i18n.tr("track_designer.menu.no_recent_tracks", default="No Recent Tracks"),
+                menu,
+            )
+            placeholder.setEnabled(False)
+            menu.addAction(placeholder)
+            return
+
+        for idx, track_path in enumerate(recent_files, 1):
+            label = f"&{idx}. {track_path.name}"
+            act = QAction(label, menu)
+            act.setToolTip(str(track_path))
+            act.setStatusTip(str(track_path))
+            act.triggered.connect(lambda _checked=False, p=track_path: self.open_recent_track(p))
+            menu.addAction(act)
+
+        menu.addSeparator()
+        clear_act = QAction(
+            i18n.tr("track_designer.menu.clear_recent_tracks", default="Clear Recent Tracks"),
+            menu,
+        )
+        clear_act.triggered.connect(self.clear_recent_tracks)
+        menu.addAction(clear_act)
+
+    def _ensure_file_menu_extras(
+        self,
+        view: TrackDesignerView,
+    ) -> tuple[QMenu, QAction, QAction, QAction]:
+        i18n = get_i18n()
+
+        recent_label = i18n.tr("track_designer.menu.open_recent", default="Open Recent")
+        if self._recent_tracks_menu is None or not shiboken6.isValid(self._recent_tracks_menu):
+            recent_menu = QMenu(recent_label, view)
+            recent_menu.menuAction().setProperty("sf_icon_name", "file_open")
+            recent_menu.aboutToShow.connect(self._rebuild_recent_tracks_menu)
+            self._recent_tracks_menu = recent_menu
+        else:
+            self._recent_tracks_menu.setTitle(recent_label)
+        self._rebuild_recent_tracks_menu()
+
         label = i18n.tr("menu.open_tracks_folder", default="Open Tracks Folder")
         tip = i18n.tr(
             "menu.open_tracks_folder_tip",
@@ -259,26 +321,41 @@ class TrackDesignerModule(BaseModule):
             self._action_open_tracks_folder.setStatusTip(tip)
             self._action_open_tracks_folder.setToolTip(tip)
 
-        if self._sep_after_open is None or not shiboken6.isValid(self._sep_after_open):
-            sep_open = QAction(view)
-            sep_open.setSeparator(True)
-            self._sep_after_open = sep_open
+        if self._sep_after_recent is None or not shiboken6.isValid(self._sep_after_recent):
+            sep_recent = QAction(view)
+            sep_recent.setSeparator(True)
+            self._sep_after_recent = sep_recent
 
-        return self._action_open_tracks_folder, self._sep_after_open
+        if self._sep_after_save is None or not shiboken6.isValid(self._sep_after_save):
+            sep_save = QAction(view)
+            sep_save.setSeparator(True)
+            self._sep_after_save = sep_save
+
+        return (
+            self._recent_tracks_menu,
+            self._sep_after_recent,
+            self._sep_after_save,
+            self._action_open_tracks_folder,
+        )
 
     @override
     def get_menu_items(self) -> dict[str, list[QAction]]:
         """Return File, Edit, and View menu actions contributed when Track Designer is active."""
         if not isinstance(self._view, TrackDesignerView):
             return {}
-        open_folder_action, sep_after_open = self._ensure_file_menu_extras(self._view)
+        recent_menu, sep_after_recent, sep_after_save, open_folder_action = (
+            self._ensure_file_menu_extras(self._view)
+        )
         return {
             "File": [
                 self._view.action_new_track,
                 self._view.action_open_track,
-                open_folder_action,
-                sep_after_open,
+                recent_menu.menuAction(),
+                sep_after_recent,
                 self._view.action_save_track,
+                self._view.action_save_track_as,
+                sep_after_save,
+                open_folder_action,
             ],
             "Edit": [
                 self._view.action_undo,
@@ -343,6 +420,8 @@ class TrackDesignerModule(BaseModule):
     @override
     def teardown(self) -> None:
         """Release cached menu actions and tear down base module resources."""
+        self._recent_tracks_menu = None
         self._action_open_tracks_folder = None
-        self._sep_after_open = None
+        self._sep_after_recent = None
+        self._sep_after_save = None
         super().teardown()

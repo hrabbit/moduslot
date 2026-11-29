@@ -29,6 +29,7 @@ from modules.track_designer.commands import (
 from modules.track_designer.dock import TrackPropertiesDock
 from modules.track_designer.engine import DEFAULT_GRID_SPACING_MM, TrackDesignerEngine
 from modules.track_designer.palette import PartsPaletteWidget
+from modules.track_designer.recent_tracks import add_recent_track, remove_recent_track
 from modules.track_designer.ruler_tool import ToolMode
 from modules.track_designer.space_selector import SpaceUnderlaySelector
 from slotforge.core import paths
@@ -426,6 +427,16 @@ class TrackDesignerView(BaseView):
         self.action_save_track.triggered.connect(self.save_track_dialog)
         self.addAction(self.action_save_track)
 
+        self.action_save_track_as = QAction(
+            i18n.tr("track_designer.menu.save_track_as", default="Save Track As..."),
+            self,
+        )
+        self.action_save_track_as.setShortcut(QKeySequence("Ctrl+Shift+S"))
+        self.action_save_track_as.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.action_save_track_as.setProperty("sf_icon_name", "file_save")
+        self.action_save_track_as.triggered.connect(self.save_track_as_dialog)
+        self.addAction(self.action_save_track_as)
+
     def _refresh_action_icons(self) -> None:
         """Apply or re-tint toolbar action icons from ``IconManager``."""
         if not shiboken6.isValid(self):
@@ -735,17 +746,41 @@ class TrackDesignerView(BaseView):
         """Save to current path or prompt for a destination filename."""
         target = self._td_engine.current_file_path
         if target is None:
-            tracks_dir = paths.get_tracks_dir()
-            selected, _ = QFileDialog.getSaveFileName(
-                self,
-                "Save Track Layout",
-                str(tracks_dir / "track_layout.json"),
-                "SlotForge Track (*.json);;All Files (*)",
-            )
-            if not selected:
-                return False
-            target = Path(selected)
+            return self.save_track_as_dialog()
         return self.save_document(target)
+
+    def save_track_as_dialog(self) -> bool:
+        """Always prompt for a destination filename and save the active track layout."""
+        tracks_dir = paths.get_tracks_dir()
+        suggested = (
+            self._td_engine.current_file_path
+            if self._td_engine.current_file_path is not None
+            else tracks_dir / "track_layout.json"
+        )
+        selected, _ = QFileDialog.getSaveFileName(
+            self,
+            "Save Track Layout",
+            str(suggested),
+            "SlotForge Track (*.json);;All Files (*)",
+        )
+        if not selected:
+            return False
+        return self.save_document(Path(selected))
+
+    def open_recent_track(self, file_path: Path | str) -> bool:
+        """Safely open a track from the recent tracks list with dirty-state protection."""
+        target = Path(file_path)
+        if not self.prompt_save_dialog():
+            return False
+        if not target.is_file():
+            self._event_bus.toast_requested.emit(
+                "File Not Found",
+                f"Track file no longer exists: {target.name}",
+                "warning",
+            )
+            remove_recent_track(target)
+            return False
+        return self.load_document(target)
 
     def prompt_save_dialog(self) -> bool:
         """Prompt user to save, discard, or cancel unsaved changes.
@@ -779,6 +814,8 @@ class TrackDesignerView(BaseView):
         """Serialize the active track layout to ``path``."""
         ok = self._td_engine.save_track(path)
         if ok:
+            self.undo_stack.setClean()
+            add_recent_track(path)
             self._emit_document_state()
             self._event_bus.track_saved.emit(str(path.resolve()))
         return ok
@@ -789,6 +826,7 @@ class TrackDesignerView(BaseView):
         ok = self._td_engine.load_track(path)
         if ok:
             self.undo_stack.clear()
+            self.undo_stack.setClean()
             underlay_raw = self._td_engine.space_underlay_path
             underlay_path = Path(underlay_raw) if underlay_raw else None
             if underlay_path is not None and underlay_path.is_file():
@@ -802,5 +840,6 @@ class TrackDesignerView(BaseView):
                 if shiboken6.isValid(self.space_selector):
                     self.space_selector.select_space_path(None, emit=False)
             self.canvas.zoom_to_fit()
+            add_recent_track(path)
             self._emit_document_state()
         return ok

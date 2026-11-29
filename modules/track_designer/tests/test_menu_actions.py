@@ -56,7 +56,7 @@ def test_open_tracks_folder_action_success_and_failure_paths(
 
         # Calling get_menu_actions() again reuses the existing valid QAction
         menu_actions_again = module.get_menu_actions()
-        assert menu_actions_again["File"][2] is open_folder_action
+        assert menu_actions_again["File"][-1] is open_folder_action
 
         toasts: list[tuple[str, str, str]] = []
         event_bus.toast_requested.connect(
