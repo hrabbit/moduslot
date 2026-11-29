@@ -49,7 +49,7 @@ class _DiscoveredEntry:
 class _LoadedEntry:
     module: BaseModule
     engine: BaseEngine
-    view: BaseView
+    view: BaseView | None
     thread: QThread
 
 
@@ -249,6 +249,8 @@ class ModuleManager(QObject):
                 module_id=module_id or None,
             )
 
+            has_view = bool(raw.get("has_view", True))
+
             metadata = ModuleMetadata(
                 id=module_id,
                 name=str(raw.get("name", "")),
@@ -259,6 +261,7 @@ class ModuleManager(QObject):
                 entry_point=entry_point,
                 dependencies=list(raw_deps),
                 python_dependencies=list(raw_py_deps),
+                has_view=has_view,
             )
             parse_version(metadata.version)
             return _DiscoveredEntry(
@@ -488,8 +491,8 @@ class ModuleManager(QObject):
 
             module.initialize(event_bus=self._event_bus, db_manager=self._db_manager)
             engine = module.engine
-            view = module.view
-            if engine is None or view is None:
+            view = module.get_view()
+            if engine is None or (module.metadata.has_view and view is None):
                 msg = f"Module {module_id!r} did not initialize both engine and view."
                 raise RuntimeError(msg)
 

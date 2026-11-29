@@ -101,6 +101,7 @@ class MainWindow(QMainWindow):
         self._event_bus.toolbar_style_changed.connect(self.button_bar.set_button_style)
         self._event_bus.ribbon_style_changed.connect(self.button_bar.set_button_style)
         self._event_bus.document_state_changed.connect(self.update_window_title)
+        self._event_bus.preferences_requested.connect(self._on_preferences_requested)
 
     @property
     def active_module_id(self) -> str | None:
@@ -394,8 +395,15 @@ class MainWindow(QMainWindow):
     def register_loaded_modules(self) -> None:
         """Populate the sidebar and workspace stack from loaded ``ModuleManager`` modules."""
         first_module_id: str | None = None
+        global_status_widgets: list[QWidget] = []
         loaded_modules = self._module_manager.get_all_modules()
         for module_id, module in loaded_modules.items():
+            view = self._module_manager.get_view(module_id)
+            if not module.metadata.has_view or view is None:
+                get_widgets = getattr(module, "get_status_bar_widgets", None)
+                if callable(get_widgets):
+                    global_status_widgets.extend(get_widgets())
+                continue
             if first_module_id is None:
                 first_module_id = module_id
             if module_id not in self.nav_sidebar.module_ids:
@@ -405,15 +413,15 @@ class MainWindow(QMainWindow):
                     label=module.metadata.name,
                     pinned=(module_id == "dashboard"),
                 )
-            view = self._module_manager.get_view(module_id)
-            if view is not None and self.workspace_stack.indexOf(view) == -1:
+            if self.workspace_stack.indexOf(view) == -1:
                 self.workspace_stack.addWidget(view)
 
+        self.app_status_bar.set_global_module_widgets(global_status_widgets)
         self.refresh_sidebar_modules()
 
         if self._active_module_id is None and first_module_id is not None:
             visible_ids = self.nav_sidebar.visible_module_ids
-            if "dashboard" in loaded_modules:
+            if "dashboard" in loaded_modules and self._module_manager.get_view("dashboard"):
                 initial_id = "dashboard"
             elif visible_ids:
                 initial_id = visible_ids[0]
@@ -703,8 +711,12 @@ class MainWindow(QMainWindow):
             f"SlotForge v{__version__}\nModular Desktop Application Platform",
         )
 
-    def open_preferences_dialog(self) -> int:
-        """Open the modal multi-tab Preferences dialog."""
+    def _on_preferences_requested(self, module_id: str) -> None:
+        """Open the Preferences dialog focused on ``module_id`` when requested via EventBus."""
+        self.open_preferences_dialog(module_id=module_id or None)
+
+    def open_preferences_dialog(self, module_id: str | None = None) -> int:
+        """Open the modal multi-tab Preferences dialog, optionally selecting ``module_id``."""
         dialog = PreferencesDialog(
             config_manager=self._config_manager,
             theme_manager=self._theme_manager,
@@ -714,6 +726,8 @@ class MainWindow(QMainWindow):
             nav_sidebar=self.nav_sidebar,
             parent=self,
         )
+        if module_id:
+            dialog.select_module_page(module_id)
         dialog.accepted.connect(self.refresh_sidebar_modules)
         return dialog.exec()
 

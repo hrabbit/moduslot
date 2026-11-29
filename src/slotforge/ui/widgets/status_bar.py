@@ -103,6 +103,16 @@ class AppStatusBar(QStatusBar):
         self._module_widgets_container.hide()
         self.addPermanentWidget(self._module_widgets_container)
 
+        # Persistent global/headless-module status bar widget container
+        self._global_module_widgets: list[QWidget] = []
+        self._global_widgets_container = QWidget(self)
+        self._global_widgets_container.setObjectName("global_module_status_widgets_container")
+        self._global_widgets_layout = QHBoxLayout(self._global_widgets_container)
+        self._global_widgets_layout.setContentsMargins(0, 0, 0, 0)
+        self._global_widgets_layout.setSpacing(6)
+        self._global_widgets_container.hide()
+        self.addPermanentWidget(self._global_widgets_container)
+
         # Right interactive MQTT indicator pill
         self.mqtt_status = _MqttStatusPill(self)
         mqtt_layout = QHBoxLayout(self.mqtt_status)
@@ -185,6 +195,28 @@ class AppStatusBar(QStatusBar):
     def module_widgets(self) -> list[QWidget]:
         """Return the currently mounted active-module status bar widgets."""
         return [w for w in self._module_widgets if shiboken6.isValid(w)]
+
+    @property
+    def global_module_widgets(self) -> list[QWidget]:
+        """Return the currently mounted persistent global/headless module status widgets."""
+        return [w for w in self._global_module_widgets if shiboken6.isValid(w)]
+
+    def set_global_module_widgets(self, widgets: list[QWidget]) -> None:
+        """Mount persistent status bar widgets contributed by headless background modules."""
+        for previous in self._global_module_widgets:
+            if shiboken6.isValid(previous):
+                self._global_widgets_layout.removeWidget(previous)
+                previous.hide()
+        self._global_module_widgets.clear()
+
+        valid_widgets = [w for w in widgets if shiboken6.isValid(w)]
+        for widget in valid_widgets:
+            widget.setParent(self._global_widgets_container)
+            self._global_widgets_layout.addWidget(widget)
+            widget.show()
+            self._global_module_widgets.append(widget)
+
+        self._global_widgets_container.setVisible(bool(self._global_module_widgets))
 
     def set_module_widgets(self, widgets: list[QWidget]) -> None:
         """Mount ``widgets`` contributed by the active module, hiding any previous ones."""

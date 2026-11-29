@@ -1,0 +1,90 @@
+"""Headless microkernel module entry point for Scalextric ARC PRO."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from PySide6.QtWidgets import QWidget
+
+from modules.scalextric_arc_pro.engine import DEFAULT_ARC_PRO_CONFIG, ArcProEngine
+from modules.scalextric_arc_pro.preferences_widget import ArcProPreferencesWidget
+from modules.scalextric_arc_pro.status_bar_widget import ArcProStatusBarWidget
+from slotforge.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata
+from slotforge.services.db import DatabaseManager, get_db_manager
+from slotforge.services.event_bus import EventBus, get_event_bus
+
+
+class ScalextricArcProModule(BaseModule):
+    """Headless BLE hardware bridge module for Scalextric ARC PRO powerbases."""
+
+    def __init__(self, metadata: ModuleMetadata) -> None:
+        super().__init__(metadata)
+        self.status_bar_widget: ArcProStatusBarWidget | None = None
+        self._preferences_widget: ArcProPreferencesWidget | None = None
+
+    def create_engine(self) -> ArcProEngine:
+        """Instantiate the decoupled ``ArcProEngine``."""
+        return ArcProEngine(db_manager=self._db_manager)
+
+    def create_view(self, engine: BaseEngine) -> BaseView | None:
+        """Headless module: returns ``None`` so no canvas or sidebar tab is created."""
+        del engine
+        return None
+
+    def get_view(self) -> BaseView | None:
+        """Return ``None`` (headless module; no primary workspace view)."""
+        return None
+
+    def get_default_config(self) -> dict[str, Any]:
+        """Return default configuration values for ``scalextric_arc_pro``."""
+        return dict(DEFAULT_ARC_PRO_CONFIG)
+
+    def init(
+        self,
+        event_bus: EventBus | None = None,
+        db_manager: DatabaseManager | None = None,
+    ) -> None:
+        """Lifecycle initialization hook delegating to ``initialize()``."""
+        self.initialize(
+            event_bus=event_bus if event_bus is not None else get_event_bus(),
+            db_manager=db_manager if db_manager is not None else get_db_manager(),
+        )
+
+    def initialize(self, event_bus: EventBus, db_manager: DatabaseManager) -> None:
+        """Initialize the headless engine and global status bar telemetry widget."""
+        super().initialize(event_bus=event_bus, db_manager=db_manager)
+        self.status_bar_widget = ArcProStatusBarWidget(event_bus=event_bus)
+        if isinstance(self._engine, ArcProEngine):
+            self._engine.summary_changed.connect(self.status_bar_widget.update_status)
+            self.status_bar_widget.update_status(self._engine.get_status_summary())
+
+    def get_preferences_widget(self) -> QWidget:
+        """Return the ``ArcProPreferencesWidget`` for Preferences -> Module Settings."""
+        if not isinstance(self._engine, ArcProEngine):
+            self.init()
+        assert isinstance(self._engine, ArcProEngine)
+        if self._preferences_widget is None:
+            self._preferences_widget = ArcProPreferencesWidget(
+                engine=self._engine,
+                event_bus=self._event_bus,
+            )
+        return self._preferences_widget
+
+    def get_preference_widget(self) -> QWidget | None:
+        """Standard ``BaseModule`` hook returning ``ArcProPreferencesWidget``."""
+        return self.get_preferences_widget()
+
+    def get_status_bar_widgets(self) -> list[QWidget]:
+        """Return the global status bar indicator widget for this hardware service."""
+        if self.status_bar_widget is None:
+            self.status_bar_widget = ArcProStatusBarWidget(event_bus=self._event_bus)
+            if isinstance(self._engine, ArcProEngine):
+                self._engine.summary_changed.connect(self.status_bar_widget.update_status)
+                self.status_bar_widget.update_status(self._engine.get_status_summary())
+        return [self.status_bar_widget]
+
+    def teardown(self) -> None:
+        """Cleanly shut down the BLE engine and release UI references."""
+        self._preferences_widget = None
+        self.status_bar_widget = None
+        super().teardown()

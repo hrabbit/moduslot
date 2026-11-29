@@ -24,6 +24,7 @@ class EventBus(QObject):
     document_state_changed = Signal()
     space_saved = Signal(str)
     log_emitted = Signal(str, str)
+    preferences_requested = Signal(str)
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)

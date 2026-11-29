@@ -30,6 +30,7 @@ class ModuleMetadata:
     entry_point: str = ""
     dependencies: list[str] = field(default_factory=list)
     python_dependencies: list[str] = field(default_factory=list)
+    has_view: bool = True
 
     def __post_init__(self) -> None:
         if not self.id.strip():
@@ -204,6 +205,10 @@ class BaseModule(ABC):
         """Return the module's view instance once initialized."""
         return self._view
 
+    def get_view(self) -> BaseView | None:
+        """Return the module's view instance once initialized, or ``None`` if headless."""
+        return self._view
+
     def get_id(self) -> str:
         """Return the module's unique identifier from metadata."""
         return self.metadata.id
@@ -227,8 +232,8 @@ class BaseModule(ABC):
         """Instantiate and return the module's ``BaseEngine`` subclass."""
 
     @abstractmethod
-    def create_view(self, engine: BaseEngine) -> BaseView:
-        """Instantiate and return the module's ``BaseView`` subclass."""
+    def create_view(self, engine: BaseEngine) -> BaseView | None:
+        """Instantiate and return the module's ``BaseView`` subclass, or ``None`` if headless."""
 
     def get_preference_widget(self) -> QWidget | None:
         """Return an optional preferences widget contributed to the Module Settings tab."""

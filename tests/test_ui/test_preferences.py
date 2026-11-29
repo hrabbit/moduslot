@@ -274,7 +274,12 @@ def test_modules_tab_auto_populates_bundled_modules_and_persists_toggle(
     tab = dialog.modules_tab
     ordered_ids = tab.get_ordered_module_ids()
     assert "dashboard" not in ordered_ids
-    assert set(ordered_ids) == {"parts_manager", "spaces", "track_designer"}
+    assert set(ordered_ids) == {
+        "parts_manager",
+        "scalextric_arc_pro",
+        "spaces",
+        "track_designer",
+    }
     assert tab.module_list.currentRow() == 0
 
     # Selecting each module updates all 6 metadata summary labels
@@ -880,7 +885,7 @@ def test_modules_tab_item_geometry(
     list_widget = dialog.modules_tab.module_list
     assert list_widget.uniformItemSizes() is True
     assert list_widget.spacing() == 2
-    assert list_widget.count() == 3
+    assert list_widget.count() == 4
     assert list_widget.item(0).sizeHint().height() >= 28
     assert list_widget.visualItemRect(list_widget.item(0)).height() >= 28
 

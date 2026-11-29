@@ -146,6 +146,7 @@ class PreferencesDialog(QDialog):
         self._initial_config: dict[str, Any] = {}
         self._load_initial_state()
         self.nav_list.setCurrentRow(0)
+        self.nav_list.setContentsMargins(8, 12, 8, 12)
 
     @property
     def separator_row(self) -> int:
@@ -205,6 +206,15 @@ class PreferencesDialog(QDialog):
         for row in range(self.nav_list.count()):
             item = self.nav_list.item(row)
             if item is not None and item.data(_ROLE_STACK_INDEX) == target_index:
+                self.nav_list.setCurrentRow(row)
+                return True
+        return False
+
+    def select_module_page(self, module_id: str) -> bool:
+        """Select the navigation entry corresponding to ``module_id``."""
+        for row in range(self.nav_list.count()):
+            item = self.nav_list.item(row)
+            if item is not None and item.data(_ROLE_MODULE_ID) == module_id:
                 self.nav_list.setCurrentRow(row)
                 return True
         return False
@@ -312,13 +322,17 @@ class PreferencesDialog(QDialog):
             self.nav_list.setCurrentRow(0)
 
     def _build_config_payload(self) -> dict[str, Any]:
+        current_all = self._config_manager.get_all()
+        module_settings = copy.deepcopy(
+            current_all.get("module_settings", self._initial_config.get("module_settings", {}))
+        )
         return {
             "general": self.general_tab.export_config(),
             "appearance": self.general_tab.export_appearance_config(),
             "ui": self.general_tab.export_ui_config(),
             "mqtt": self.mqtt_tab.export_config(),
             "modules": self.modules_tab.export_config(),
-            "module_settings": copy.deepcopy(self._initial_config.get("module_settings", {})),
+            "module_settings": module_settings,
         }
 
     def apply_changes(self) -> bool:

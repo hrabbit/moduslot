@@ -34,7 +34,13 @@ def test_e2e_boot_and_mount_all_reference_modules(
     try:
         module_manager = get_module_manager()
         loaded_ids = set(module_manager.get_all_modules().keys())
-        assert loaded_ids == {"dashboard", "parts_manager", "spaces", "track_designer"}
+        assert loaded_ids == {
+            "dashboard",
+            "parts_manager",
+            "scalextric_arc_pro",
+            "spaces",
+            "track_designer",
+        }
 
         assert app.applicationName() == "SlotForge"
         assert app.applicationVersion() == "1.2.0"
@@ -174,7 +180,13 @@ def test_e2e_worker_thread_db_and_log_cleanup(
     db_manager = get_db_manager()
 
     worker_threads = module_manager.get_worker_threads()
-    assert set(worker_threads.keys()) == {"dashboard", "parts_manager", "spaces", "track_designer"}
+    assert set(worker_threads.keys()) == {
+        "dashboard",
+        "parts_manager",
+        "scalextric_arc_pro",
+        "spaces",
+        "track_designer",
+    }
 
     for thread in worker_threads.values():
         qtbot.waitUntil(thread.isRunning, timeout=2000)
