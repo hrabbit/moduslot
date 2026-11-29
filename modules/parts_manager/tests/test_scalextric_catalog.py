@@ -195,7 +195,7 @@ def test_c8435_arc_pro_powerbase_physical_dimensions_and_sensors(tmp_path: Path)
     ("part_number", "sweep_deg", "r_in", "r_l0", "r_l1", "r_out"),
     [
         ("C8201 (J)", 90.0, 144.0, 235.5, 261.0, 300.0),
-        ("C8203 (E)", 45.0, 300.0, 339.0, 417.0, 456.0),
+        ("C8203 (E)", 90.0, 300.0, 339.0, 417.0, 456.0),
     ],
 )
 def test_scalextric_curves_c8201_and_c8203_topology_and_arc_lengths(

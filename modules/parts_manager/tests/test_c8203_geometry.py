@@ -1,4 +1,4 @@
-"""Geometric and mating verification tests for Scalextric C8203 (E) R2 Crossover 45°."""
+"""Geometric and mating verification tests for Scalextric C8203 (E) R2 Crossover 90°."""
 
 from __future__ import annotations
 
@@ -56,14 +56,26 @@ def test_c8203_metadata_and_terminal_spacing(tmp_path: Path) -> None:
     assert part["id"] == "C8203"
     assert part["system_id"] == "scalextric_sport_132"
     assert part["scales"] == ["1:32"]
-    assert "Crossover 45°" in part["name"]
+    assert part["name"] == "Radius 2 Racing Curve Crossover 90°"
+    assert "Scalextric" not in part["name"]
+    assert "C8203" not in part["name"]
 
     surface = part["surface"]
     assert surface["width_mm"] == pytest.approx(156.0)
+    assert surface["length_mm"] == pytest.approx(593.76)
     assert surface["thickness_mm"] == pytest.approx(8.0)
-    assert surface["sweep_angle_deg"] == pytest.approx(45.0)
+    assert surface["sweep_angle_deg"] == pytest.approx(90.0)
     assert surface["finish"]["material"] == "polypropylene_textured"
     assert surface["finish"]["grip_coefficient"] == pytest.approx(0.72)
+
+    # Verify all Layer 1 boundary vertices span R in [300, 456] and theta in [0°, 90°]
+    boundary = surface["boundary_polygon"]
+    assert len(boundary) >= 20
+    for pt in boundary:
+        radius = math.hypot(float(pt["x"]), float(pt["y"]))
+        angle_deg = math.degrees(math.atan2(float(pt["y"]), float(pt["x"])))
+        assert 299.9 <= radius <= 456.1
+        assert -1e-6 <= angle_deg <= 90.0 + 1e-6
 
     ports_by_id = {port["port_id"]: port for port in part["ports"]}
     assert set(ports_by_id) == {"PORT_ENTRY", "PORT_EXIT"}
@@ -73,20 +85,25 @@ def test_c8203_metadata_and_terminal_spacing(tmp_path: Path) -> None:
     assert entry["position"]["y"] == pytest.approx(0.0, abs=1e-6)
     assert entry["normal"] == {"dx": 0.0, "dy": -1.0}
     entry_terms = {t["terminal_id"]: Point2D.from_dict(t["position"]) for t in entry["terminals"]}
+    assert entry_terms["T_ENTRY_L0"].x == pytest.approx(339.0, abs=1e-6)
+    assert entry_terms["T_ENTRY_L0"].y == pytest.approx(0.0, abs=1e-6)
+    assert entry_terms["T_ENTRY_L1"].x == pytest.approx(417.0, abs=1e-6)
+    assert entry_terms["T_ENTRY_L1"].y == pytest.approx(0.0, abs=1e-6)
     assert entry_terms["T_ENTRY_L0"].distance_to(entry_terms["T_ENTRY_L1"]) == pytest.approx(
         78.0, abs=1e-5
     )
 
     exit_port = ports_by_id["PORT_EXIT"]
-    c45 = math.cos(math.radians(45.0))
-    s45 = math.sin(math.radians(45.0))
-    assert exit_port["position"]["x"] == pytest.approx(378.0 * c45, abs=1e-3)
-    assert exit_port["position"]["y"] == pytest.approx(378.0 * s45, abs=1e-3)
-    assert exit_port["normal"]["dx"] == pytest.approx(-s45, abs=1e-5)
-    assert exit_port["normal"]["dy"] == pytest.approx(c45, abs=1e-5)
+    assert exit_port["position"]["x"] == pytest.approx(0.0, abs=1e-6)
+    assert exit_port["position"]["y"] == pytest.approx(378.0, abs=1e-6)
+    assert exit_port["normal"] == {"dx": -1.0, "dy": 0.0}
     exit_terms = {
         t["terminal_id"]: Point2D.from_dict(t["position"]) for t in exit_port["terminals"]
     }
+    assert exit_terms["T_EXIT_L0"].x == pytest.approx(0.0, abs=1e-6)
+    assert exit_terms["T_EXIT_L0"].y == pytest.approx(339.0, abs=1e-6)
+    assert exit_terms["T_EXIT_L1"].x == pytest.approx(0.0, abs=1e-6)
+    assert exit_terms["T_EXIT_L1"].y == pytest.approx(417.0, abs=1e-6)
     assert exit_terms["T_EXIT_L0"].distance_to(exit_terms["T_EXIT_L1"]) == pytest.approx(
         78.0, abs=1e-5
     )
@@ -103,7 +120,7 @@ def test_c8203_metadata_and_terminal_spacing(tmp_path: Path) -> None:
 
 
 def test_c8203_crossover_intersection_and_tangent_continuity(tmp_path: Path) -> None:
-    """Both CubicBezier slots intersect at t=0.5 (R=378 mm, 22.5°) with C1 port tangents."""
+    """Both CubicBezier slots intersect at t=0.5 (R=378 mm, 45.0°) with C1 port tangents."""
     part = _load_part(tmp_path, "C8203 (E)")
     ports_by_id = {port["port_id"]: port for port in part["ports"]}
     entry_normal = Vector2D.from_dict(ports_by_id["PORT_ENTRY"]["normal"]).normalized()
@@ -138,13 +155,15 @@ def test_c8203_crossover_intersection_and_tangent_continuity(tmp_path: Path) -> 
     mid_out_in = geom_out_in.point_at(0.5)
     assert mid_in_out.distance_to(mid_out_in) < 0.5
 
-    # Confirm geometric center at (theta = 22.5°, R = 378.0 mm)
-    expected_x = 378.0 * math.cos(math.radians(22.5))
-    expected_y = 378.0 * math.sin(math.radians(22.5))
-    assert mid_in_out.x == pytest.approx(expected_x, abs=0.5)
-    assert mid_in_out.y == pytest.approx(expected_y, abs=0.5)
-    assert math.hypot(mid_in_out.x, mid_in_out.y) == pytest.approx(378.0, abs=0.5)
-    assert math.degrees(math.atan2(mid_in_out.y, mid_in_out.x)) == pytest.approx(22.5, abs=0.1)
+    # Confirm geometric center at (theta = 45.0°, R = 378.0 mm)
+    expected_x = 378.0 * math.cos(math.radians(45.0))
+    expected_y = 378.0 * math.sin(math.radians(45.0))
+    assert mid_in_out.x == pytest.approx(expected_x, abs=1.0)
+    assert mid_in_out.y == pytest.approx(expected_y, abs=1.0)
+    assert mid_in_out.x == pytest.approx(267.29, abs=1.0)
+    assert mid_in_out.y == pytest.approx(267.29, abs=1.0)
+    assert math.hypot(mid_in_out.x, mid_in_out.y) == pytest.approx(378.0, abs=1.0)
+    assert math.degrees(math.atan2(mid_in_out.y, mid_in_out.x)) == pytest.approx(45.0, abs=0.1)
 
 
 def test_c8203_boundary_containment(tmp_path: Path) -> None:
@@ -161,7 +180,7 @@ def test_c8203_boundary_containment(tmp_path: Path) -> None:
             radius = math.hypot(pt.x, pt.y)
             assert 300.0 <= radius <= 456.0
             angle_deg = math.degrees(math.atan2(pt.y, pt.x))
-            assert -1e-6 <= angle_deg <= 45.0 + 1e-6
+            assert -1e-6 <= angle_deg <= 90.0 + 1e-6
 
             # Interior samples lie strictly inside the Layer 1 boundary polygon
             if 0 < idx < len(samples) - 1:
