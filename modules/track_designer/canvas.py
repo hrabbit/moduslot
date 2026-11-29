@@ -26,10 +26,13 @@ from PySide6.QtGui import (
     QPainter,
     QPainterPath,
     QPen,
+    QPixmap,
     QPolygonF,
+    QSurfaceFormat,
     QUndoStack,
     QWheelEvent,
 )
+from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import (
     QApplication,
     QGraphicsItem,
@@ -225,6 +228,7 @@ class TrackPieceGraphicsItem(QGraphicsItem):
             QGraphicsItem.GraphicsItemFlag.ItemIsSelectable
             | QGraphicsItem.GraphicsItemFlag.ItemIsMovable
         )
+        self.setCacheMode(QGraphicsItem.CacheMode.ItemCoordinateCache)
         self.setZValue(float(piece.z_index))
 
     @property
@@ -244,6 +248,7 @@ class TrackPieceGraphicsItem(QGraphicsItem):
             self._shape_path.closeSubpath()
         self.setPos(0.0, 0.0)
         self.setZValue(float(piece.z_index))
+        self.update()
 
     @override
     def boundingRect(self) -> QRectF:
@@ -280,6 +285,9 @@ class TrackPieceGraphicsItem(QGraphicsItem):
         super().mouseDoubleClickEvent(event)
 
 
+PlacedTrackItem = TrackPieceGraphicsItem
+
+
 class TrackCanvas(QGraphicsView):
     """Interactive 2D CAD canvas for rendering, selecting, moving, and rotating track circuits."""
 
@@ -311,12 +319,24 @@ class TrackCanvas(QGraphicsView):
             self,
         )
         self.setScene(self._scene)
+
+        # Enable GPU-accelerated OpenGL 2D rendering with 4x MSAA antialiasing
+        gl_format = QSurfaceFormat()
+        gl_format.setSamples(4)
+        gl_widget = QOpenGLWidget()
+        gl_widget.setFormat(gl_format)
+        self.setViewport(gl_widget)
+
         self.setRenderHints(
             QPainter.RenderHint.Antialiasing
             | QPainter.RenderHint.SmoothPixmapTransform
             | QPainter.RenderHint.TextAntialiasing
         )
-        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
+        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.SmartViewportUpdate)
+        self.setOptimizationFlags(
+            QGraphicsView.OptimizationFlag.DontSavePainterState
+            | QGraphicsView.OptimizationFlag.DontAdjustForAntialiasing
+        )
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
         self.setDragMode(QGraphicsView.DragMode.NoDrag)
@@ -386,6 +406,7 @@ class TrackCanvas(QGraphicsView):
         self._engine.ghost_preview_changed.connect(self._on_ghost_preview_changed)
         self._theme_manager.theme_changed.connect(self._on_theme_changed)
 
+        self._rebuild_background_grid_brush()
         self._sync_scene_items()
 
     # ------------------------------------------------------------------
@@ -746,21 +767,26 @@ class TrackCanvas(QGraphicsView):
 
     def _recompute_space_overhangs(self) -> None:
         """Detect placed track pieces extending outside the active Space boundary."""
+        prev_overhangs = set(self._overhanging_piece_ids)
         self._overhanging_piece_ids.clear()
-        if self._space_underlay is None or not self._space_underlay.is_valid:
-            return
-        for piece in self._engine.graph.all_pieces():
-            part_def = self._engine.get_part_definition(piece.part_number)
-            if part_def is None:
-                continue
-            pts = _extract_boundary_points(part_def)
-            if not pts:
-                continue
-            for lx, ly in pts:
-                wx, wy = piece.world_point(lx, ly)
-                if not point_inside_space(wx, wy, self._space_underlay):
-                    self._overhanging_piece_ids.add(piece.instance_id)
-                    break
+        if self._space_underlay is not None and self._space_underlay.is_valid:
+            for piece in self._engine.graph.all_pieces():
+                part_def = self._engine.get_part_definition(piece.part_number)
+                if part_def is None:
+                    continue
+                pts = _extract_boundary_points(part_def)
+                if not pts:
+                    continue
+                for lx, ly in pts:
+                    wx, wy = piece.world_point(lx, ly)
+                    if not point_inside_space(wx, wy, self._space_underlay):
+                        self._overhanging_piece_ids.add(piece.instance_id)
+                        break
+        changed_ids = prev_overhangs ^ self._overhanging_piece_ids
+        for iid in changed_ids:
+            item = self._piece_items.get(iid)
+            if item is not None:
+                item.update()
 
     def copy_selected_parts(self) -> bool:
         """Copy selected track pieces and internal connections to internal & system clipboard."""
@@ -884,6 +910,7 @@ class TrackCanvas(QGraphicsView):
         flag = bool(visible)
         if flag != self._show_grid:
             self._show_grid = flag
+            self._rebuild_background_grid_brush()
             self.grid_toggled.emit(self._show_grid)
             self.viewport().update()
 
@@ -895,6 +922,7 @@ class TrackCanvas(QGraphicsView):
     def set_grid_spacing_mm(self, spacing_mm: float) -> None:
         """Configure the coordinate grid spacing in millimeters."""
         self._grid_spacing_mm = max(5.0, float(spacing_mm))
+        self._rebuild_background_grid_brush()
         self.viewport().update()
 
     @property
@@ -1000,15 +1028,19 @@ class TrackCanvas(QGraphicsView):
                 existing.sync_geometry(piece, part_def)
             existing.setSelected(piece.instance_id in selected_ids)
 
-        self._recompute_space_overhangs()
-        self._sync_gap_indicator()
-        self._sync_power_overlay()
+        if not self._dragging_pieces:
+            self._recompute_space_overhangs()
+            self._sync_gap_indicator()
+            self._sync_power_overlay()
         self.viewport().update()
 
     def _sync_selection_state(self, *_args: object) -> None:
         selected_ids = self._engine.selected_piece_ids
         for iid, item in self._piece_items.items():
-            item.setSelected(iid in selected_ids)
+            should_select = iid in selected_ids
+            if item.isSelected() != should_select:
+                item.setSelected(should_select)
+                item.update()
         if not selected_ids:
             self._rotation_preview_delta_deg = None
         self.viewport().update()
@@ -1017,59 +1049,62 @@ class TrackCanvas(QGraphicsView):
         self.viewport().update()
 
     def _on_theme_changed(self, *_args: object) -> None:
+        self._rebuild_background_grid_brush()
         self._style_space_underlay_items()
         if self._ruler_overlay is not None:
             tokens = self._theme_manager.get_tokens()
             self._ruler_overlay.set_accent_color(tokens.get("accent_primary", DEFAULT_RULER_ACCENT))
+        for item in self._piece_items.values():
+            item.update()
         self.viewport().update()
 
-    # ------------------------------------------------------------------
-    # Painting: Background Grid, Origin Crosshair, Pieces, Ghost & Overlays
-    # ------------------------------------------------------------------
-    @override
-    def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
+    def _rebuild_background_grid_brush(self) -> None:
+        """Pre-render a tiled grid ``QPixmap`` brush once for GPU-accelerated background fills."""
         tokens = self._theme_manager.get_tokens()
         bg_color = QColor(tokens.get("bg_canvas", "#0B0F19"))
-        painter.fillRect(rect, bg_color)
+        if not self._show_grid:
+            self.setBackgroundBrush(QBrush(bg_color))
+            return
 
-        if self._show_grid:
-            self._draw_grid(painter, rect, tokens)
+        grid_px = max(5, int(round(self._grid_spacing_mm)))
+        tile_cells = 5 if grid_px <= 100 else 1
+        tile_size = grid_px * tile_cells
 
-        self._draw_origin_crosshair(painter, tokens)
-
-    def _draw_grid(self, painter: QPainter, rect: QRectF, tokens: dict[str, str]) -> None:
-        step = self._grid_spacing_mm
-        scale = max(self.zoom_factor, 1e-4)
-        while step * scale < 10.0:
-            step *= 2.0
+        grid_pixmap = QPixmap(tile_size, tile_size)
+        grid_pixmap.fill(bg_color)
 
         minor_color = QColor(tokens.get("border_subtle", "#374151"))
         minor_color.setAlpha(75)
         major_color = QColor(tokens.get("border_subtle", "#374151"))
         major_color.setAlpha(155)
 
-        left = math.floor(rect.left() / step) * step
-        right = math.ceil(rect.right() / step) * step
-        top = math.floor(rect.top() / step) * step
-        bottom = math.ceil(rect.bottom() / step) * step
+        painter = QPainter(grid_pixmap)
+        try:
+            minor_pen = QPen(minor_color, 1.0)
+            painter.setPen(minor_pen)
+            for idx in range(1, tile_cells):
+                offset = idx * grid_px
+                painter.drawLine(offset, 0, offset, tile_size)
+                painter.drawLine(0, offset, tile_size, offset)
 
-        minor_pen = QPen(minor_color, 0.0)
-        major_pen = QPen(major_color, 0.0)
-        major_every = step * 5.0
+            major_pen = QPen(major_color, 1.5)
+            painter.setPen(major_pen)
+            painter.drawLine(0, 0, 0, tile_size)
+            painter.drawLine(0, 0, tile_size, 0)
+        finally:
+            painter.end()
 
-        x = left
-        while x <= right:
-            is_major = abs(x % major_every) < 1e-3 or abs(major_every - (x % major_every)) < 1e-3
-            painter.setPen(major_pen if is_major else minor_pen)
-            painter.drawLine(QPointF(x, top), QPointF(x, bottom))
-            x += step
+        self.setBackgroundBrush(QBrush(grid_pixmap))
 
-        y = top
-        while y <= bottom:
-            is_major = abs(y % major_every) < 1e-3 or abs(major_every - (y % major_every)) < 1e-3
-            painter.setPen(major_pen if is_major else minor_pen)
-            painter.drawLine(QPointF(left, y), QPointF(right, y))
-            y += step
+    # ------------------------------------------------------------------
+    # Painting: Background Grid, Origin Crosshair, Pieces, Ghost & Overlays
+    # ------------------------------------------------------------------
+    @override
+    def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
+        painter.save()
+        painter.fillRect(rect, self.backgroundBrush())
+        self._draw_origin_crosshair(painter, self._theme_manager.get_tokens())
+        painter.restore()
 
     def _draw_origin_crosshair(self, painter: QPainter, tokens: dict[str, str]) -> None:
         scale = max(self.zoom_factor, 1e-4)
@@ -1158,7 +1193,6 @@ class TrackCanvas(QGraphicsView):
         is_selected: bool,
         tokens: dict[str, str],
     ) -> None:
-        scale = max(self.zoom_factor, 1e-4)
         poly = _world_polygon_for_piece(piece, part_def)
         if poly.isEmpty():
             return
@@ -1169,7 +1203,7 @@ class TrackCanvas(QGraphicsView):
         border_color = (
             QColor(tokens.get("accent_electric", "#38BDF8")) if is_selected else QColor("#4B5563")
         )
-        border_width = (2.6 if is_selected else 1.2) / scale
+        border_width = 6.0 if is_selected else 2.5
 
         painter.setBrush(QBrush(asphalt_color))
         painter.setPen(QPen(border_color, border_width))
@@ -1187,8 +1221,8 @@ class TrackCanvas(QGraphicsView):
             else None
         )
         if isinstance(slots, list):
-            rail_pen = QPen(QColor("#CBD5E1"), max(1.0, 1.1 / scale))
-            center_pen = QPen(QColor("#E5E7EB"), max(1.2, 1.4 / scale), Qt.PenStyle.DashLine)
+            rail_pen = QPen(QColor("#CBD5E1"), 2.4)
+            center_pen = QPen(QColor("#E5E7EB"), 2.6, Qt.PenStyle.DashLine)
             for idx, slot in enumerate(slots):
                 if not isinstance(slot, dict):
                     continue
@@ -1217,7 +1251,7 @@ class TrackCanvas(QGraphicsView):
                             halo_color.setAlpha(70)
                             halo_pen = QPen(
                                 halo_color,
-                                max(6.0, 8.0 / scale),
+                                14.0,
                                 Qt.PenStyle.SolidLine,
                                 Qt.PenCapStyle.RoundCap,
                                 Qt.PenJoinStyle.RoundJoin,
@@ -1229,7 +1263,7 @@ class TrackCanvas(QGraphicsView):
                             core_color.setAlpha(190)
                             core_pen = QPen(
                                 core_color,
-                                max(3.2, 4.0 / scale),
+                                7.0,
                                 Qt.PenStyle.SolidLine,
                                 Qt.PenCapStyle.RoundCap,
                                 Qt.PenJoinStyle.RoundJoin,
@@ -1251,7 +1285,7 @@ class TrackCanvas(QGraphicsView):
         # Layer 2: Open discrete SlotTerminal pins only (never roadbed centers / port origins)
         open_terminals = self._engine.graph.get_open_terminals(piece.instance_id, part_def)
         if open_terminals:
-            pin_radius = max(2.0, 2.8 / scale)
+            pin_radius = 6.0
             painter.setBrush(QBrush(QColor("#38BDF8")))
             painter.setPen(Qt.PenStyle.NoPen)
             for term in open_terminals:
@@ -1263,7 +1297,7 @@ class TrackCanvas(QGraphicsView):
             warn_fill = QColor("#EF4444")
             warn_fill.setAlpha(95)
             painter.setBrush(QBrush(warn_fill))
-            painter.setPen(QPen(QColor("#EF4444"), max(1.8, 2.2 / scale)))
+            painter.setPen(QPen(QColor("#EF4444"), 4.5))
             painter.drawPolygon(poly)
 
         painter.restore()
@@ -1788,7 +1822,8 @@ class TrackCanvas(QGraphicsView):
             combined = self._rubber_band_initial_selection ^ touched_ids
         else:
             combined = touched_ids
-        self._engine.select_pieces(combined)
+        if combined != self._engine.selected_piece_ids:
+            self._engine.select_pieces(combined)
 
     @override
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:

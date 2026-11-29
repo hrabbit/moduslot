@@ -84,6 +84,8 @@ class CircuitHealthReport:
     gap_pair: tuple[OpenPortInfo, OpenPortInfo] | None = None
     gap_midpoint: tuple[float, float] | None = None
     reachable_piece_ids: frozenset[str] = frozenset()
+    max_allowed_gap_mm: float = 0.0
+    max_allowed_deflection_deg: float = DEFAULT_SLOP_ANGLE_TOLERANCE_DEG
 
 
 @dataclass(frozen=True)
@@ -714,6 +716,8 @@ class CircuitHealthAnalyzer:
         gap_pair: tuple[OpenPortInfo, OpenPortInfo] | None = None
         gap_mm = 0.0
         angle_deg = 0.0
+        allowed_gap_mm = self.compute_allowed_gap_mm(piece_count)
+        allowed_angle_deg = self.angle_tolerance_deg
 
         if reach.is_closed:
             state = CircuitHealthState.CLOSED_CIRCUIT
@@ -728,8 +732,6 @@ class CircuitHealthAnalyzer:
             best_pair, cand_gap_mm, cand_angle_deg = _closest_open_port_pair(active_open_ports)
             bridged_closed = False
             bridged_pieces = reach.reachable_piece_ids
-            allowed_gap_mm = self.compute_allowed_gap_mm(piece_count)
-            allowed_angle_deg = self.angle_tolerance_deg
             if (
                 best_pair is not None
                 and cand_gap_mm <= allowed_gap_mm
@@ -801,6 +803,8 @@ class CircuitHealthAnalyzer:
             gap_pair=gap_pair,
             gap_midpoint=gap_midpoint,
             reachable_piece_ids=reachable_pieces,
+            max_allowed_gap_mm=allowed_gap_mm,
+            max_allowed_deflection_deg=allowed_angle_deg,
         )
 
     def _evaluate_without_powerbase(
@@ -877,4 +881,6 @@ class CircuitHealthAnalyzer:
             gap_pair=gap_pair,
             gap_midpoint=gap_midpoint,
             reachable_piece_ids=frozenset(),
+            max_allowed_gap_mm=allowed_gap_mm,
+            max_allowed_deflection_deg=allowed_angle_deg,
         )

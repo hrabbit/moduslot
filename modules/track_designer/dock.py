@@ -8,6 +8,8 @@ Lane Lengths, Footprint, and Live BOM table) when no pieces are selected.
 
 from __future__ import annotations
 
+from typing import Any
+
 import shiboken6
 from PySide6.QtCore import QSize, Qt, Signal, Slot
 from PySide6.QtGui import QFont
@@ -34,6 +36,18 @@ from slotforge.core.i18n import get_i18n
 from slotforge.core.theme import ThemeManager, get_theme_manager
 from slotforge.services.event_bus import EventBus, get_event_bus
 from slotforge.ui.icons import IconManager, get_icon_manager
+
+
+def format_part_title(name: str, part_number: str) -> str:
+    """Format part title cleanly without duplicating SKU/part number suffixes."""
+    sku = part_number.strip()
+    name_stripped = name.strip()
+    if not sku:
+        return name_stripped
+    sku_tag = f"({sku})"
+    if name_stripped == sku or name_stripped.endswith(sku_tag) or f"#{sku}" in name_stripped:
+        return name_stripped
+    return f"{name_stripped} ({sku})"
 
 
 class TrackPropertiesDock(QWidget):
@@ -105,7 +119,7 @@ class TrackPropertiesDock(QWidget):
         self.btn_locate_gap.clicked.connect(self.locate_gap_requested.emit)
 
         # Wire Engine state updates
-        self._engine.selection_changed.connect(self.refresh)
+        self._engine.selection_changed.connect(self.refresh_from_selection)
         self._engine.circuit_changed.connect(self.refresh)
 
         self.apply_theme_tokens(self._tokens)
@@ -151,6 +165,12 @@ class TrackPropertiesDock(QWidget):
         self.health_detail_label.setWordWrap(True)
         self.health_detail_label.hide()
         health_layout.addWidget(self.health_detail_label)
+
+        self.health_warning_label = QLabel("", self.health_card)
+        self.health_warning_label.setObjectName("lbl_circuit_health_warning")
+        self.health_warning_label.setWordWrap(True)
+        self.health_warning_label.hide()
+        health_layout.addWidget(self.health_warning_label)
 
         self.btn_locate_gap = QPushButton("🎯 Locate Gap", self.health_card)
         self.btn_locate_gap.setObjectName("btn_locate_gap")
@@ -493,6 +513,11 @@ class TrackPropertiesDock(QWidget):
             if shiboken6.isValid(hdr):
                 hdr.setStyleSheet(hdr_qss)
 
+        if shiboken6.isValid(self.health_warning_label):
+            self.health_warning_label.setStyleSheet(
+                "color: #F59E0B; background: transparent; border: none; font-weight: 600;"
+            )
+
         if shiboken6.isValid(self.btn_view_in_catalog):
             text_primary = self._tokens["text_primary"]
             border_focused = self._tokens["border_focused"]
@@ -530,39 +555,124 @@ class TrackPropertiesDock(QWidget):
         self._refresh_global_metrics()
         self.refresh_from_selection()
 
-    def _refresh_global_metrics(self) -> None:
-        metrics = self._engine.compute_circuit_metrics()
-        piece_count = int(metrics["piece_count"])
-        is_closed = bool(metrics["is_closed"])
-        has_powerbase = bool(metrics["has_powerbase"])
-        status_text = str(metrics["health_status"])
-        status_chip = str(metrics["health_status_chip"])
-        subtitle = str(metrics["health_subtitle"])
-        has_open_gap = bool(metrics.get("has_open_gap", False))
+    def update_circuit_health(self, health_data: dict[str, Any]) -> None:
+        """Update Circuit Health status, gap/deflection threshold readout, and warning callout."""
+        piece_count = int(health_data.get("piece_count", 1 if health_data else 0))
+        is_closed = bool(health_data.get("is_closed", False))
+        has_powerbase = bool(health_data.get("has_powerbase", True))
+        status_text = str(
+            health_data.get(
+                "health_status",
+                "Closed Circuit" if is_closed else "Open Circuit",
+            )
+        )
+        status_chip = str(
+            health_data.get(
+                "health_status_chip",
+                "✓ Closed Circuit" if is_closed else "⚠️ Open Circuit",
+            )
+        )
+        raw_subtitle = str(health_data.get("health_subtitle", ""))
+        has_open_gap = bool(health_data.get("has_open_gap", False))
+        open_port_count = int(health_data.get("open_port_count", 0 if is_closed else 2))
+
+        current_gap_mm = float(health_data.get("current_gap_mm", health_data.get("gap_mm", 0.0)))
+        if "max_allowed_gap_mm" in health_data:
+            max_allowed_gap_mm = float(health_data["max_allowed_gap_mm"])
+        else:
+            max_allowed_gap_mm = self._engine.health_analyzer.compute_allowed_gap_mm(piece_count)
+
+        current_deflection_deg = float(
+            health_data.get(
+                "current_deflection_deg",
+                health_data.get("angle_deflection_deg", 0.0),
+            )
+        )
+        if "max_allowed_deflection_deg" in health_data:
+            max_allowed_deflection_deg = float(health_data["max_allowed_deflection_deg"])
+        else:
+            max_allowed_deflection_deg = self._engine.health_analyzer.angle_tolerance_deg
+
+        is_slop_closed = bool(
+            health_data.get(
+                "is_slop_closed",
+                is_closed and 0.0 < current_gap_mm <= max_allowed_gap_mm,
+            )
+        )
+
+        self.health_warning_label.setText("")
+        self.health_warning_label.hide()
+        self.health_detail_label.setToolTip("")
 
         if piece_count == 0:
             self.health_status_label.setText("No pieces placed")
             self.health_detail_label.setText("")
             self.health_detail_label.hide()
             self.btn_locate_gap.hide()
-        elif is_closed and has_powerbase:
-            self.health_status_label.setText(status_chip)
-            self.health_detail_label.setText(subtitle)
+            return
+
+        threshold_subtitle = (
+            f"Gap: {current_gap_mm:.1f} mm (Max Allowed: {max_allowed_gap_mm:.1f} mm) | "
+            f"Deflection: {current_deflection_deg:.1f}° (Max: {max_allowed_deflection_deg:.1f}°)"
+        )
+
+        if is_closed and is_slop_closed:
+            slop_status = (
+                f"✓ Closed Circuit "
+                f"(Slop: {current_gap_mm:.1f} mm / Max: {max_allowed_gap_mm:.1f} mm)"
+            )
+            if has_powerbase:
+                self.health_status_label.setText(slop_status)
+                self.health_detail_label.setText(threshold_subtitle)
+            else:
+                self.health_status_label.setText("⚠️ Missing Powerbase")
+                self.health_detail_label.setText(
+                    f"Closed Circuit (Slop: {current_gap_mm:.1f} mm / "
+                    f"Max: {max_allowed_gap_mm:.1f} mm) ({piece_count} pieces) • "
+                    f"{threshold_subtitle}"
+                )
             self.health_detail_label.show()
             self.btn_locate_gap.hide()
-        elif is_closed and not has_powerbase:
-            self.health_status_label.setText("⚠️ Missing Powerbase")
-            self.health_detail_label.setText(f"{status_text} ({piece_count} pieces) • {subtitle}")
+            return
+
+        if is_closed:
+            subtitle = raw_subtitle or "0 open port(s) • Gap: 0.0 mm | Deflection: 0.0°"
+            if has_powerbase:
+                self.health_status_label.setText(status_chip)
+                self.health_detail_label.setText(subtitle)
+            else:
+                self.health_status_label.setText("⚠️ Missing Powerbase")
+                self.health_detail_label.setText(
+                    f"{status_text} ({piece_count} pieces) • {subtitle}"
+                )
             self.health_detail_label.show()
             self.btn_locate_gap.hide()
+            return
+
+        # Open Circuit
+        if open_port_count >= 2 or current_gap_mm > 0.0:
+            detail_text = threshold_subtitle
         else:
-            detail_text = subtitle
-            if not has_powerbase:
-                detail_text = f"{detail_text} • ⚠️ Missing Powerbase"
-            self.health_status_label.setText(status_chip)
-            self.health_detail_label.setText(detail_text)
-            self.health_detail_label.show()
-            self.btn_locate_gap.setVisible(has_open_gap)
+            detail_text = raw_subtitle or f"{open_port_count} open port(s)"
+        if not has_powerbase:
+            detail_text = f"{detail_text} • ⚠️ Missing Powerbase"
+
+        self.health_status_label.setText(status_chip)
+        self.health_detail_label.setText(detail_text)
+        self.health_detail_label.show()
+
+        if current_gap_mm > max_allowed_gap_mm:
+            excess_mm = current_gap_mm - max_allowed_gap_mm
+            warning_text = f"⚠️ Gap exceeds closure tolerance by {excess_mm:.1f} mm."
+            self.health_warning_label.setText(warning_text)
+            self.health_warning_label.show()
+            self.health_detail_label.setToolTip(warning_text)
+
+        self.btn_locate_gap.setVisible(has_open_gap)
+
+    def _refresh_global_metrics(self) -> None:
+        metrics = self._engine.compute_circuit_metrics()
+        self.update_circuit_health(metrics)
 
         self._refresh_electrical_telemetry()
 
@@ -646,7 +756,9 @@ class TrackPropertiesDock(QWidget):
                     if part_def is not None
                     else piece.part_number
                 )
-                self.selection_summary_label.setText(f"{part_name} ({piece.part_number})")
+                self.selection_summary_label.setText(
+                    format_part_title(part_name, piece.part_number)
+                )
                 self.z_index_label.setText(f"Z-Index: {piece.z_index}")
                 self.btn_view_in_catalog.show()
             else:

@@ -339,11 +339,12 @@ def test_slop_tolerance_closure_and_virtual_bridge_continuity(
 
     engine.select_piece(None)
     engine.circuit_changed.emit()
-    assert dock.health_status_label.text() == "✓ Closed Circuit (Slop)"
-    assert "Gap: 6.0 mm | Deflection: 0.0°" in dock.health_detail_label.text()
+    assert dock.health_status_label.text().startswith("✓ Closed Circuit (Slop: 6.0 mm / Max:")
+    assert "Gap: 6.0 mm (Max Allowed:" in dock.health_detail_label.text()
+    assert "Deflection: 0.0° (Max:" in dock.health_detail_label.text()
 
-    # Shift beyond slop tolerance (25mm > 15mm) -> genuine Open Circuit
-    closing_piece.position = (closing_piece.position[0], closing_piece.position[1] + 19.0)
+    # Shift beyond dynamic slop ceiling (28mm > 25mm) -> genuine Open Circuit
+    closing_piece.position = (closing_piece.position[0], closing_piece.position[1] + 22.0)
     open_report = CircuitHealthAnalyzer().evaluate(engine.graph)
     assert open_report.state == CircuitHealthState.OPEN_CIRCUIT
     assert open_report.status_chip == "⚠️ Open Circuit"
