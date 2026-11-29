@@ -12,7 +12,7 @@
     "digital"
   ],
   "category": "Chicane",
-  "description": "Scalextric Sport 1:32 full-length chicane exit straight (350.0 mm x 156.0 mm). Lane 0 runs straight at x=39.0 mm while Lane 1 expands from x=67.0 mm back out to x=117.0 mm (78.0 mm standard gap) with left-side hazard chevron striping.",
+  "description": "Scalextric Sport 1:32 full-length chicane exit straight (350.0 mm x 156.0 mm). Lane 0 runs straight at x=39.0 mm while Lane 1 expands from x=64.5 mm (25.5 mm bottleneck) back out to x=117.0 mm (78.0 mm standard gap) with left-side hazard chevron striping.",
   "catalog_sku": "C8246",
   "subvariant_code": "H",
   "surface": {
@@ -73,7 +73,7 @@
           "terminal_id": "PORT_ENTRY_PINCH_L1",
           "lane_index": 1,
           "position": {
-            "x": 67.0,
+            "x": 64.5,
             "y": 0.0
           },
           "polarity": "standard"
@@ -146,11 +146,11 @@
       "geometry": {
         "type": "cubic_bezier",
         "p0": {
-          "x": 67.0,
+          "x": 64.5,
           "y": 0.0
         },
         "p1": {
-          "x": 67.0,
+          "x": 64.5,
           "y": 120.0
         },
         "p2": {
