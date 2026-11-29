@@ -13,6 +13,7 @@ from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -28,9 +29,32 @@ from PySide6.QtWidgets import (
 from modules.scalextric_arc_pro.service import ARC_PRO_SERVICE_UUID, FIRMWARE_REV_CHAR_UUID
 from modules.scalextric_arc_pro.storage import DeviceRepository, normalize_mac_address
 from slotforge.core.logger import get_logger
+from slotforge.core.theme import ThemeManager
+from slotforge.core.venv_manager import VenvManager, get_venv_manager
 from slotforge.services.event_bus import EventBus, get_event_bus
 
 _logger = get_logger("modules.scalextric_arc_pro.scan_dialog")
+
+BLEAK_REQUIREMENT = "bleak>=0.21.0"
+MANUAL_INSTALL_COMMAND = f"pip install {BLEAK_REQUIREMENT}"
+MANUAL_INSTALL_HINT = f"Please run: {MANUAL_INSTALL_COMMAND} in your terminal."
+DRIVER_MISSING_MESSAGE = (
+    "<b>Bluetooth Driver Missing</b>: The <code>bleak</code> library is required "
+    "to communicate with Scalextric ARC PRO hardware over Bluetooth Low Energy."
+)
+
+
+def check_bleak_available() -> bool:
+    """Return True if the ``bleak`` BLE driver package can be imported."""
+    try:
+        import bleak
+
+        return bleak is not None
+    except ImportError:
+        return False
+
+
+HAS_BLEAK: bool = check_bleak_available()
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +196,33 @@ class _BleHandshakeWorker(QThread):
             self.handshake_failed.emit(str(exc))
 
 
+class _BleakInstallWorker(QThread):
+    """Background worker provisioning ``bleak`` via ``VenvManager``."""
+
+    install_finished = Signal(bool, str)
+
+    def __init__(
+        self,
+        venv_manager: VenvManager,
+        requirements: list[str] | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._venv_manager = venv_manager
+        self._requirements = list(requirements) if requirements else [BLEAK_REQUIREMENT]
+
+    def run(self) -> None:
+        try:
+            ok = self._venv_manager.install_requirements(self._requirements)
+            if not ok:
+                self.install_finished.emit(False, "Package installation failed.")
+                return
+            importlib.invalidate_caches()
+            self.install_finished.emit(True, "")
+        except Exception as exc:
+            self.install_finished.emit(False, str(exc))
+
+
 class ArcProScanDialog(QDialog):
     """Modal dialog for discovering and adding new Scalextric ARC PRO powerbases."""
 
@@ -184,6 +235,8 @@ class ArcProScanDialog(QDialog):
         event_bus: EventBus | None = None,
         scanner_fn: ScannerFn | None = None,
         handshake_fn: HandshakeFn | None = None,
+        venv_manager: VenvManager | None = None,
+        driver_available: bool | None = None,
         auto_scan: bool = True,
         parent: QWidget | None = None,
     ) -> None:
@@ -199,15 +252,54 @@ class ArcProScanDialog(QDialog):
         self._handshake_fn: HandshakeFn = (
             handshake_fn if handshake_fn is not None else default_ble_handshake
         )
+        self._venv_manager = venv_manager
+        if driver_available is not None:
+            self._driver_available = bool(driver_available)
+        elif scanner_fn is not None:
+            self._driver_available = True
+        else:
+            self._driver_available = check_bleak_available()
+
         self._discovered: list[DiscoveredPeripheral] = []
         self._scan_worker: _BleScanWorker | None = None
         self._handshake_worker: _BleHandshakeWorker | None = None
+        self._install_worker: _BleakInstallWorker | None = None
         self._pending_peripheral: DiscoveredPeripheral | None = None
         self._added_device: dict[str, Any] | None = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 16, 16, 16)
         root.setSpacing(12)
+
+        # Missing BLE driver warning banner (shown when bleak is not installed)
+        self.driver_warning_banner = QFrame(self)
+        self.driver_warning_banner.setObjectName("arcpro_driver_warning_banner")
+        banner_layout = QVBoxLayout(self.driver_warning_banner)
+        banner_layout.setContentsMargins(12, 10, 12, 10)
+        banner_layout.setSpacing(8)
+
+        banner_top = QHBoxLayout()
+        banner_top.setSpacing(10)
+        self.driver_warning_label = QLabel(DRIVER_MISSING_MESSAGE, self.driver_warning_banner)
+        self.driver_warning_label.setObjectName("arcpro_driver_warning_label")
+        self.driver_warning_label.setWordWrap(True)
+        banner_top.addWidget(self.driver_warning_label, 1)
+
+        self.install_driver_btn = QPushButton("Install Driver (bleak)", self.driver_warning_banner)
+        self.install_driver_btn.setObjectName("btn_arcpro_install_driver")
+        self.install_driver_btn.clicked.connect(self._on_install_driver_clicked)
+        banner_top.addWidget(self.install_driver_btn)
+        banner_layout.addLayout(banner_top)
+
+        self.manual_install_label = QLabel(MANUAL_INSTALL_HINT, self.driver_warning_banner)
+        self.manual_install_label.setObjectName("arcpro_manual_install_label")
+        self.manual_install_label.setWordWrap(True)
+        self.manual_install_label.hide()
+        banner_layout.addWidget(self.manual_install_label)
+
+        self._apply_warning_banner_style()
+        self.driver_warning_banner.hide()
+        root.addWidget(self.driver_warning_banner)
 
         # Header + scanning progress bar
         header_row = QHBoxLayout()
@@ -262,16 +354,96 @@ class ArcProScanDialog(QDialog):
         footer.addWidget(self.add_btn)
         root.addLayout(footer)
 
-        if auto_scan:
+        if not self._driver_available:
+            self._show_missing_driver_state()
+        elif auto_scan:
             self.start_scan()
+
+    def _apply_warning_banner_style(self) -> None:
+        """Apply theme-aligned warning styling using ``bg_card`` and ``accent_warning``."""
+        tokens = ThemeManager.get_theme_manager().get_tokens()
+        bg_card = tokens.get("bg_card", "#1F2937")
+        accent_warning = tokens.get("accent_warning", "#F59E0B")
+        text_primary = tokens.get("text_primary", "#F9FAFB")
+        self.driver_warning_banner.setStyleSheet(
+            f"QFrame#arcpro_driver_warning_banner {{"
+            f" background-color: {bg_card};"
+            f" border: 1px solid {accent_warning};"
+            f" border-left: 4px solid {accent_warning};"
+            f" border-radius: 6px; }}"
+            f"QFrame#arcpro_driver_warning_banner QLabel {{"
+            f" color: {text_primary}; border: none; background: transparent; }}"
+        )
+
+    def _show_missing_driver_state(self) -> None:
+        """Display the missing-driver diagnostic banner and disable scan/add actions."""
+        self.driver_warning_banner.show()
+        self.rescan_btn.setEnabled(False)
+        self.add_btn.setEnabled(False)
+        self.cancel_btn.setEnabled(True)
+        self.progress_bar.setRange(0, 1)
+        self.progress_bar.setValue(0)
+        self.status_label.setText(
+            "Bluetooth driver (bleak) is missing. Install the driver to scan for devices."
+        )
+
+    @property
+    def has_bleak_driver(self) -> bool:
+        """Return True if the BLE driver is currently available for scanning."""
+        return self._driver_available
 
     @property
     def added_device(self) -> dict[str, Any] | None:
         """Return the newly added device record once saved, or ``None``."""
         return self._added_device
 
+    def _on_install_driver_clicked(self) -> None:
+        """Install ``bleak>=0.21.0`` via ``VenvManager`` on a background worker thread."""
+        if self._install_worker is not None and self._install_worker.isRunning():
+            return
+
+        venv_mgr = self._venv_manager if self._venv_manager is not None else get_venv_manager()
+        self.install_driver_btn.setEnabled(False)
+        self.install_driver_btn.setText("Installing bleak...")
+        self.manual_install_label.hide()
+        self.rescan_btn.setEnabled(False)
+        self.add_btn.setEnabled(False)
+        self.cancel_btn.setEnabled(True)
+        self.progress_bar.setRange(0, 0)
+        self.status_label.setText("Installing bleak...")
+
+        worker = _BleakInstallWorker(venv_mgr, [BLEAK_REQUIREMENT], parent=self)
+        worker.install_finished.connect(self._on_install_finished)
+        self._install_worker = worker
+        worker.start()
+
+    def _on_install_finished(self, success: bool, _error_message: str) -> None:
+        global HAS_BLEAK
+        self.progress_bar.setRange(0, 1)
+        if success:
+            HAS_BLEAK = True
+            self._driver_available = True
+            self.progress_bar.setValue(1)
+            self.driver_warning_banner.hide()
+            self.install_driver_btn.setText("Install Driver (bleak)")
+            self.install_driver_btn.setEnabled(True)
+            self.rescan_btn.setEnabled(True)
+            self.start_scan()
+        else:
+            self.progress_bar.setValue(0)
+            self.install_driver_btn.setText("Install Driver (bleak)")
+            self.install_driver_btn.setEnabled(True)
+            self.manual_install_label.setText(MANUAL_INSTALL_HINT)
+            self.manual_install_label.show()
+            self.add_btn.setEnabled(False)
+            self.cancel_btn.setEnabled(True)
+            self.status_label.setText(f"Driver installation failed. {MANUAL_INSTALL_HINT}")
+
     def start_scan(self) -> None:
         """Begin an asynchronous BLE scan in a background worker thread."""
+        if not self._driver_available:
+            self._show_missing_driver_state()
+            return
         if self._scan_worker is not None and self._scan_worker.isRunning():
             return
         self._discovered.clear()
@@ -301,6 +473,10 @@ class ArcProScanDialog(QDialog):
             self.status_label.setText("No new Scalextric ARC PRO devices found.")
 
     def _on_scan_failed(self, error_message: str) -> None:
+        if "no module named 'bleak'" in error_message.lower():
+            self._driver_available = False
+            self._show_missing_driver_state()
+            return
         self.progress_bar.setRange(0, 1)
         self.progress_bar.setValue(0)
         self.rescan_btn.setEnabled(True)
@@ -327,7 +503,7 @@ class ArcProScanDialog(QDialog):
     def _update_add_button_state(self) -> None:
         has_selection = self._selected_peripheral() is not None
         busy = self._handshake_worker is not None and self._handshake_worker.isRunning()
-        self.add_btn.setEnabled(has_selection and not busy)
+        self.add_btn.setEnabled(self._driver_available and has_selection and not busy)
 
     def _on_add_clicked(self) -> None:
         peripheral = self._selected_peripheral()
@@ -389,7 +565,7 @@ class ArcProScanDialog(QDialog):
 
     def closeEvent(self, event: Any) -> None:
         """Ensure background worker threads finish cleanly before dialog closes."""
-        for worker in (self._scan_worker, self._handshake_worker):
+        for worker in (self._scan_worker, self._handshake_worker, self._install_worker):
             if worker is not None and worker.isRunning():
                 worker.wait(1500)
         super().closeEvent(event)

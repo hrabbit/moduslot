@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
+import json
+import sys
+import tomllib
+import types
 from pathlib import Path
 
 import pytest
 
+from modules.scalextric_arc_pro import scan_dialog as sd
 from modules.scalextric_arc_pro.scan_dialog import (
+    BLEAK_REQUIREMENT,
+    MANUAL_INSTALL_HINT,
     ArcProScanDialog,
     DiscoveredPeripheral,
+    check_bleak_available,
     filter_discovered_peripherals,
     is_arc_pro_peripheral,
 )
@@ -197,3 +205,249 @@ def test_default_ble_scan_and_handshake_with_mock_bleak(monkeypatch: pytest.Monk
     assert sd.default_ble_handshake("AA:BB:CC:DD:EE:77") == "3.1.0"
     _FakeClient.should_fail = True
     assert sd.default_ble_handshake("AA:BB:CC:DD:EE:77") == "Unknown"
+
+
+def test_scan_dialog_driver_detected_when_bleak_installed(
+    qtbot,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(paths, "get_data_dir", lambda: tmp_path / "data")
+    monkeypatch.setitem(sys.modules, "bleak", types.ModuleType("bleak"))
+    assert check_bleak_available() is True
+
+    db_manager = DatabaseManager()
+    repo = DeviceRepository(db_manager=db_manager)
+
+    dialog = ArcProScanDialog(repository=repo, auto_scan=False)
+    qtbot.addWidget(dialog)
+
+    assert dialog.has_bleak_driver is True
+    assert dialog.driver_warning_banner.isHidden() is True
+    assert dialog.rescan_btn.isEnabled() is True
+    assert dialog.add_btn.isEnabled() is False
+    assert dialog.cancel_btn.isEnabled() is True
+
+    dialog.close()
+    db_manager.close_all()
+
+
+def test_scan_dialog_missing_bleak_shows_warning_and_disables_add(
+    qtbot,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(paths, "get_data_dir", lambda: tmp_path / "data")
+    monkeypatch.setitem(sys.modules, "bleak", None)
+    assert check_bleak_available() is False
+
+    db_manager = DatabaseManager()
+    repo = DeviceRepository(db_manager=db_manager)
+
+    dialog = ArcProScanDialog(repository=repo, auto_scan=True)
+    qtbot.addWidget(dialog)
+
+    assert dialog.has_bleak_driver is False
+    assert dialog.driver_warning_banner.isHidden() is False
+    assert "Bluetooth Driver Missing" in dialog.driver_warning_label.text()
+    assert "bleak" in dialog.driver_warning_label.text()
+    assert dialog.install_driver_btn.isHidden() is False
+    assert dialog.install_driver_btn.isEnabled() is True
+    assert dialog.add_btn.isEnabled() is False
+    assert dialog.rescan_btn.isEnabled() is False
+    assert dialog.cancel_btn.isEnabled() is True
+    assert "No module named 'bleak'" not in dialog.status_label.text()
+
+    # Explicitly calling start_scan while missing bleak does not crash
+    dialog.start_scan()
+    assert dialog.driver_warning_banner.isHidden() is False
+    assert dialog.add_btn.isEnabled() is False
+
+    dialog.close()
+    db_manager.close_all()
+
+
+def test_scan_dialog_install_driver_success_triggers_rescan(
+    qtbot,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(paths, "get_data_dir", lambda: tmp_path / "data")
+    monkeypatch.setitem(sys.modules, "bleak", None)
+    monkeypatch.setattr(sd, "HAS_BLEAK", False)
+
+    installed_reqs: list[list[str]] = []
+
+    class _FakeVenvManager:
+        def install_requirements(self, requirements: list[str]) -> bool:
+            installed_reqs.append(list(requirements))
+            return True
+
+    db_manager = DatabaseManager()
+    repo = DeviceRepository(db_manager=db_manager)
+
+    dialog = ArcProScanDialog(
+        repository=repo,
+        scanner_fn=lambda _t: [
+            DiscoveredPeripheral(
+                name="Scalextric ARC PRO", mac_address="AA:BB:CC:DD:EE:99", rssi=-50
+            )
+        ],
+        venv_manager=_FakeVenvManager(),
+        driver_available=False,
+        auto_scan=False,
+    )
+    qtbot.addWidget(dialog)
+
+    assert dialog.driver_warning_banner.isHidden() is False
+    assert dialog.add_btn.isEnabled() is False
+
+    dialog.install_driver_btn.click()
+    qtbot.waitUntil(lambda: dialog.device_table.rowCount() == 1, timeout=3000)
+
+    assert installed_reqs == [[BLEAK_REQUIREMENT]]
+    assert sd.HAS_BLEAK is True
+    assert dialog.has_bleak_driver is True
+    assert dialog.driver_warning_banner.isHidden() is True
+    assert dialog.rescan_btn.isEnabled() is True
+
+    dialog.close()
+    db_manager.close_all()
+
+
+def test_scan_dialog_install_driver_failure_shows_manual_instructions(
+    qtbot,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(paths, "get_data_dir", lambda: tmp_path / "data")
+    monkeypatch.setitem(sys.modules, "bleak", None)
+
+    class _FailingVenvManager:
+        def install_requirements(self, _requirements: list[str]) -> bool:
+            return False
+
+    db_manager = DatabaseManager()
+    repo = DeviceRepository(db_manager=db_manager)
+
+    dialog = ArcProScanDialog(
+        repository=repo,
+        venv_manager=_FailingVenvManager(),
+        driver_available=False,
+        auto_scan=False,
+    )
+    qtbot.addWidget(dialog)
+
+    dialog.install_driver_btn.click()
+    qtbot.waitUntil(
+        lambda: (
+            dialog.install_driver_btn.isEnabled() and not dialog.manual_install_label.isHidden()
+        ),
+        timeout=3000,
+    )
+
+    assert dialog.has_bleak_driver is False
+    assert MANUAL_INSTALL_HINT in dialog.manual_install_label.text()
+    assert dialog.add_btn.isEnabled() is False
+    assert dialog.cancel_btn.isEnabled() is True
+
+    # Also verify exception path inside _BleakInstallWorker
+    class _ExplodingVenvManager:
+        def install_requirements(self, _requirements: list[str]) -> bool:
+            raise OSError("No network connection")
+
+    dialog._venv_manager = _ExplodingVenvManager()
+    dialog.install_driver_btn.click()
+    qtbot.waitUntil(
+        lambda: (
+            dialog.install_driver_btn.isEnabled() and not dialog.manual_install_label.isHidden()
+        ),
+        timeout=3000,
+    )
+    assert MANUAL_INSTALL_HINT in dialog.manual_install_label.text()
+
+    # Also verify runtime scan failure with missing bleak falls back to diagnostic banner
+    dialog._driver_available = True
+    dialog._on_scan_failed("No module named 'bleak'")
+    assert dialog.has_bleak_driver is False
+    assert dialog.driver_warning_banner.isHidden() is False
+
+    dialog.close()
+    db_manager.close_all()
+
+
+def test_pyproject_and_module_manifest_declare_bleak_dependency() -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    pyproject_path = repo_root / "pyproject.toml"
+    manifest_path = repo_root / "modules" / "scalextric_arc_pro" / "module.json"
+
+    with pyproject_path.open("rb") as fh:
+        pyproject_data = tomllib.load(fh)
+    dependencies = pyproject_data["project"]["dependencies"]
+    assert any(dep.startswith("bleak") for dep in dependencies)
+    assert BLEAK_REQUIREMENT in dependencies
+
+    manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    python_deps = manifest_data.get("python_dependencies", [])
+    assert BLEAK_REQUIREMENT in python_deps
+    assert manifest_data.get("has_view") is False
+    assert manifest_data.get("category") == "hardware"
+
+
+def test_worker_run_methods_and_invalid_mac_filtering() -> None:
+    filtered = filter_discovered_peripherals(
+        [DiscoveredPeripheral(name="Scalextric ARC PRO", mac_address="   ", rssi=-55)],
+        set(),
+    )
+    assert filtered == []
+
+    scan_results: list[list[DiscoveredPeripheral]] = []
+    scan_errors: list[str] = []
+    scan_ok = sd._BleScanWorker(
+        lambda _t: [DiscoveredPeripheral(name="ARC PRO", mac_address="AA:BB:CC:DD:EE:01")]
+    )
+    scan_ok.scan_finished.connect(scan_results.append)
+    scan_ok.run()
+    assert len(scan_results) == 1
+
+    scan_fail = sd._BleScanWorker(lambda _t: (_ for _ in ()).throw(RuntimeError("radio off")))
+    scan_fail.scan_failed.connect(scan_errors.append)
+    scan_fail.run()
+    assert scan_errors == ["radio off"]
+
+    fw_results: list[str] = []
+    fw_errors: list[str] = []
+    hs_ok = sd._BleHandshakeWorker(lambda _m: "4.2.0", "AA:BB:CC:DD:EE:01")
+    hs_ok.handshake_finished.connect(fw_results.append)
+    hs_ok.run()
+    assert fw_results == ["4.2.0"]
+
+    hs_fail = sd._BleHandshakeWorker(
+        lambda _m: (_ for _ in ()).throw(TimeoutError("timeout")), "AA:BB:CC:DD:EE:01"
+    )
+    hs_fail.handshake_failed.connect(fw_errors.append)
+    hs_fail.run()
+    assert fw_errors == ["timeout"]
+
+    install_events: list[tuple[bool, str]] = []
+
+    class _OkVenv:
+        def install_requirements(self, _reqs: list[str]) -> bool:
+            return True
+
+    class _FailVenv:
+        def install_requirements(self, _reqs: list[str]) -> bool:
+            return False
+
+    class _BoomVenv:
+        def install_requirements(self, _reqs: list[str]) -> bool:
+            raise RuntimeError("offline")
+
+    for mgr in (_OkVenv(), _FailVenv(), _BoomVenv()):
+        worker = sd._BleakInstallWorker(mgr)
+        worker.install_finished.connect(lambda ok, msg: install_events.append((ok, msg)))
+        worker.run()
+
+    assert install_events[0] == (True, "")
+    assert install_events[1][0] is False
+    assert install_events[2] == (False, "offline")
