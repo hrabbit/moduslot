@@ -425,33 +425,29 @@ class TrackPropertiesDock(QWidget):
     def _refresh_global_metrics(self) -> None:
         metrics = self._engine.compute_circuit_metrics()
         piece_count = int(metrics["piece_count"])
-        open_ports = int(metrics["open_port_count"])
         is_closed = bool(metrics["is_closed"])
         has_powerbase = bool(metrics["has_powerbase"])
-        gap_mm = float(metrics["gap_mm"])
-        angle_deg = float(metrics["angle_deflection_deg"])
+        status_chip = str(metrics["health_status_chip"])
+        subtitle = str(metrics["health_subtitle"])
 
         if piece_count == 0:
             self.health_status_label.setText("No pieces placed")
             self.health_detail_label.setText("")
             self.health_detail_label.hide()
         elif is_closed and has_powerbase:
-            self.health_status_label.setText("✓ Closed Circuit")
-            self.health_detail_label.setText(f"{piece_count} pieces | Powerbase connected")
+            self.health_status_label.setText(status_chip)
+            self.health_detail_label.setText(subtitle)
             self.health_detail_label.show()
         elif is_closed and not has_powerbase:
             self.health_status_label.setText("⚠️ Missing Powerbase")
-            self.health_detail_label.setText(f"✓ Closed Circuit ({piece_count} pieces)")
+            self.health_detail_label.setText(f"{status_chip} ({piece_count} pieces) • {subtitle}")
             self.health_detail_label.show()
         else:
-            status_text = "⚠️ Open Circuit"
-            details: list[str] = [f"{open_ports} open port(s)"]
-            if open_ports >= 2:
-                details.append(f"Gap: {gap_mm:.1f} mm | Deflection: {angle_deg:.1f}°")
+            detail_text = subtitle
             if not has_powerbase:
-                details.append("⚠️ Missing Powerbase")
-            self.health_status_label.setText(status_text)
-            self.health_detail_label.setText(" • ".join(details))
+                detail_text = f"{detail_text} • ⚠️ Missing Powerbase"
+            self.health_status_label.setText(status_chip)
+            self.health_detail_label.setText(detail_text)
             self.health_detail_label.show()
 
         lane_lengths: dict[str, float] = metrics["lane_lengths_m"]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 from collections.abc import Sequence
@@ -288,7 +289,8 @@ class TrackCanvas(QGraphicsView):
         self.setObjectName("TrackCanvas")
         self._engine = engine
         self._theme_manager = theme_manager if theme_manager is not None else get_theme_manager()
-        self._undo_stack: QUndoStack | None = undo_stack
+        self._undo_stack: QUndoStack | None = None
+        self.set_undo_stack(undo_stack)
 
         self._scene = QGraphicsScene(
             -_SCENE_EXTENT,
@@ -386,7 +388,17 @@ class TrackCanvas(QGraphicsView):
 
     def set_undo_stack(self, undo_stack: QUndoStack | None) -> None:
         """Bind or clear the ``QUndoStack`` used for canvas edit commands."""
+        if self._undo_stack is not None:
+            with contextlib.suppress(RuntimeError, TypeError):
+                self._undo_stack.indexChanged.disconnect(self._on_undo_stack_index_changed)
         self._undo_stack = undo_stack
+        if self._undo_stack is not None:
+            self._undo_stack.indexChanged.connect(self._on_undo_stack_index_changed)
+
+    def _on_undo_stack_index_changed(self, _index: int) -> None:
+        """Reconcile circuit topology after any undo/redo stack transition."""
+        if self._engine.reconcile_topology() > 0:
+            self._engine.circuit_changed.emit()
 
     @property
     def piece_items(self) -> dict[str, TrackPieceGraphicsItem]:
@@ -698,8 +710,8 @@ class TrackCanvas(QGraphicsView):
             self._scene.removeItem(existing)
         self._snap_indicator_items.clear()
 
-        if snap_candidate is not None and snap_candidate.mated_terminals:
-            for mate in snap_candidate.mated_terminals:
+        if snap_candidate is not None and snap_candidate.all_mated_terminals:
+            for mate in snap_candidate.all_mated_terminals:
                 indicator = SnapIndicatorItem(
                     mate.world_pos[0],
                     mate.world_pos[1],
@@ -1676,6 +1688,31 @@ class TrackCanvas(QGraphicsView):
             return
         if key == Qt.Key.Key_F:
             self._push_or_run_flip()
+            event.accept()
+            return
+        if (
+            key == Qt.Key.Key_R
+            and not (mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier))
+            and self._engine.selected_piece_ids
+        ):
+            step_deg = -15.0 if (mods & Qt.KeyboardModifier.ShiftModifier) else 15.0
+            self._push_or_run_rotate(list(self._engine.selected_piece_ids), step_deg)
+            event.accept()
+            return
+        if (
+            key in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down)
+            and not (mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier))
+            and self._engine.selected_piece_ids
+        ):
+            step_mm = 10.0 if (mods & Qt.KeyboardModifier.ShiftModifier) else 1.0
+            nudge_map = {
+                Qt.Key.Key_Left: (-step_mm, 0.0),
+                Qt.Key.Key_Right: (step_mm, 0.0),
+                Qt.Key.Key_Up: (0.0, -step_mm),
+                Qt.Key.Key_Down: (0.0, step_mm),
+            }
+            dx, dy = nudge_map[key]
+            self._push_or_run_move(list(self._engine.selected_piece_ids), dx, dy, None)
             event.accept()
             return
         if key == Qt.Key.Key_H:

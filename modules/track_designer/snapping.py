@@ -17,6 +17,7 @@ from modules.track_designer.placement import PortSpec, extract_port_specs
 
 DEFAULT_SNAP_THRESHOLD_MM = 30.0
 DEFAULT_TERMINAL_TOLERANCE_MM = 1.0
+DEFAULT_ANGLE_TOLERANCE_DEG = 2.0
 
 
 @dataclass(frozen=True)
@@ -50,11 +51,17 @@ class TerminalSnapCandidate:
     delta: tuple[float, float] = (0.0, 0.0)
     moving_instance_id: str = ""
     target_port: OpenPortInfo | None = None
+    secondary_mated_terminals: tuple[TerminalMate, ...] = ()
 
     @property
     def moving_port_id(self) -> str:
         """Backward-compatible alias for ``candidate_port_id``."""
         return self.candidate_port_id
+
+    @property
+    def all_mated_terminals(self) -> tuple[TerminalMate, ...]:
+        """Return primary and secondary mated terminals across all closing ends."""
+        return self.mated_terminals + self.secondary_mated_terminals
 
 
 def compute_opposing_rotation_deg(
@@ -161,7 +168,145 @@ def _mean_point(points: tuple[tuple[float, float], ...]) -> tuple[float, float]:
 
 def _candidate_sort_key(cand: TerminalSnapCandidate) -> tuple[float, int]:
     """Sort by minimum Euclidean distance, breaking near-ties by more mated terminals."""
-    return (round(cand.distance_mm, 6), -len(cand.mated_terminals))
+    return (round(cand.distance_mm, 6), -len(cand.all_mated_terminals))
+
+
+def _find_secondary_mates_for_part(
+    all_cand_specs: list[PortSpec],
+    primary_port_id: str,
+    cand_instance_id: str,
+    cand_pos: tuple[float, float],
+    rotation_deg: float,
+    is_flipped: bool,
+    grouped_targets: dict[tuple[str, str], list[OpenTerminalInfo]],
+    primary_target_key: tuple[str, str],
+    *,
+    tolerance_mm: float = DEFAULT_TERMINAL_TOLERANCE_MM,
+    angle_tolerance_deg: float = DEFAULT_ANGLE_TOLERANCE_DEG,
+) -> tuple[TerminalMate, ...]:
+    """Check all non-primary ports on a candidate piece for simultaneous secondary mates."""
+    cos_limit = -math.cos(math.radians(float(angle_tolerance_deg)))
+    secondary: list[TerminalMate] = []
+    used_target_terms: set[tuple[str, str]] = set()
+
+    for spec in all_cand_specs:
+        if spec.port_id == primary_port_id or not spec.terminals:
+            continue
+        cand_wn = transform_local_normal(
+            spec.normal[0],
+            spec.normal[1],
+            rotation_deg,
+            is_flipped,
+        )
+        for (target_iid, target_pid), target_terms in grouped_targets.items():
+            if (target_iid, target_pid) == primary_target_key or not target_terms:
+                continue
+            target_wn = target_terms[0].world_normal
+            dot = cand_wn[0] * target_wn[0] + cand_wn[1] * target_wn[1]
+            if dot > cos_limit:
+                continue
+            avail_targets = [
+                t for t in target_terms if (t.instance_id, t.terminal_id) not in used_target_terms
+            ]
+            if not avail_targets:
+                continue
+            mates = _find_simultaneous_mates(
+                spec,
+                cand_instance_id,
+                cand_pos,
+                rotation_deg,
+                is_flipped,
+                avail_targets,
+                tolerance_mm=tolerance_mm,
+            )
+            if mates:
+                for mate in mates:
+                    used_target_terms.add((mate.target_instance_id, mate.target_terminal_id))
+                    secondary.append(mate)
+                break
+    return tuple(secondary)
+
+
+def _find_secondary_mates_for_group(
+    moving_pieces: list[tuple[PlacedPiece, dict[str, Any]]],
+    grouped_moving: dict[tuple[str, str], list[OpenTerminalInfo]],
+    primary_moving_key: tuple[str, str],
+    primary_target_key: tuple[str, str],
+    grouped_stationary: dict[tuple[str, str], list[OpenTerminalInfo]],
+    *,
+    single_piece_pose: tuple[tuple[float, float], float] | None,
+    group_shift: tuple[float, float],
+    tolerance_mm: float = DEFAULT_TERMINAL_TOLERANCE_MM,
+    angle_tolerance_deg: float = DEFAULT_ANGLE_TOLERANCE_DEG,
+) -> tuple[TerminalMate, ...]:
+    """Check all other open ports in a dragged piece/group for simultaneous secondary mates."""
+    cos_limit = -math.cos(math.radians(float(angle_tolerance_deg)))
+    pieces_by_id = {piece.instance_id: (piece, part_def) for piece, part_def in moving_pieces}
+    secondary: list[TerminalMate] = []
+    used_target_terms: set[tuple[str, str]] = set()
+
+    for (mov_iid, mov_pid), mov_terms in grouped_moving.items():
+        if (mov_iid, mov_pid) == primary_moving_key:
+            continue
+        pair = pieces_by_id.get(mov_iid)
+        if pair is None:
+            continue
+        piece, part_def = pair
+        specs = {s.port_id: s for s in extract_port_specs(part_def)}
+        spec = specs.get(mov_pid)
+        if spec is None or not spec.terminals:
+            continue
+
+        open_ids = {t.terminal_id for t in mov_terms}
+        open_spec = PortSpec(
+            port_id=spec.port_id,
+            position=spec.position,
+            normal=spec.normal,
+            width_mm=spec.width_mm,
+            terminals=tuple(t for t in spec.terminals if t[0] in open_ids),
+        )
+        if not open_spec.terminals:
+            continue
+
+        if single_piece_pose is not None:
+            piece_pos, piece_rot = single_piece_pose
+        else:
+            piece_pos = (piece.position[0] + group_shift[0], piece.position[1] + group_shift[1])
+            piece_rot = piece.rotation_deg
+
+        cand_wn = transform_local_normal(
+            open_spec.normal[0],
+            open_spec.normal[1],
+            piece_rot,
+            piece.is_flipped,
+        )
+        for (target_iid, target_pid), target_terms in grouped_stationary.items():
+            if (target_iid, target_pid) == primary_target_key or not target_terms:
+                continue
+            target_wn = target_terms[0].world_normal
+            dot = cand_wn[0] * target_wn[0] + cand_wn[1] * target_wn[1]
+            if dot > cos_limit:
+                continue
+            avail_targets = [
+                t for t in target_terms if (t.instance_id, t.terminal_id) not in used_target_terms
+            ]
+            if not avail_targets:
+                continue
+            mates = _find_simultaneous_mates(
+                open_spec,
+                mov_iid,
+                piece_pos,
+                piece_rot,
+                piece.is_flipped,
+                avail_targets,
+                tolerance_mm=tolerance_mm,
+            )
+            if mates:
+                for mate in mates:
+                    used_target_terms.add((mate.target_instance_id, mate.target_terminal_id))
+                    secondary.append(mate)
+                break
+    return tuple(secondary)
 
 
 def solve_terminal_snap_for_part(
@@ -253,20 +398,33 @@ def solve_terminal_snap_for_part(
                     if not mates:
                         continue
 
-                    snap_points = tuple(m.world_pos for m in mates)
+                    primary_snap_points = tuple(m.world_pos for m in mates)
                     if use_piece_position_distance:
                         ref_x, ref_y = cand_pos
                     else:
-                        ref_x, ref_y = _mean_point(snap_points)
+                        ref_x, ref_y = _mean_point(primary_snap_points)
 
                     dist = math.hypot(cx - ref_x, cy - ref_y)
                     if dist > snap_threshold_mm:
                         continue
 
+                    secondary_mates = _find_secondary_mates_for_part(
+                        cand_specs,
+                        cand_spec.port_id,
+                        "",
+                        cand_pos,
+                        theta_align,
+                        is_flipped,
+                        grouped_targets,
+                        (target_iid, target_pid),
+                        tolerance_mm=terminal_tolerance_mm,
+                    )
+                    snap_points = primary_snap_points + tuple(m.world_pos for m in secondary_mates)
+
                     target_port_info = OpenPortInfo(
                         instance_id=target_iid,
                         port_id=target_pid,
-                        world_pos=_mean_point(snap_points),
+                        world_pos=_mean_point(primary_snap_points),
                         world_normal=target_normal,
                     )
                     candidate = TerminalSnapCandidate(
@@ -282,11 +440,15 @@ def solve_terminal_snap_for_part(
                         delta=(0.0, 0.0),
                         moving_instance_id="",
                         target_port=target_port_info,
+                        secondary_mated_terminals=secondary_mates,
                     )
                     if best is None or _candidate_sort_key(candidate) < _candidate_sort_key(best):
                         best = candidate
 
     return best
+
+
+find_snap_candidate = solve_terminal_snap_for_part
 
 
 def solve_terminal_snap_for_group(
@@ -406,11 +568,22 @@ def solve_terminal_snap_for_group(
                     if not mates:
                         continue
 
-                    snap_points = tuple(m.world_pos for m in mates)
+                    primary_snap_points = tuple(m.world_pos for m in mates)
+                    secondary_mates = _find_secondary_mates_for_group(
+                        moving_pieces,
+                        grouped_moving,
+                        (mov_iid, mov_pid),
+                        (target_iid, target_pid),
+                        grouped_stationary,
+                        single_piece_pose=(cand_pos, theta_align) if single_piece else None,
+                        group_shift=(dx + delta[0], dy + delta[1]),
+                        tolerance_mm=terminal_tolerance_mm,
+                    )
+                    snap_points = primary_snap_points + tuple(m.world_pos for m in secondary_mates)
                     target_port_info = OpenPortInfo(
                         instance_id=target_iid,
                         port_id=target_pid,
-                        world_pos=_mean_point(snap_points),
+                        world_pos=_mean_point(primary_snap_points),
                         world_normal=target_normal,
                     )
                     candidate = TerminalSnapCandidate(
@@ -426,6 +599,7 @@ def solve_terminal_snap_for_group(
                         delta=delta,
                         moving_instance_id=mov_iid,
                         target_port=target_port_info,
+                        secondary_mated_terminals=secondary_mates,
                     )
                     if best is None or _candidate_sort_key(candidate) < _candidate_sort_key(best):
                         best = candidate

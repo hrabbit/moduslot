@@ -238,6 +238,7 @@ class TrackCircuitGraph:
         self._pieces: dict[str, PlacedPiece] = {}
         self._seq: int = 0
         self.space_underlay_path: str | None = None
+        self.part_lookup: PartLookupFn | None = None
 
     def next_instance_id(self) -> str:
         """Generate a unique sequential instance identifier (``piece_1``, ``piece_2``, ...)."""

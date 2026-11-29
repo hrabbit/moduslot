@@ -12,6 +12,10 @@ from typing import Any
 
 from PySide6.QtCore import QObject, Signal
 
+from modules.track_designer.health import (
+    CircuitHealthAnalyzer,
+    CircuitHealthReport,
+)
 from modules.track_designer.models import (
     OpenPortInfo,
     OpenTerminalInfo,
@@ -22,14 +26,22 @@ from modules.track_designer.models import (
 )
 from modules.track_designer.placement import (
     compute_strict_port_mating,
+    extract_port_specs,
     get_port_spec,
 )
 from modules.track_designer.snapping import (
     DEFAULT_SNAP_THRESHOLD_MM,
     DEFAULT_TERMINAL_TOLERANCE_MM,
     TerminalSnapCandidate,
+    _find_secondary_mates_for_part,
+    _group_open_terminals_by_port,
     solve_terminal_snap_for_group,
     solve_terminal_snap_for_part,
+)
+from modules.track_designer.topology import (
+    DEFAULT_RECONCILE_ANGLE_TOLERANCE_DEG,
+    DEFAULT_RECONCILE_TOLERANCE_MM,
+    reconcile_topology,
 )
 from slotforge.core.logger import get_logger
 from slotforge.modules.base import BaseEngine
@@ -127,6 +139,8 @@ class TrackDesignerEngine(BaseEngine):
         super().__init__(parent)
         self._parts_engine: Any = parts_engine
         self._graph = TrackCircuitGraph()
+        self._graph.part_lookup = self.get_part_definition
+        self._health_analyzer = CircuitHealthAnalyzer(part_lookup=self.get_part_definition)
         self._track_head: TrackHead | None = None
         self._selected_piece_id: str | None = None
         self._selected_piece_ids: set[str] = set()
@@ -618,6 +632,7 @@ class TrackDesignerEngine(BaseEngine):
                         piece.instance_id,
                         entry_port_id,
                     )
+            self.reconcile_topology()
             self._advance_track_head_to_piece(piece, part_def, exclude_port_id=entry_port_id)
         else:
             # Canvas center fallback (0, 0) as root of a new track island
@@ -631,6 +646,7 @@ class TrackDesignerEngine(BaseEngine):
                 is_flipped=flipped,
             )
             self._graph.add_piece(piece)
+            self.reconcile_topology()
             self._advance_track_head_to_piece(piece, part_def)
 
         self._selected_piece_id = piece.instance_id
@@ -678,7 +694,7 @@ class TrackDesignerEngine(BaseEngine):
                 is_flipped=flipped,
             )
             self._graph.add_piece(piece)
-            for mate in snap_cand.mated_terminals:
+            for mate in snap_cand.all_mated_terminals:
                 self._graph.connect_terminals(
                     piece.instance_id,
                     mate.candidate_port_id,
@@ -687,6 +703,7 @@ class TrackDesignerEngine(BaseEngine):
                     mate.target_port_id,
                     mate.target_terminal_id,
                 )
+            self.reconcile_topology()
             self._advance_track_head_to_piece(
                 piece,
                 part_def,
@@ -703,6 +720,7 @@ class TrackDesignerEngine(BaseEngine):
                 is_flipped=flipped,
             )
             self._graph.add_piece(piece)
+            self.reconcile_topology()
             self._advance_track_head_to_piece(piece, part_def)
 
         self._selected_piece_id = piece.instance_id
@@ -919,8 +937,8 @@ class TrackDesignerEngine(BaseEngine):
                     piece.position = (piece.position[0] + total_dx, piece.position[1] + total_dy)
 
         if snap_match is not None:
-            if snap_match.mated_terminals:
-                for mate in snap_match.mated_terminals:
+            if snap_match.all_mated_terminals:
+                for mate in snap_match.all_mated_terminals:
                     cand_iid = mate.candidate_instance_id or snap_match.moving_instance_id
                     if cand_iid:
                         self._graph.connect_terminals(
@@ -939,6 +957,7 @@ class TrackDesignerEngine(BaseEngine):
                     snap_match.target_port.port_id,
                 )
 
+        self.reconcile_topology()
         self._refresh_track_head_pose()
         self._set_dirty(True)
         self.circuit_changed.emit()
@@ -1003,6 +1022,7 @@ class TrackDesignerEngine(BaseEngine):
             piece.position = (nx, ny)
             piece.rotation_deg = (piece.rotation_deg + angle) % 360.0
 
+        self.reconcile_topology()
         self._refresh_track_head_pose()
         self._set_dirty(True)
         self.circuit_changed.emit()
@@ -1049,16 +1069,34 @@ class TrackDesignerEngine(BaseEngine):
         self.circuit_changed.emit()
         return True
 
+    def reconcile_topology(
+        self,
+        tolerance_mm: float = DEFAULT_RECONCILE_TOLERANCE_MM,
+        angle_tolerance_deg: float = DEFAULT_RECONCILE_ANGLE_TOLERANCE_DEG,
+    ) -> int:
+        """Run a global topological reconciliation pass over all open ports."""
+        self._graph.part_lookup = self.get_part_definition
+        return reconcile_topology(
+            self._graph,
+            tolerance_mm=tolerance_mm,
+            angle_tolerance_deg=angle_tolerance_deg,
+            part_lookup=self.get_part_definition,
+        )
+
+    def evaluate_circuit_health(self) -> CircuitHealthReport:
+        """Evaluate circuit closure, slop-tolerance bridging, and lane continuity."""
+        self._graph.part_lookup = self.get_part_definition
+        return self._health_analyzer.evaluate(
+            self._graph,
+            part_lookup=self.get_part_definition,
+        )
+
     def compute_circuit_metrics(self) -> dict[str, Any]:
         """Compute circuit health, lane lengths, footprint, and live BOM for the current graph."""
+        report = self.evaluate_circuit_health()
         pieces = self._graph.all_pieces()
-        piece_count = len(pieces)
-        open_ports = self._graph.get_all_open_ports(self.get_part_definition)
-        open_port_count = len(open_ports)
-        is_closed = piece_count > 0 and open_port_count == 0
+        piece_count = report.piece_count
 
-        has_powerbase = False
-        lane_mm: dict[int, float] = {}
         xs: list[float] = []
         ys: list[float] = []
         bom_counts: dict[str, int] = {}
@@ -1070,27 +1108,7 @@ class TrackDesignerEngine(BaseEngine):
             part_def = self.get_part_definition(sku)
             if part_def is not None:
                 bom_names[sku] = str(part_def.get("name") or sku)
-                category = str(part_def.get("category") or "").strip().lower()
-                electrical = part_def.get("electrical")
-                if category in {"powerbase", "terminal track"} or (
-                    isinstance(electrical, dict) and bool(electrical.get("is_power_feed"))
-                ):
-                    has_powerbase = True
-
                 surface = part_def.get("surface", {})
-                fallback_len = (
-                    float(surface.get("length_mm") or 0.0) if isinstance(surface, dict) else 0.0
-                )
-                slots = part_def.get("slots", [])
-                if isinstance(slots, list):
-                    for idx, slot in enumerate(slots):
-                        if not isinstance(slot, dict):
-                            continue
-                        seg_len = float(slot.get("arc_length_mm") or 0.0)
-                        if seg_len <= 0.0:
-                            seg_len = fallback_len
-                        lane_mm[idx] = lane_mm.get(idx, 0.0) + seg_len
-
                 poly = surface.get("boundary_polygon", []) if isinstance(surface, dict) else []
                 if isinstance(poly, list) and poly:
                     for pt in poly:
@@ -1106,32 +1124,6 @@ class TrackDesignerEngine(BaseEngine):
                 xs.append(piece.position[0])
                 ys.append(piece.position[1])
 
-        gap_mm = 0.0
-        angle_deflection_deg = 0.0
-        if open_port_count >= 2:
-            best_pair: tuple[OpenPortInfo, OpenPortInfo] | None = None
-            best_dist = float("inf")
-            for idx_a in range(open_port_count):
-                pa = open_ports[idx_a]
-                for idx_b in range(idx_a + 1, open_port_count):
-                    pb = open_ports[idx_b]
-                    dist = math.hypot(
-                        pa.world_pos[0] - pb.world_pos[0],
-                        pa.world_pos[1] - pb.world_pos[1],
-                    )
-                    if dist < best_dist:
-                        best_dist = dist
-                        best_pair = (pa, pb)
-            if best_pair is not None:
-                pa, pb = best_pair
-                gap_mm = best_dist
-                dot = -(
-                    pa.world_normal[0] * pb.world_normal[0]
-                    + pa.world_normal[1] * pb.world_normal[1]
-                )
-                dot = max(-1.0, min(1.0, dot))
-                angle_deflection_deg = math.degrees(math.acos(dot))
-
         if xs and ys:
             width_m = (max(xs) - min(xs)) / 1000.0
             height_m = (max(ys) - min(ys)) / 1000.0
@@ -1141,9 +1133,6 @@ class TrackDesignerEngine(BaseEngine):
             height_m = 0.0
             area_m2 = 0.0
 
-        lane_lengths_m = {
-            f"Lane {idx + 1}": total_mm / 1000.0 for idx, total_mm in sorted(lane_mm.items())
-        }
         bom = [
             {"sku": sku, "name": bom_names.get(sku, sku), "qty": bom_counts[sku]}
             for sku in sorted(bom_counts)
@@ -1151,12 +1140,18 @@ class TrackDesignerEngine(BaseEngine):
 
         return {
             "piece_count": piece_count,
-            "open_port_count": open_port_count,
-            "is_closed": is_closed,
-            "has_powerbase": has_powerbase,
-            "gap_mm": gap_mm,
-            "angle_deflection_deg": angle_deflection_deg,
-            "lane_lengths_m": lane_lengths_m,
+            "open_port_count": report.open_port_count,
+            "is_closed": report.is_closed,
+            "is_slop_closed": report.is_slop_closed,
+            "has_powerbase": report.has_powerbase,
+            "electrically_continuous": report.electrically_continuous,
+            "health_state": report.state.value,
+            "health_status": report.status,
+            "health_status_chip": report.status_chip,
+            "health_subtitle": report.subtitle,
+            "gap_mm": report.gap_mm,
+            "angle_deflection_deg": report.angle_deflection_deg,
+            "lane_lengths_m": report.lane_lengths_m,
             "footprint_width_m": width_m,
             "footprint_height_m": height_m,
             "footprint_area_m2": area_m2,
@@ -1183,6 +1178,8 @@ class TrackDesignerEngine(BaseEngine):
     def restore_snapshot(self, snapshot: dict[str, Any]) -> None:
         """Restore circuit graph, selection, and Track Head from an undo/redo snapshot."""
         self._graph = TrackCircuitGraph.from_dict(copy.deepcopy(snapshot["graph"]))
+        self._graph.part_lookup = self.get_part_definition
+        self.reconcile_topology()
         raw_sel = snapshot.get("selected_piece_ids", [])
         self._selected_piece_ids = {
             str(iid) for iid in raw_sel if self._graph.get_piece(str(iid)) is not None
@@ -1276,6 +1273,23 @@ class TrackDesignerEngine(BaseEngine):
                                 ):
                                     pts.append((wax, way))
                                     break
+                        # Also detect secondary port mates across opposite end(s)
+                        all_open_terms = self._graph.get_all_open_terminals(
+                            self.get_part_definition
+                        )
+                        grouped_targets = _group_open_terminals_by_port(all_open_terms)
+                        sec_mates = _find_secondary_mates_for_part(
+                            extract_port_specs(part_def),
+                            entry_port_id,
+                            "",
+                            pos,
+                            rot_deg,
+                            self._candidate_flipped,
+                            grouped_targets,
+                            (active_head.instance_id, active_head.port_id),
+                            tolerance_mm=DEFAULT_TERMINAL_TOLERANCE_MM,
+                        )
+                        pts.extend(m.world_pos for m in sec_mates)
                         snap_points = tuple(pts)
         else:
             pos = (0.0, 0.0)
@@ -1404,7 +1418,8 @@ class TrackDesignerEngine(BaseEngine):
         else:
             piece.is_flipped = not piece.is_flipped
 
-        # Refresh track head if it was on this piece
+        # Reconcile topology and refresh track head if it was on this piece
+        self.reconcile_topology()
         if self._track_head is not None and self._track_head.instance_id == instance_id:
             self.set_track_head(instance_id, self._track_head.port_id)
 
@@ -1670,7 +1685,7 @@ class TrackDesignerEngine(BaseEngine):
         # Wire external snapped terminals on the root piece
         if snap_cand is not None:
             root_id = new_pieces[0].instance_id
-            for mate in snap_cand.mated_terminals:
+            for mate in snap_cand.all_mated_terminals:
                 self._graph.connect_terminals(
                     root_id,
                     mate.candidate_port_id,
@@ -1679,6 +1694,8 @@ class TrackDesignerEngine(BaseEngine):
                     mate.target_port_id,
                     mate.target_terminal_id,
                 )
+
+        self.reconcile_topology()
 
         # Advance Track Head to the last pasted piece's primary open exit port
         last_piece = new_pieces[-1]
@@ -1747,6 +1764,8 @@ class TrackDesignerEngine(BaseEngine):
             if not isinstance(raw, dict):
                 return False
             self._graph = TrackCircuitGraph.from_dict(copy.deepcopy(raw))
+            self._graph.part_lookup = self.get_part_definition
+            self.reconcile_topology()
             self._current_file_path = path
             self._selected_piece_id = None
             self._selected_piece_ids.clear()
