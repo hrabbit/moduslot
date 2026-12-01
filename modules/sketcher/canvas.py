@@ -1,0 +1,958 @@
+"""Non-destructive 4-layer interactive drafting canvas for Track Sketcher."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Sequence
+from pathlib import Path
+
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QKeyEvent,
+    QMouseEvent,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+    QPolygonF,
+    QWheelEvent,
+)
+from PySide6.QtWidgets import (
+    QGraphicsEllipseItem,
+    QGraphicsItem,
+    QGraphicsItemGroup,
+    QGraphicsLineItem,
+    QGraphicsPathItem,
+    QGraphicsPixmapItem,
+    QGraphicsPolygonItem,
+    QGraphicsScene,
+    QGraphicsSceneMouseEvent,
+    QGraphicsView,
+    QWidget,
+)
+
+from modules.sketcher.solver import FittedPiece
+from modules.sketcher.vision import evaluate_catmull_rom_spline
+from modules.track_designer.models import transform_local_point
+from modules.track_designer.space_selector import (
+    SpaceUnderlayData,
+    _point_in_polygon,
+    load_space_underlay,
+)
+
+# Canonical 4-layer Z-ordering constants
+Z_LAYER_SPACE = 0.0
+Z_LAYER_BACKDROP_BEHIND = 1.0
+Z_LAYER_SKETCH = 2.0
+Z_LAYER_TRACK = 3.0
+Z_LAYER_BACKDROP_OVERLAY = 4.0
+
+# Theme palette tokens
+COLOR_CANVAS_BG = "#0B0F19"
+COLOR_GRID_LINE = "#1F2937"
+COLOR_SPACE_STROKE = "#38BDF8"
+COLOR_SPACE_FILL = "#0EA5E9"
+COLOR_SKETCH_STROKE = "#38BDF8"
+COLOR_SKETCH_WARNING = "#F59E0B"
+COLOR_NODE_FILL = "#38BDF8"
+COLOR_NODE_SELECTED = "#F59E0B"
+COLOR_TANGENT_LINE = "#94A3B8"
+COLOR_TRACK_ROADBED = "#1F2937"
+COLOR_TRACK_BORDER = "#64748B"
+COLOR_TRACK_RAIL = "#CBD5E1"
+COLOR_TRACK_SLOT = "#0F172A"
+
+TOOL_SELECT = "select"
+TOOL_FREEHAND = "freehand"
+TOOL_SPLINE = "spline"
+TOOL_POLYLINE = "polyline"
+TOOL_CALIBRATE = "calibrate"
+
+
+class SpaceUnderlayItem(QGraphicsItemGroup):
+    """Layer 0: Room/table perimeter polygon loaded from the ``spaces`` module."""
+
+    def __init__(self, parent: QGraphicsItem | None = None) -> None:
+        super().__init__(parent)
+        self.setZValue(Z_LAYER_SPACE)
+        self._data: SpaceUnderlayData | None = None
+        self._children_items: list[QGraphicsPolygonItem] = []
+
+    @property
+    def underlay_data(self) -> SpaceUnderlayData | None:
+        """Return the currently loaded ``SpaceUnderlayData``, or ``None``."""
+        return self._data
+
+    def clear_underlay(self) -> None:
+        """Remove all rendered Space polygons."""
+        for item in self._children_items:
+            self.removeFromGroup(item)
+            scene = item.scene()
+            if scene is not None:
+                scene.removeItem(item)
+        self._children_items.clear()
+        self._data = None
+
+    def load_from_path(self, path: Path | None) -> bool:
+        """Load and render a Space JSON boundary file at Z-Layer 0."""
+        self.clear_underlay()
+        if path is None:
+            return False
+        data = load_space_underlay(path)
+        if data is None or not data.is_valid:
+            return False
+        self.set_underlay_data(data)
+        return True
+
+    def set_underlay_data(self, data: SpaceUnderlayData | None) -> None:
+        """Render pre-parsed ``SpaceUnderlayData`` polygons."""
+        self.clear_underlay()
+        if data is None or not data.is_valid:
+            return
+        self._data = data
+
+        fill_color = QColor(COLOR_SPACE_FILL)
+        fill_color.setAlpha(28)
+        stroke_pen = QPen(QColor(COLOR_SPACE_STROKE), 3.0)
+        stroke_pen.setCosmetic(True)
+
+        for poly_pts in data.outer_polygons:
+            qpoly = QPolygonF([QPointF(x, y) for x, y in poly_pts])
+            poly_item = QGraphicsPolygonItem(qpoly)
+            poly_item.setPen(stroke_pen)
+            poly_item.setBrush(QBrush(fill_color))
+            poly_item.setZValue(Z_LAYER_SPACE)
+            self.addToGroup(poly_item)
+            self._children_items.append(poly_item)
+
+        hole_fill = QColor(COLOR_CANVAS_BG)
+        hole_fill.setAlpha(200)
+        hole_pen = QPen(QColor(COLOR_SPACE_STROKE), 2.0, Qt.PenStyle.DashLine)
+        hole_pen.setCosmetic(True)
+        for hole_pts in data.hole_polygons:
+            qpoly = QPolygonF([QPointF(x, y) for x, y in hole_pts])
+            hole_item = QGraphicsPolygonItem(qpoly)
+            hole_item.setPen(hole_pen)
+            hole_item.setBrush(QBrush(hole_fill))
+            hole_item.setZValue(Z_LAYER_SPACE + 0.1)
+            self.addToGroup(hole_item)
+            self._children_items.append(hole_item)
+
+    def contains_point(self, x: float, y: float) -> bool:
+        """Return True if ``(x, y)`` lies inside the Space boundary and outside any holes."""
+        if self._data is None or not self._data.is_valid:
+            return True
+        in_outer = any(_point_in_polygon(x, y, poly) for poly in self._data.outer_polygons)
+        if not in_outer:
+            return False
+        in_hole = any(_point_in_polygon(x, y, hole) for hole in self._data.hole_polygons)
+        return not in_hole
+
+
+class BackdropImageItem(QGraphicsPixmapItem):
+    """Layer 1 (or 4 in Onion-Skin mode): Persistent reference raster image."""
+
+    def __init__(self, parent: QGraphicsItem | None = None) -> None:
+        super().__init__(parent)
+        self.setZValue(Z_LAYER_BACKDROP_BEHIND)
+        self._opacity_percent: int = 60
+        self._onion_skin: bool = False
+        self._image_path: Path | None = None
+        self._mm_per_pixel: float = 2.0
+        self.setOpacity(self._opacity_percent / 100.0)
+        self.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, True)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, True)
+
+    @property
+    def image_path(self) -> Path | None:
+        """Return the loaded image file path, if any."""
+        return self._image_path
+
+    @property
+    def opacity_percent(self) -> int:
+        """Return backdrop opacity percentage (0..100)."""
+        return self._opacity_percent
+
+    @property
+    def is_onion_skin(self) -> bool:
+        """Return True when rendered above the fitted track layer (Z=4)."""
+        return self._onion_skin
+
+    @property
+    def mm_per_pixel(self) -> float:
+        """Return the calibrated millimeters-per-pixel scale factor."""
+        return self._mm_per_pixel
+
+    def load_image(self, path: Path | str, mm_per_pixel: float = 2.0) -> bool:
+        """Load a raster image from disk into the persistent backdrop layer."""
+        file_path = Path(path)
+        pixmap = QPixmap(str(file_path))
+        if pixmap.isNull():
+            return False
+        self._image_path = file_path
+        self._mm_per_pixel = max(0.01, float(mm_per_pixel))
+        self.setPixmap(pixmap)
+        self.setScale(self._mm_per_pixel)
+        self.setPos(0.0, 0.0)
+        self.setRotation(0.0)
+        self.setVisible(True)
+        return True
+
+    def set_pixmap_direct(self, pixmap: QPixmap, mm_per_pixel: float = 2.0) -> None:
+        """Set a ``QPixmap`` directly (useful for testing or in-memory images)."""
+        self._mm_per_pixel = max(0.01, float(mm_per_pixel))
+        self.setPixmap(pixmap)
+        self.setScale(self._mm_per_pixel)
+        self.setVisible(not pixmap.isNull())
+
+    def set_opacity_percent(self, percent: int) -> None:
+        """Set backdrop opacity in the range ``0..100``."""
+        clamped = max(0, min(100, int(percent)))
+        self._opacity_percent = clamped
+        self.setOpacity(clamped / 100.0)
+
+    def set_onion_skin(self, enabled: bool) -> None:
+        """Toggle Z-ordering between Behind Track (Z=1) and Onion-Skin Overlay (Z=4)."""
+        self._onion_skin = bool(enabled)
+        self.setZValue(Z_LAYER_BACKDROP_OVERLAY if self._onion_skin else Z_LAYER_BACKDROP_BEHIND)
+
+    def apply_calibration(
+        self,
+        p1: tuple[float, float],
+        p2: tuple[float, float],
+        real_world_mm: float,
+    ) -> float:
+        """Rescale the backdrop so scene distance ``|p2 - p1|`` equals ``real_world_mm``.
+
+        Returns the new ``mm_per_pixel`` scale factor.
+        """
+        scene_dist = math.hypot(p2[0] - p1[0], p2[1] - p1[1])
+        if scene_dist <= 1e-6 or real_world_mm <= 0.0:
+            return self._mm_per_pixel
+        ratio = float(real_world_mm) / scene_dist
+        self._mm_per_pixel *= ratio
+        self.setScale(self._mm_per_pixel)
+        return self._mm_per_pixel
+
+
+class SketchNodeHandle(QGraphicsEllipseItem):
+    """Interactive circular anchor handle for a vector sketch control point."""
+
+    HANDLE_RADIUS = 10.0
+
+    def __init__(
+        self,
+        node_index: int,
+        x: float,
+        y: float,
+        on_moved: Callable[[int, float, float], None],
+        on_released: Callable[[int], None],
+        parent: QGraphicsItem | None = None,
+    ) -> None:
+        r = self.HANDLE_RADIUS
+        super().__init__(-r, -r, 2.0 * r, 2.0 * r, parent)
+        self.node_index = node_index
+        self._on_moved = on_moved
+        self._on_released = on_released
+        self._suppress_notify = False
+
+        self.setPos(x, y)
+        self.setZValue(Z_LAYER_SKETCH + 0.2)
+        self.setBrush(QBrush(QColor(COLOR_NODE_FILL)))
+        pen = QPen(QColor("#0B0F19"), 2.0)
+        pen.setCosmetic(True)
+        self.setPen(pen)
+
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, True)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, True)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges, True)
+        self.setCursor(Qt.CursorShape.SizeAllCursor)
+
+    def move_programmatically(self, x: float, y: float) -> None:
+        """Move this handle and trigger the same update callback as a user drag."""
+        self.setPos(x, y)
+        self._on_moved(self.node_index, x, y)
+        self._on_released(self.node_index)
+
+    def itemChange(
+        self,
+        change: QGraphicsItem.GraphicsItemChange,
+        value: object,
+    ) -> object:
+        if (
+            change == QGraphicsItem.GraphicsItemChange.ItemPositionHasChanged
+            and not self._suppress_notify
+        ):
+            pos = self.pos()
+            self._on_moved(self.node_index, float(pos.x()), float(pos.y()))
+        elif change == QGraphicsItem.GraphicsItemChange.ItemSelectedHasChanged:
+            selected = bool(value)
+            self.setBrush(QBrush(QColor(COLOR_NODE_SELECTED if selected else COLOR_NODE_FILL)))
+        return super().itemChange(change, value)
+
+    def mouseReleaseEvent(self, event: QGraphicsSceneMouseEvent) -> None:
+        super().mouseReleaseEvent(event)
+        self._on_released(self.node_index)
+
+
+class VectorSketchItem(QGraphicsPathItem):
+    """Layer 2: Editable vector spline stroke with anchor nodes and tangent indicators."""
+
+    def __init__(
+        self,
+        on_changed: Callable[[], None] | None = None,
+        on_node_released: Callable[[], None] | None = None,
+        space_checker: Callable[[float, float], bool] | None = None,
+        parent: QGraphicsItem | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setZValue(Z_LAYER_SKETCH)
+        self._nodes: list[tuple[float, float]] = []
+        self._closed: bool = True
+        self._smooth: bool = True
+        self._handles: list[SketchNodeHandle] = []
+        self._tangent_lines: list[QGraphicsLineItem] = []
+        self._warning_path_item = QGraphicsPathItem(self)
+        self._warning_path_item.setZValue(Z_LAYER_SKETCH + 0.05)
+
+        self._on_changed = on_changed
+        self._on_node_released = on_node_released
+        self._space_checker = space_checker
+        self._has_boundary_violation: bool = False
+
+        pen = QPen(QColor(COLOR_SKETCH_STROKE), 3.0)
+        pen.setCosmetic(True)
+        self.setPen(pen)
+        self.setBrush(QBrush(Qt.BrushStyle.NoBrush))
+
+        warn_pen = QPen(QColor(COLOR_SKETCH_WARNING), 4.0)
+        warn_pen.setCosmetic(True)
+        self._warning_path_item.setPen(warn_pen)
+
+    @property
+    def nodes(self) -> list[tuple[float, float]]:
+        """Return a copy of the current anchor node coordinates."""
+        return list(self._nodes)
+
+    @property
+    def handles(self) -> list[SketchNodeHandle]:
+        """Return the active ``SketchNodeHandle`` items."""
+        return list(self._handles)
+
+    @property
+    def is_closed(self) -> bool:
+        """Return True if the vector sketch forms a closed loop."""
+        return self._closed
+
+    @property
+    def has_boundary_violation(self) -> bool:
+        """Return True if any portion of the sketch exceeds the active Space boundary."""
+        return self._has_boundary_violation
+
+    def clear_sketch(self) -> None:
+        """Remove all sketch nodes, handles, and paths."""
+        self._nodes.clear()
+        self._rebuild_handles()
+        self.setPath(QPainterPath())
+        self._warning_path_item.setPath(QPainterPath())
+        self._has_boundary_violation = False
+        if self._on_changed is not None:
+            self._on_changed()
+
+    def set_nodes(
+        self,
+        nodes: Sequence[tuple[float, float]],
+        closed: bool = True,
+        smooth: bool = True,
+        notify: bool = True,
+    ) -> None:
+        """Replace anchor nodes, rebuild interactive handles, and repaint spline."""
+        self._nodes = [(float(x), float(y)) for x, y in nodes]
+        self._closed = bool(closed)
+        self._smooth = bool(smooth)
+        self._rebuild_handles()
+        self._rebuild_path()
+        if notify and self._on_changed is not None:
+            self._on_changed()
+
+    def append_node(self, x: float, y: float) -> int:
+        """Append a new anchor node and return its index."""
+        self._nodes.append((float(x), float(y)))
+        self._rebuild_handles()
+        self._rebuild_path()
+        if self._on_changed is not None:
+            self._on_changed()
+        return len(self._nodes) - 1
+
+    def insert_node_on_nearest_edge(self, x: float, y: float) -> int | None:
+        """Insert a new anchor node on the edge nearest to ``(x, y)``."""
+        n = len(self._nodes)
+        if n < 2:
+            return self.append_node(x, y)
+
+        best_idx = 0
+        best_dist = float("inf")
+        edge_count = n if self._closed else n - 1
+        for i in range(edge_count):
+            ax, ay = self._nodes[i]
+            bx, by = self._nodes[(i + 1) % n]
+            dx, dy = bx - ax, by - ay
+            len_sq = dx * dx + dy * dy
+            if len_sq <= 1e-9:
+                t = 0.0
+            else:
+                t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / len_sq))
+            px, py = ax + t * dx, ay + t * dy
+            d = math.hypot(x - px, y - py)
+            if d < best_dist:
+                best_dist = d
+                best_idx = i + 1
+
+        self._nodes.insert(best_idx, (float(x), float(y)))
+        self._rebuild_handles()
+        self._rebuild_path()
+        if self._on_changed is not None:
+            self._on_changed()
+        if self._on_node_released is not None:
+            self._on_node_released()
+        return best_idx
+
+    def remove_node(self, index: int) -> bool:
+        """Delete anchor node at ``index`` if valid."""
+        if not (0 <= index < len(self._nodes)):
+            return False
+        self._nodes.pop(index)
+        self._rebuild_handles()
+        self._rebuild_path()
+        if self._on_changed is not None:
+            self._on_changed()
+        if self._on_node_released is not None:
+            self._on_node_released()
+        return True
+
+    def remove_selected_nodes(self) -> int:
+        """Delete all currently selected anchor nodes and return the count removed."""
+        selected_indices = sorted(
+            (h.node_index for h in self._handles if h.isSelected()),
+            reverse=True,
+        )
+        if not selected_indices:
+            return 0
+        for idx in selected_indices:
+            if 0 <= idx < len(self._nodes):
+                self._nodes.pop(idx)
+        self._rebuild_handles()
+        self._rebuild_path()
+        if self._on_changed is not None:
+            self._on_changed()
+        if self._on_node_released is not None:
+            self._on_node_released()
+        return len(selected_indices)
+
+    def get_evaluated_curve(self, samples_per_segment: int = 12) -> list[tuple[float, float]]:
+        """Return dense ``(x, y)`` curve samples along the current spline or polyline."""
+        if len(self._nodes) < 2:
+            return list(self._nodes)
+        if self._smooth and len(self._nodes) >= 3:
+            return evaluate_catmull_rom_spline(
+                self._nodes,
+                closed=self._closed,
+                samples_per_segment=samples_per_segment,
+            )
+        return list(self._nodes)
+
+    def refresh_boundary_check(self) -> bool:
+        """Re-evaluate Space boundary violations and update amber warning overlay."""
+        self._rebuild_path()
+        return self._has_boundary_violation
+
+    def _handle_moved(self, index: int, x: float, y: float) -> None:
+        if 0 <= index < len(self._nodes):
+            self._nodes[index] = (x, y)
+            self._rebuild_path()
+            self._rebuild_tangents()
+            if self._on_changed is not None:
+                self._on_changed()
+
+    def _handle_released(self, _index: int) -> None:
+        if self._on_node_released is not None:
+            self._on_node_released()
+
+    def _rebuild_handles(self) -> None:
+        scene = self.scene()
+        for h in self._handles:
+            if scene is not None:
+                scene.removeItem(h)
+        self._handles.clear()
+
+        for idx, (x, y) in enumerate(self._nodes):
+            handle = SketchNodeHandle(
+                node_index=idx,
+                x=x,
+                y=y,
+                on_moved=self._handle_moved,
+                on_released=self._handle_released,
+                parent=self,
+            )
+            self._handles.append(handle)
+        self._rebuild_tangents()
+
+    def _rebuild_tangents(self) -> None:
+        scene = self.scene()
+        for line in self._tangent_lines:
+            if scene is not None:
+                scene.removeItem(line)
+        self._tangent_lines.clear()
+
+        n = len(self._nodes)
+        if not self._smooth or n < 3:
+            return
+
+        tan_pen = QPen(QColor(COLOR_TANGENT_LINE), 1.0, Qt.PenStyle.DotLine)
+        tan_pen.setCosmetic(True)
+
+        for i in range(n):
+            if not self._closed and (i == 0 or i == n - 1):
+                continue
+            p_prev = self._nodes[(i - 1) % n]
+            p_curr = self._nodes[i]
+            p_next = self._nodes[(i + 1) % n]
+            tx = (p_next[0] - p_prev[0]) * 0.12
+            ty = (p_next[1] - p_prev[1]) * 0.12
+            line = QGraphicsLineItem(
+                p_curr[0] - tx,
+                p_curr[1] - ty,
+                p_curr[0] + tx,
+                p_curr[1] + ty,
+                self,
+            )
+            line.setPen(tan_pen)
+            line.setZValue(Z_LAYER_SKETCH + 0.1)
+            self._tangent_lines.append(line)
+
+    def _rebuild_path(self) -> None:
+        pts = self.get_evaluated_curve(samples_per_segment=10)
+        path = QPainterPath()
+        warn_path = QPainterPath()
+        violation = False
+
+        if len(pts) >= 2:
+            path.moveTo(pts[0][0], pts[0][1])
+            for x, y in pts[1:]:
+                path.lineTo(x, y)
+            if self._closed:
+                path.closeSubpath()
+
+            if self._space_checker is not None:
+                ring = [*pts, pts[0]] if self._closed else pts
+                for i in range(len(ring) - 1):
+                    p0 = ring[i]
+                    p1 = ring[i + 1]
+                    if not (
+                        self._space_checker(p0[0], p0[1]) and self._space_checker(p1[0], p1[1])
+                    ):
+                        violation = True
+                        warn_path.moveTo(p0[0], p0[1])
+                        warn_path.lineTo(p1[0], p1[1])
+
+        self._has_boundary_violation = violation
+        self.setPath(path)
+        self._warning_path_item.setPath(warn_path)
+
+
+class FittedTrackOverlayGroup(QGraphicsItemGroup):
+    """Layer 3: Fitted discrete catalog track pieces (ghost or full CAD mode)."""
+
+    def __init__(self, parent: QGraphicsItem | None = None) -> None:
+        super().__init__(parent)
+        self.setZValue(Z_LAYER_TRACK)
+        self._ghost_mode: bool = True
+        self._pieces: list[FittedPiece] = []
+        self._child_items: list[QGraphicsItem] = []
+
+    @property
+    def ghost_mode(self) -> bool:
+        """Return True when rendered as semi-transparent ghost CAD."""
+        return self._ghost_mode
+
+    @property
+    def pieces(self) -> list[FittedPiece]:
+        """Return the currently rendered fitted pieces."""
+        return list(self._pieces)
+
+    def set_ghost_mode(self, ghost: bool) -> None:
+        """Switch between semi-transparent ghost mode and full opaque CAD rendering."""
+        self._ghost_mode = bool(ghost)
+        self.setOpacity(0.65 if self._ghost_mode else 1.0)
+
+    def clear_pieces(self) -> None:
+        """Remove all Layer 3 piece graphics without touching other layers."""
+        for item in self._child_items:
+            self.removeFromGroup(item)
+            scene = item.scene()
+            if scene is not None:
+                scene.removeItem(item)
+        self._child_items.clear()
+        self._pieces.clear()
+
+    def set_fitted_pieces(
+        self,
+        pieces: Sequence[FittedPiece],
+        ghost_mode: bool | None = None,
+    ) -> None:
+        """Replace Layer 3 items with rendered graphics for ``pieces``."""
+        self.clear_pieces()
+        if ghost_mode is not None:
+            self._ghost_mode = bool(ghost_mode)
+        self.setOpacity(0.65 if self._ghost_mode else 1.0)
+        self._pieces = list(pieces)
+
+        road_fill = QColor(COLOR_TRACK_ROADBED)
+        road_border = QPen(QColor(COLOR_TRACK_BORDER), 2.0)
+        road_border.setCosmetic(True)
+        slot_pen = QPen(QColor(COLOR_TRACK_RAIL), 1.5, Qt.PenStyle.DashLine)
+        slot_pen.setCosmetic(True)
+
+        for piece in self._pieces:
+            part_def = piece.part_def
+            surface = part_def.get("surface", {}) if isinstance(part_def, dict) else {}
+            raw_poly = surface.get("boundary_polygon", []) if isinstance(surface, dict) else []
+
+            if isinstance(raw_poly, list) and len(raw_poly) >= 3:
+                world_pts = [
+                    QPointF(
+                        *transform_local_point(
+                            float(pt.get("x", 0.0)),
+                            float(pt.get("y", 0.0)),
+                            piece.position[0],
+                            piece.position[1],
+                            piece.rotation_deg,
+                            piece.is_flipped,
+                        )
+                    )
+                    for pt in raw_poly
+                    if isinstance(pt, dict)
+                ]
+                poly_item = QGraphicsPolygonItem(QPolygonF(world_pts))
+                poly_item.setBrush(QBrush(road_fill))
+                poly_item.setPen(road_border)
+                poly_item.setZValue(Z_LAYER_TRACK)
+                self.addToGroup(poly_item)
+                self._child_items.append(poly_item)
+
+            # Render Layer 3 slot centerlines
+            raw_slots = part_def.get("slots", []) if isinstance(part_def, dict) else []
+            if isinstance(raw_slots, list):
+                slot_path = QPainterPath()
+                for slot in raw_slots:
+                    geom = slot.get("geometry") if isinstance(slot, dict) else None
+                    if not isinstance(geom, dict):
+                        continue
+                    gtype = geom.get("type")
+                    if gtype == "line":
+                        p0 = geom.get("p0", {})
+                        p1 = geom.get("p1", {})
+                        w0 = transform_local_point(
+                            float(p0.get("x", 0.0)),
+                            float(p0.get("y", 0.0)),
+                            piece.position[0],
+                            piece.position[1],
+                            piece.rotation_deg,
+                            piece.is_flipped,
+                        )
+                        w1 = transform_local_point(
+                            float(p1.get("x", 0.0)),
+                            float(p1.get("y", 0.0)),
+                            piece.position[0],
+                            piece.position[1],
+                            piece.rotation_deg,
+                            piece.is_flipped,
+                        )
+                        slot_path.moveTo(w0[0], w0[1])
+                        slot_path.lineTo(w1[0], w1[1])
+                    elif gtype == "arc":
+                        center = geom.get("center", {})
+                        cx = float(center.get("x", 0.0))
+                        cy = float(center.get("y", 0.0))
+                        rad = float(geom.get("radius", 0.0))
+                        start_deg = float(geom.get("start_angle_deg", 0.0))
+                        sweep_deg = float(geom.get("sweep_angle_deg", 0.0))
+                        steps = max(8, int(abs(sweep_deg) / 4.0))
+                        for k in range(steps + 1):
+                            ang = math.radians(start_deg + sweep_deg * (k / steps))
+                            lx = cx + rad * math.cos(ang)
+                            ly = cy + rad * math.sin(ang)
+                            wx, wy = transform_local_point(
+                                lx,
+                                ly,
+                                piece.position[0],
+                                piece.position[1],
+                                piece.rotation_deg,
+                                piece.is_flipped,
+                            )
+                            if k == 0:
+                                slot_path.moveTo(wx, wy)
+                            else:
+                                slot_path.lineTo(wx, wy)
+
+                if not slot_path.isEmpty():
+                    slot_item = QGraphicsPathItem(slot_path)
+                    slot_item.setPen(slot_pen)
+                    slot_item.setZValue(Z_LAYER_TRACK + 0.1)
+                    self.addToGroup(slot_item)
+                    self._child_items.append(slot_item)
+
+
+class SketcherCanvas(QGraphicsView):
+    """Multi-layer interactive drafting canvas hosting Space, Backdrop, Sketch, and Track layers."""
+
+    sketch_modified = Signal()
+    node_released = Signal()
+    calibration_points_ready = Signal(tuple, tuple)
+    space_violation_changed = Signal(bool)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._scene = QGraphicsScene(self)
+        self._scene.setSceneRect(-5000.0, -5000.0, 10000.0, 10000.0)
+        self.setScene(self._scene)
+
+        self.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.SmartViewportUpdate)
+        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
+        self.setBackgroundBrush(QBrush(QColor(COLOR_CANVAS_BG)))
+
+        # Construct the 4 explicit Z-layers
+        self.space_layer = SpaceUnderlayItem()
+        self.backdrop_layer = BackdropImageItem()
+        self.sketch_layer = VectorSketchItem(
+            on_changed=self._on_sketch_changed,
+            on_node_released=self._on_node_released,
+            space_checker=self.space_layer.contains_point,
+        )
+        self.track_layer = FittedTrackOverlayGroup()
+
+        self._scene.addItem(self.space_layer)
+        self._scene.addItem(self.backdrop_layer)
+        self._scene.addItem(self.sketch_layer)
+        self._scene.addItem(self.track_layer)
+
+        self._active_tool: str = TOOL_SPLINE
+        self._freehand_active: bool = False
+        self._freehand_raw: list[tuple[float, float]] = []
+        self._calibration_points: list[tuple[float, float]] = []
+        self._panning: bool = False
+        self._pan_start: QPointF = QPointF()
+
+        # Fit reasonable initial view (approx 2.4m x 1.5m)
+        self.fitInView(QRectF(-200.0, -200.0, 2000.0, 1400.0), Qt.AspectRatioMode.KeepAspectRatio)
+
+    @property
+    def active_tool(self) -> str:
+        """Return the currently active drafting tool name."""
+        return self._active_tool
+
+    def set_active_tool(self, tool: str) -> None:
+        """Switch active drafting tool (freehand, spline, polyline, select, calibrate)."""
+        self._active_tool = tool
+        self._calibration_points.clear()
+        if tool in {TOOL_CALIBRATE, TOOL_FREEHAND, TOOL_SPLINE, TOOL_POLYLINE}:
+            self.setCursor(Qt.CursorShape.CrossCursor)
+        else:
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+
+    def set_space_underlay(self, path: Path | None) -> bool:
+        """Load a Space boundary underlay into Layer 0 and refresh violation checks."""
+        ok = self.space_layer.load_from_path(path)
+        violation = self.sketch_layer.refresh_boundary_check()
+        self.space_violation_changed.emit(violation)
+        return ok
+
+    def set_backdrop_image(self, path: Path | str, mm_per_pixel: float = 2.0) -> bool:
+        """Load a persistent reference image into Layer 1."""
+        return self.backdrop_layer.load_image(path, mm_per_pixel=mm_per_pixel)
+
+    def set_backdrop_opacity(self, percent: int) -> None:
+        """Adjust reference image opacity (0..100%)."""
+        self.backdrop_layer.set_opacity_percent(percent)
+
+    def set_onion_skin(self, enabled: bool) -> None:
+        """Toggle reference image Z-ordering between Z=1 (Behind) and Z=4 (Onion-Skin Overlay)."""
+        self.backdrop_layer.set_onion_skin(enabled)
+
+    def set_fitted_pieces(
+        self,
+        pieces: Sequence[FittedPiece],
+        ghost_mode: bool | None = None,
+    ) -> None:
+        """Replace Layer 3 fitted track pieces without altering Layers 0, 1, or 2."""
+        self.track_layer.set_fitted_pieces(pieces, ghost_mode=ghost_mode)
+
+    def clear_sketch(self) -> None:
+        """Clear Layer 2 sketch nodes and Layer 3 fitted pieces (preserves Layers 0 and 1)."""
+        self.sketch_layer.clear_sketch()
+        self.track_layer.clear_pieces()
+
+    def zoom_to_fit(self) -> None:
+        """Fit all visible layers comfortably within the viewport."""
+        rect = self._scene.itemsBoundingRect()
+        if rect.isValid() and not rect.isEmpty():
+            rect.adjust(-120.0, -120.0, 120.0, 120.0)
+            self.fitInView(rect, Qt.AspectRatioMode.KeepAspectRatio)
+
+    def _on_sketch_changed(self) -> None:
+        self.sketch_modified.emit()
+        self.space_violation_changed.emit(self.sketch_layer.has_boundary_violation)
+
+    def _on_node_released(self) -> None:
+        self.node_released.emit()
+
+    def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
+        super().drawBackground(painter, rect)
+        grid_step = 100.0
+        left = math.floor(rect.left() / grid_step) * grid_step
+        top = math.floor(rect.top() / grid_step) * grid_step
+
+        pen = QPen(QColor(COLOR_GRID_LINE), 1.0)
+        pen.setCosmetic(True)
+        painter.setPen(pen)
+
+        x = left
+        while x <= rect.right():
+            painter.drawLine(QPointF(x, rect.top()), QPointF(x, rect.bottom()))
+            x += grid_step
+        y = top
+        while y <= rect.bottom():
+            painter.drawLine(QPointF(rect.left(), y), QPointF(rect.right(), y))
+            y += grid_step
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        delta = event.angleDelta().y()
+        factor = 1.15 if delta > 0 else (1.0 / 1.15)
+        self.scale(factor, factor)
+        event.accept()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.MiddleButton:
+            self._panning = True
+            self._pan_start = event.position()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+            return
+
+        scene_pos = self.mapToScene(event.position().toPoint())
+
+        if event.button() == Qt.MouseButton.LeftButton and self._active_tool == TOOL_CALIBRATE:
+            self._calibration_points.append((float(scene_pos.x()), float(scene_pos.y())))
+            if len(self._calibration_points) >= 2:
+                p1, p2 = self._calibration_points[0], self._calibration_points[1]
+                self._calibration_points.clear()
+                self.calibration_points_ready.emit(p1, p2)
+            event.accept()
+            return
+
+        # Let existing anchor handles capture left-clicks for direct manipulation
+        hit_item = self.itemAt(event.position().toPoint())
+        if isinstance(hit_item, SketchNodeHandle):
+            super().mousePressEvent(event)
+            return
+
+        if event.button() == Qt.MouseButton.LeftButton:
+            if self._active_tool == TOOL_FREEHAND:
+                self._freehand_active = True
+                self._freehand_raw = [(float(scene_pos.x()), float(scene_pos.y()))]
+                event.accept()
+                return
+
+            if self._active_tool in {TOOL_SPLINE, TOOL_POLYLINE}:
+                smooth = self._active_tool == TOOL_SPLINE
+                nodes = self.sketch_layer.nodes
+                nodes.append((float(scene_pos.x()), float(scene_pos.y())))
+                self.sketch_layer.set_nodes(nodes, closed=len(nodes) >= 3, smooth=smooth)
+                self.node_released.emit()
+                event.accept()
+                return
+
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self._panning:
+            delta = event.position() - self._pan_start
+            self._pan_start = event.position()
+            self.horizontalScrollBar().setValue(int(self.horizontalScrollBar().value() - delta.x()))
+            self.verticalScrollBar().setValue(int(self.verticalScrollBar().value() - delta.y()))
+            event.accept()
+            return
+
+        if self._freehand_active and self._active_tool == TOOL_FREEHAND:
+            scene_pos = self.mapToScene(event.position().toPoint())
+            pt = (float(scene_pos.x()), float(scene_pos.y()))
+            if (
+                not self._freehand_raw
+                or math.hypot(
+                    pt[0] - self._freehand_raw[-1][0],
+                    pt[1] - self._freehand_raw[-1][1],
+                )
+                >= 15.0
+            ):
+                self._freehand_raw.append(pt)
+                self.sketch_layer.set_nodes(
+                    self._freehand_raw,
+                    closed=False,
+                    smooth=True,
+                    notify=False,
+                )
+            event.accept()
+            return
+
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if self._panning and event.button() == Qt.MouseButton.MiddleButton:
+            self._panning = False
+            self.set_active_tool(self._active_tool)
+            event.accept()
+            return
+
+        if self._freehand_active and event.button() == Qt.MouseButton.LeftButton:
+            self._freehand_active = False
+            if len(self._freehand_raw) >= 3:
+                # Subsample freehand stroke into clean editable spline nodes
+                stride = max(1, len(self._freehand_raw) // 20)
+                simplified = self._freehand_raw[::stride]
+                if len(simplified) < 3:
+                    simplified = self._freehand_raw
+                end_dist = math.hypot(
+                    simplified[-1][0] - simplified[0][0],
+                    simplified[-1][1] - simplified[0][1],
+                )
+                is_closed = end_dist <= 150.0 or len(simplified) >= 6
+                self.sketch_layer.set_nodes(simplified, closed=is_closed, smooth=True)
+                self.node_released.emit()
+            self._freehand_raw.clear()
+            event.accept()
+            return
+
+        super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and len(self.sketch_layer.nodes) >= 2:
+            scene_pos = self.mapToScene(event.position().toPoint())
+            self.sketch_layer.insert_node_on_nearest_edge(
+                float(scene_pos.x()),
+                float(scene_pos.y()),
+            )
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() in {Qt.Key.Key_Delete, Qt.Key.Key_Backspace}:
+            removed = self.sketch_layer.remove_selected_nodes()
+            if removed > 0:
+                event.accept()
+                return
+        super().keyPressEvent(event)

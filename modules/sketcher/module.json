@@ -1,0 +1,20 @@
+{
+  "id": "sketcher",
+  "name": "Track Sketcher",
+  "version": "1.0.0",
+  "description": "Draft, sketch, or import raster track diagrams and convert them into CAD track layouts.",
+  "author": "SlotForge Team",
+  "icon": "drafting-compass",
+  "entry_point": "modules.sketcher.module:SketcherModule",
+  "dependencies": [
+    "parts_manager>=1.0.0",
+    "track_designer>=1.0.0"
+  ],
+  "optional_dependencies": [
+    "spaces"
+  ],
+  "python_dependencies": [
+    "numpy>=1.24.0",
+    "opencv-python-headless>=4.8.0"
+  ]
+}

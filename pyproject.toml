@@ -53,6 +53,7 @@ ignore-names = [
     "keyPressEvent",
     "keyReleaseEvent",
     "paintEvent",
+    "itemChange",
 ]
 
 [tool.pytest.ini_options]

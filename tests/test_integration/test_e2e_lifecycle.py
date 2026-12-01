@@ -38,6 +38,7 @@ def test_e2e_boot_and_mount_all_reference_modules(
             "dashboard",
             "parts_manager",
             "scalextric_arc_pro",
+            "sketcher",
             "spaces",
             "track_designer",
         }
@@ -50,6 +51,7 @@ def test_e2e_boot_and_mount_all_reference_modules(
         assert set(window.nav_sidebar.module_ids) == {
             "dashboard",
             "parts_manager",
+            "sketcher",
             "spaces",
             "track_designer",
         }
@@ -184,6 +186,7 @@ def test_e2e_worker_thread_db_and_log_cleanup(
         "dashboard",
         "parts_manager",
         "scalextric_arc_pro",
+        "sketcher",
         "spaces",
         "track_designer",
     }
