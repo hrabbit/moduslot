@@ -56,7 +56,7 @@ def test_c8203_metadata_and_terminal_spacing(tmp_path: Path) -> None:
     assert part["id"] == "C8203"
     assert part["system_id"] == "scalextric_sport_132"
     assert part["scales"] == ["1:32"]
-    assert part["name"] == "Radius 2 Racing Curve Crossover 90°"
+    assert part["name"] == "R2 Radius 2 Racing Curve Crossover 90°"
     assert "Scalextric" not in part["name"]
     assert "C8203" not in part["name"]
 

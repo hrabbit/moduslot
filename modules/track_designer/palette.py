@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -36,6 +37,7 @@ from PySide6.QtWidgets import (
 from modules.track_designer.canvas import MIME_TYPE_SLOTFORGE_PART, _extract_boundary_points
 from modules.track_designer.engine import TrackDesignerEngine
 from slotforge.core.i18n import get_i18n
+from slotforge.ui.icons import get_icon_manager
 
 
 def build_part_mime_data(part_number: str, system_id: str = "") -> QMimeData:
@@ -67,6 +69,49 @@ def _format_part_dimensions(part_def: dict[str, Any]) -> str:
     if width is not None:
         parts.append(f"W {float(width):g} mm")
     return " · ".join(parts)
+
+
+def _build_search_haystack(part_def: dict[str, Any]) -> str:
+    """Build a normalized lowercase searchable string for a catalog part definition."""
+    tokens: list[str] = [
+        str(part_def.get("part_number") or ""),
+        str(part_def.get("id") or ""),
+        str(part_def.get("catalog_sku") or ""),
+        str(part_def.get("subvariant_code") or ""),
+        str(part_def.get("name") or ""),
+        str(part_def.get("category") or ""),
+        str(part_def.get("description") or ""),
+        _format_part_dimensions(part_def),
+    ]
+    surface = part_def.get("surface", {})
+    if isinstance(surface, dict):
+        length = surface.get("length_mm")
+        width = surface.get("width_mm", surface.get("track_width_mm"))
+        sweep = surface.get("sweep_angle_deg")
+        if length is not None:
+            tokens.append(f"{float(length):g}mm")
+        if width is not None:
+            tokens.append(f"{float(width):g}mm")
+        if sweep is not None:
+            tokens.append(f"{float(sweep):g}°")
+    return " ".join(tok for tok in tokens if tok).lower()
+
+
+class _PaletteSearchLineEdit(QLineEdit):
+    """Search input that clears and emits ``escape_pressed`` when Escape is pressed."""
+
+    escape_pressed = Signal()
+
+    @override
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() == Qt.Key.Key_Escape:
+            if self.text():
+                self.clear()
+            self.clearFocus()
+            self.escape_pressed.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
 
 class PartThumbnailWidget(QWidget):
@@ -122,6 +167,7 @@ class PartCardWidget(QFrame):
         self._part_def = part_def
         self._part_number = str(part_def.get("part_number") or part_def.get("id") or "")
         self._system_id = str(part_def.get("system_id") or "")
+        self._search_haystack = _build_search_haystack(part_def)
         self._drag_start_pos: QPoint | None = None
         self._did_drag = False
 
@@ -162,6 +208,13 @@ class PartCardWidget(QFrame):
     def system_id(self) -> str:
         """Return the Tier 2 TrackSystem ID represented by this card."""
         return self._system_id
+
+    def matches_query(self, query: str) -> bool:
+        """Return ``True`` when all whitespace-separated query tokens match this part."""
+        stripped = query.strip().lower()
+        if not stripped:
+            return True
+        return all(token in self._search_haystack for token in stripped.split())
 
     def create_mime_data(self) -> QMimeData:
         """Build the drag-and-drop ``QMimeData`` for this part card."""
@@ -219,6 +272,7 @@ class PartsPaletteWidget(QWidget):
     flip_requested = Signal()
     toggle_head_requested = Signal()
     visibility_changed = Signal(bool)
+    search_escape_pressed = Signal()
 
     def __init__(
         self,
@@ -231,6 +285,10 @@ class PartsPaletteWidget(QWidget):
         self._engine = engine
         self._cards: list[PartCardWidget] = []
         self._category_sections: dict[str, tuple[QPushButton, QWidget]] = {}
+        self._category_cards: dict[str, list[PartCardWidget]] = {}
+        self._saved_expanded_state: dict[str, bool] = {}
+        self._search_active: bool = False
+        self._no_matches_label: QLabel | None = None
 
         i18n = get_i18n()
 
@@ -255,6 +313,23 @@ class PartsPaletteWidget(QWidget):
         self.system_combo.setObjectName("palette_system_combo")
         root.addWidget(self.system_combo)
 
+        # Interactive Search Input
+        self.search_input = _PaletteSearchLineEdit(self)
+        self.search_input.setObjectName("palette_search_input")
+        self.search_input.setPlaceholderText(
+            i18n.tr(
+                "track_designer.palette.search_placeholder",
+                default="Search parts (e.g. C8205, R2, hairpin)...",
+            )
+        )
+        self.search_input.setClearButtonEnabled(True)
+        search_icon = get_icon_manager().get_icon("search")
+        if not search_icon.isNull():
+            self.search_input.addAction(search_icon, QLineEdit.ActionPosition.LeadingPosition)
+        self.search_input.textChanged.connect(self._filter_parts)
+        self.search_input.escape_pressed.connect(self.search_escape_pressed.emit)
+        root.addWidget(self.search_input)
+
         # Scrollable Category Accordion List
         self.scroll_area = QScrollArea(self)
         self.scroll_area.setWidgetResizable(True)
@@ -272,6 +347,11 @@ class PartsPaletteWidget(QWidget):
         self.system_combo.currentIndexChanged.connect(self._on_system_changed)
 
         self.refresh_catalog()
+
+    def focus_search(self) -> None:
+        """Focus the palette search input and select any existing query text."""
+        self.search_input.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        self.search_input.selectAll()
 
     @property
     def part_cards(self) -> list[PartCardWidget]:
@@ -338,6 +418,10 @@ class PartsPaletteWidget(QWidget):
     def _clear_parts_list(self) -> None:
         self._cards.clear()
         self._category_sections.clear()
+        self._category_cards.clear()
+        self._saved_expanded_state.clear()
+        self._search_active = False
+        self._no_matches_label = None
         while self._list_layout.count() > 0:
             item = self._list_layout.takeAt(0)
             widget = item.widget()
@@ -371,7 +455,13 @@ class PartsPaletteWidget(QWidget):
             grouped.setdefault(cat, []).append(part)
 
         for category in sorted(grouped.keys()):
-            cat_parts = grouped[category]
+            cat_parts = sorted(
+                grouped[category],
+                key=lambda p: (
+                    str(p.get("name", "")).lower(),
+                    str(p.get("part_number", "")).lower(),
+                ),
+            )
             header_btn = QPushButton(f"▾ {category} ({len(cat_parts)})", self._list_container)
             header_btn.setCheckable(True)
             header_btn.setChecked(True)
@@ -383,6 +473,7 @@ class PartsPaletteWidget(QWidget):
             body_layout.setContentsMargins(0, 2, 0, 4)
             body_layout.setSpacing(4)
 
+            cat_cards: list[PartCardWidget] = []
             for part_def in cat_parts:
                 card = PartCardWidget(part_def, body)
                 card.clicked.connect(self.part_clicked.emit)
@@ -390,24 +481,101 @@ class PartsPaletteWidget(QWidget):
                 card.unhovered.connect(lambda _pn: self.part_unhovered.emit())
                 body_layout.addWidget(card)
                 self._cards.append(card)
+                cat_cards.append(card)
 
             def _toggle_section(
                 checked: bool,
                 btn: QPushButton = header_btn,
                 sec_body: QWidget = body,
                 cat_name: str = category,
-                count: int = len(cat_parts),
+                sec_cards: list[PartCardWidget] = cat_cards,
             ) -> None:
                 sec_body.setVisible(checked)
                 arrow = "▾" if checked else "▸"
+                count = (
+                    sum(1 for c in sec_cards if not c.isHidden())
+                    if self._search_active
+                    else len(sec_cards)
+                )
                 btn.setText(f"{arrow} {cat_name} ({count})")
 
             header_btn.toggled.connect(_toggle_section)
             self._list_layout.addWidget(header_btn)
             self._list_layout.addWidget(body)
             self._category_sections[category] = (header_btn, body)
+            self._category_cards[category] = cat_cards
 
+        self._no_matches_label = QLabel("", self._list_container)
+        self._no_matches_label.setObjectName("palette_no_matches_label")
+        self._no_matches_label.setProperty("role", "muted")
+        self._no_matches_label.setWordWrap(True)
+        self._no_matches_label.setVisible(False)
+        self._list_layout.addWidget(self._no_matches_label)
         self._list_layout.addStretch(1)
+
+        if self.search_input.text().strip():
+            self._filter_parts(self.search_input.text())
+
+    def _filter_parts(self, query: str) -> None:
+        """Filter displayed part cards and category accordions in real time."""
+        stripped = query.strip()
+        if not self._category_sections:
+            return
+
+        if stripped:
+            if not self._search_active:
+                self._saved_expanded_state = {
+                    cat: btn.isChecked() for cat, (btn, _body) in self._category_sections.items()
+                }
+                self._search_active = True
+
+            total_visible = 0
+            for category, (header_btn, body) in self._category_sections.items():
+                cards = self._category_cards.get(category, [])
+                visible_in_cat = 0
+                for card in cards:
+                    matched = card.matches_query(stripped)
+                    card.setVisible(matched)
+                    if matched:
+                        visible_in_cat += 1
+
+                if visible_in_cat > 0:
+                    header_btn.setVisible(True)
+                    header_btn.blockSignals(True)
+                    header_btn.setChecked(True)
+                    header_btn.blockSignals(False)
+                    body.setVisible(True)
+                    header_btn.setText(f"▾ {category} ({visible_in_cat})")
+                    total_visible += visible_in_cat
+                else:
+                    header_btn.setVisible(False)
+                    body.setVisible(False)
+
+            if self._no_matches_label is not None:
+                if total_visible == 0:
+                    self._no_matches_label.setText(f"(No parts matching '{stripped}')")
+                    self._no_matches_label.setVisible(True)
+                else:
+                    self._no_matches_label.setVisible(False)
+        else:
+            if self._no_matches_label is not None:
+                self._no_matches_label.setVisible(False)
+
+            for category, (header_btn, body) in self._category_sections.items():
+                cards = self._category_cards.get(category, [])
+                for card in cards:
+                    card.setVisible(True)
+                expanded = self._saved_expanded_state.get(category, True)
+                header_btn.setVisible(True)
+                header_btn.blockSignals(True)
+                header_btn.setChecked(expanded)
+                header_btn.blockSignals(False)
+                body.setVisible(expanded)
+                arrow = "▾" if expanded else "▸"
+                header_btn.setText(f"{arrow} {category} ({len(cards)})")
+
+            self._search_active = False
+            self._saved_expanded_state.clear()
 
     def _on_brand_changed(self, _index: int) -> None:
         self._populate_systems()
@@ -428,6 +596,12 @@ class PartsPaletteWidget(QWidget):
 
     @override
     def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() == Qt.Key.Key_F and bool(
+            event.modifiers() & Qt.KeyboardModifier.ControlModifier
+        ):
+            self.focus_search()
+            event.accept()
+            return
         if event.key() == Qt.Key.Key_F:
             self.flip_requested.emit()
             event.accept()

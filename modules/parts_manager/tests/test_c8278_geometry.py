@@ -42,7 +42,7 @@ def test_c8278_metadata_radii_and_lane_pitch(tmp_path: Path) -> None:
     assert validate_track_part(part, allow_legacy=False) == []
 
     assert part["part_number"] == "C8278 (V)"
-    assert part["name"] == "Radius 1 Curve 22.5°"
+    assert part["name"] == "R1 Radius 1 Curve 22.5°"
     assert part["system_id"] == "scalextric_sport_132"
     assert part["scales"] == ["1:32"]
     assert part["category"] == "Curve"

@@ -161,6 +161,7 @@ class TrackDesignerView(BaseView):
         self.palette_widget.flip_requested.connect(self._on_flip_requested)
         self.palette_widget.toggle_head_requested.connect(self._td_engine.toggle_track_head)
         self.palette_widget.visibility_changed.connect(self._on_palette_visibility_changed)
+        self.palette_widget.search_escape_pressed.connect(self.canvas.setFocus)
 
         # Wire Properties Dock <-> Canvas ghost & UndoStack commands
         self.properties_widget.rotation_preview_changed.connect(
@@ -406,6 +407,15 @@ class TrackDesignerView(BaseView):
         self.action_toggle_palette.setProperty("sf_icon_name", "parts_manager")
         self.action_toggle_palette.toggled.connect(self.toggle_palette)
         self.addAction(self.action_toggle_palette)
+
+        self.action_search_palette = QAction(
+            i18n.tr("track_designer.menu.search_parts", default="Search Parts"),
+            self,
+        )
+        self.action_search_palette.setShortcut(QKeySequence.StandardKey.Find)
+        self.action_search_palette.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.action_search_palette.triggered.connect(self.focus_palette_search)
+        self.addAction(self.action_search_palette)
 
         self.action_toggle_properties = QAction(
             i18n.tr("track_designer.menu.track_properties", default="Track Properties"),
@@ -740,6 +750,14 @@ class TrackDesignerView(BaseView):
             self.action_toggle_palette.setChecked(target)
             self.action_toggle_palette.blockSignals(False)
         return target
+
+    def focus_palette_search(self) -> None:
+        """Ensure the Parts Palette is visible, focus its search bar, and select all text."""
+        if not shiboken6.isValid(self.palette_widget):
+            return
+        if self.palette_widget.isHidden():
+            self.toggle_palette(True)
+        self.palette_widget.focus_search()
 
     def _on_palette_visibility_changed(self, visible: bool) -> None:
         if not shiboken6.isValid(self) or not shiboken6.isValid(self.action_toggle_palette):

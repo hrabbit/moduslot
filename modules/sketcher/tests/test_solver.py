@@ -111,7 +111,12 @@ def test_solver_with_real_parts_manager_catalog_closes_oval() -> None:
     assert result.gap_mm <= CLOSURE_GAP_TOLERANCE_MM
     assert result.angle_deflection_deg <= CLOSURE_ANGLE_TOLERANCE_DEG
     assert result.fitted_length_mm > 2500.0
-    assert any(item.part_number == "C8206 (C)" and item.quantity == 8 for item in result.bom)
+    r2_curve_sweep_deg = sum(
+        item.quantity * (90.0 if item.part_number == "C8529 (CF)" else 45.0)
+        for item in result.bom
+        if item.part_number in {"C8206 (C)", "C8529 (CF)"}
+    )
+    assert abs(r2_curve_sweep_deg - 360.0) < 1e-6
 
     payload = result.to_track_set_dict(name="Test Oval")
     assert payload["entity_type"] == "track_set"

@@ -1,7 +1,7 @@
 {
   "schema_version": "2026-11-r1-draft.wip.1",
   "part_number": "C7017",
-  "name": "Single-Lane Curve R3 22.5°",
+  "name": "R3 Single-Lane Curve 22.5°",
   "brand": "Scalextric",
   "system_id": "scalextric_sport_132",
   "scales": [
@@ -10,7 +10,7 @@
   "system_types": [
     "digital"
   ],
-  "category": "Single-Lane Curve",
+  "category": "Curve",
   "description": "Scalextric Sport Digital 1:32 single-lane Radius 3 22.5-degree inside-lane curve (R_in=370.0, R_c=409.0, R_out=448.0 mm, width 78.0 mm).",
   "surface": {
     "boundary_polygon": [
