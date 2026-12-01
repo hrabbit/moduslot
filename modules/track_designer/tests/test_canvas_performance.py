@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import override
 from unittest.mock import patch
 
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QImage, QMouseEvent, QPainter
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt
+from PySide6.QtGui import QImage, QMouseEvent, QPainter, QWheelEvent
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsView
 from pytestqt.qtbot import QtBot
 
 from modules.parts_manager.engine import PartsManagerEngine
+from modules.track_designer import canvas as canvas_module
 from modules.track_designer.canvas import PlacedTrackItem, TrackCanvas, TrackPieceGraphicsItem
 from modules.track_designer.engine import TrackDesignerEngine
+from modules.track_designer.view import TrackDesignerView
 
 
 def _make_engine(tmp_path: Path) -> TrackDesignerEngine:
@@ -29,7 +32,7 @@ def test_canvas_uses_opengl_viewport_smart_update_and_item_coordinate_cache(
     qtbot: QtBot,
     tmp_path: Path,
 ) -> None:
-    """TrackCanvas enables QOpenGLWidget viewport, SmartViewportUpdate, and ItemCoordinateCache."""
+    """TrackCanvas enables QOpenGLWidget (MSAA + VSync), SmartViewportUpdate, pre-built paths."""
     engine = _make_engine(tmp_path)
     canvas = TrackCanvas(engine=engine)
     qtbot.addWidget(canvas)
@@ -38,6 +41,7 @@ def test_canvas_uses_opengl_viewport_smart_update_and_item_coordinate_cache(
     viewport = canvas.viewport()
     assert isinstance(viewport, QOpenGLWidget)
     assert viewport.format().samples() == 4
+    assert viewport.format().swapInterval() == 1
     canvas.show()
 
     # 2. SmartViewportUpdate & optimization flags
@@ -53,12 +57,14 @@ def test_canvas_uses_opengl_viewport_smart_update_and_item_coordinate_cache(
     canvas.set_show_grid(True)
     assert not canvas.backgroundBrush().texture().isNull()
 
-    # 4. PlacedTrackItem / TrackPieceGraphicsItem uses ItemCoordinateCache
+    # 4. PlacedTrackItem paints pre-built vector paths with NoCache (no QPixmapCache thrash)
     assert PlacedTrackItem is TrackPieceGraphicsItem
     piece = engine.place_at_track_head("20509")
     assert piece is not None
     item = canvas.piece_items[piece.instance_id]
-    assert item.cacheMode() == QGraphicsItem.CacheMode.ItemCoordinateCache
+    assert item.cacheMode() == QGraphicsItem.CacheMode.NoCache
+    assert not item.render_geometry.polygon.isEmpty()
+    assert item.render_geometry.slots
 
 
 def test_canvas_defers_heavy_health_analysis_during_piece_drag(
@@ -115,6 +121,10 @@ def test_canvas_defers_heavy_health_analysis_during_piece_drag(
         assert spy_health.call_count == 0
 
         canvas.mouseReleaseEvent(release_ev)
+        # Drop schedules a single trailing-debounced analysis pass instead of running inline
+        assert spy_health.call_count == 0
+        assert canvas.circuit_analysis_pending is True
+        assert canvas.flush_circuit_analysis() is True
         assert spy_health.call_count >= 1
 
 
@@ -160,3 +170,169 @@ def test_canvas_renders_cached_items_grid_and_foreground_overlays(
 
     img2 = _render_frame()
     assert not img2.isNull()
+
+
+class _PaintEventCounter(QObject):
+    """Event filter counting ``QEvent.Paint`` deliveries to a watched widget."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.count = 0
+
+    @override
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.Paint:
+            self.count += 1
+        return super().eventFilter(watched, event)
+
+
+def _build_idle_view_with_loop(
+    qtbot: QtBot, tmp_path: Path
+) -> tuple[TrackDesignerView, QGraphicsView]:
+    engine = _make_engine(tmp_path)
+    view = TrackDesignerView(engine=engine)
+    view.resize(1024, 768)
+    qtbot.addWidget(view)
+    for part_number in ("20509", "20571", "20571", "20509", "20571", "20571", "20509"):
+        assert engine.place_at_track_head(part_number) is not None
+    assert len(view.canvas.piece_items) == 7
+    view.show()
+    qtbot.waitExposed(view)
+    view.canvas.zoom_to_fit()
+    # A raster mirror view of the same scene guarantees item ``paint()`` passes are
+    # observable even where the OpenGL viewport cannot rasterize (headless CI).
+    mirror = QGraphicsView(view.canvas.scene())
+    mirror.resize(400, 300)
+    qtbot.addWidget(mirror)
+    mirror.show()
+    qtbot.waitExposed(mirror)
+    mirror.fitInView(view.canvas.scene().itemsBoundingRect())
+    # Let debounced analysis run and the bounded gap beacon pulse burst finish.
+    qtbot.waitUntil(
+        lambda: not view.circuit_analysis_pending and not view.canvas.gap_pulse_active,
+        timeout=5000,
+    )
+    qtbot.wait(100)
+    return view, mirror
+
+
+def _count_idle_paints(
+    qtbot: QtBot, view: TrackDesignerView, mirror: QGraphicsView, idle_ms: int
+) -> tuple[int, int]:
+    """Return (viewport paint events, piece item paint calls) during ``idle_ms`` of idling."""
+    canvas = view.canvas
+    counter = _PaintEventCounter()
+    canvas.viewport().installEventFilter(counter)
+    mirror.viewport().installEventFilter(counter)
+    try:
+        with patch.object(
+            canvas, "paint_piece_geometry", wraps=canvas.paint_piece_geometry
+        ) as spy_paint:
+            qtbot.wait(idle_ms)
+            return counter.count, spy_paint.call_count
+    finally:
+        canvas.viewport().removeEventFilter(counter)
+        mirror.viewport().removeEventFilter(counter)
+
+
+def test_idle_view_with_track_loop_quiesces_without_continuous_repaint(
+    qtbot: QtBot,
+    tmp_path: Path,
+) -> None:
+    """An idle TrackDesignerView with a placed loop issues zero repaints (0% idle CPU)."""
+    view, mirror = _build_idle_view_with_loop(qtbot, tmp_path)
+    canvas = view.canvas
+
+    # No timers left running that could keep the event loop busy while idle
+    assert canvas.gap_pulse_active is False
+    assert view.circuit_analysis_pending is False
+
+    viewport_paints, item_paints = _count_idle_paints(qtbot, view, mirror, 500)
+    assert viewport_paints == 0
+    assert item_paints == 0
+
+
+def test_zooming_does_not_invalidate_item_geometry_and_requiesces(
+    qtbot: QtBot,
+    tmp_path: Path,
+) -> None:
+    """Wheel zoom in/out repaints via the view transform only, never rebuilding geometry."""
+    view, mirror = _build_idle_view_with_loop(qtbot, tmp_path)
+    canvas = view.canvas
+    rects_before = {iid: item.boundingRect() for iid, item in canvas.piece_items.items()}
+    brush_key_before = canvas.backgroundBrush().texture().cacheKey()
+
+    def _wheel(delta: int) -> None:
+        center = QPointF(canvas.viewport().width() / 2.0, canvas.viewport().height() / 2.0)
+        ev = QWheelEvent(
+            center,
+            QPointF(canvas.mapToGlobal(center.toPoint())),
+            QPoint(0, 0),
+            QPoint(0, delta),
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+            Qt.ScrollPhase.NoScrollPhase,
+            False,
+        )
+        canvas.wheelEvent(ev)
+
+    with (
+        patch(
+            "modules.track_designer.canvas.build_piece_render_geometry",
+            wraps=canvas_module.build_piece_render_geometry,
+        ) as spy_build,
+        patch.object(
+            TrackPieceGraphicsItem,
+            "prepareGeometryChange",
+            autospec=True,
+            side_effect=QGraphicsItem.prepareGeometryChange,
+        ) as spy_prepare,
+        patch.object(canvas, "_rebuild_background_grid_brush") as spy_grid,
+    ):
+        zoom_start = canvas.zoom_factor
+        for _ in range(6):
+            _wheel(120)
+            qtbot.wait(5)
+        assert canvas.zoom_factor > zoom_start
+        for _ in range(6):
+            _wheel(-120)
+            qtbot.wait(5)
+        assert spy_build.call_count == 0
+        assert spy_prepare.call_count == 0
+        assert spy_grid.call_count == 0
+
+    assert canvas.backgroundBrush().texture().cacheKey() == brush_key_before
+    for iid, item in canvas.piece_items.items():
+        assert item.boundingRect() == rects_before[iid]
+
+    # After zooming stops, the scene returns to a fully quiesced state
+    qtbot.wait(100)
+    viewport_paints, item_paints = _count_idle_paints(qtbot, view, mirror, 500)
+    assert viewport_paints == 0
+    assert item_paints == 0
+
+
+def test_sync_geometry_skips_invalidation_when_piece_unchanged(
+    qtbot: QtBot,
+    tmp_path: Path,
+) -> None:
+    """Re-syncing an unchanged piece never calls prepareGeometryChange()/rebuilds paths."""
+    engine = _make_engine(tmp_path)
+    canvas = TrackCanvas(engine=engine)
+    qtbot.addWidget(canvas)
+    piece = engine.place_at_track_head("20509")
+    assert piece is not None
+    item = canvas.piece_items[piece.instance_id]
+    part_def = engine.get_part_definition(piece.part_number)
+    assert part_def is not None
+    geometry_before = item.render_geometry
+
+    with patch.object(
+        TrackPieceGraphicsItem,
+        "prepareGeometryChange",
+        autospec=True,
+        side_effect=QGraphicsItem.prepareGeometryChange,
+    ) as spy_prepare:
+        assert item.sync_geometry(piece, part_def) is False
+        assert spy_prepare.call_count == 0
+    assert item.render_geometry is geometry_before

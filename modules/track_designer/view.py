@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import override
 
 import shiboken6
-from PySide6.QtCore import QFileSystemWatcher, QSize, Qt
+from PySide6.QtCore import QFileSystemWatcher, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShowEvent, QUndoStack
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from modules.track_designer.canvas import TrackCanvas
+from modules.track_designer.canvas import CIRCUIT_ANALYSIS_DEBOUNCE_MS, TrackCanvas
 from modules.track_designer.commands import (
     ChangeLayerCommand,
     DeletePartsCommand,
@@ -97,6 +97,16 @@ class TrackDesignerView(BaseView):
         self.setObjectName("TrackDesignerView")
         self._td_engine = engine
         self._event_bus = event_bus if event_bus is not None else get_event_bus()
+        # Re-entrancy guard breaking signal ping-pong cascades between the canvas,
+        # properties dock and toolbar actions (Task 84).
+        self._is_updating: bool = False
+
+        # Trailing 150 ms debounce for heavy view-level circuit analysis (power
+        # availability simulation) so bursts of edits never run it per change.
+        self._analysis_timer = QTimer(self)
+        self._analysis_timer.setSingleShot(True)
+        self._analysis_timer.setInterval(CIRCUIT_ANALYSIS_DEBOUNCE_MS)
+        self._analysis_timer.timeout.connect(self._run_deferred_circuit_analysis)
 
         # Application-level Undo/Redo Stack
         self.undo_stack = QUndoStack(self)
@@ -167,7 +177,7 @@ class TrackDesignerView(BaseView):
         self._create_actions()
         self._refresh_action_icons()
         self._icon_manager.icons_updated.connect(self._refresh_action_icons)
-        self._td_engine.circuit_changed.connect(self._update_power_overlay_availability)
+        self._td_engine.circuit_changed.connect(self._schedule_deferred_circuit_analysis)
         self._update_power_overlay_availability()
 
         # Sync dirty state with shell window title via EventBus
@@ -518,10 +528,38 @@ class TrackDesignerView(BaseView):
 
     def _on_power_overlay_toggled(self, checked: bool) -> None:
         """Toggle Layer 3 voltage drop heatmap and dock electrical telemetry card."""
-        if not shiboken6.isValid(self):
+        if not shiboken6.isValid(self) or self._is_updating:
             return
-        self.canvas.set_power_overlay_enabled(checked)
-        self.properties_widget.set_power_overlay_active(checked)
+        self._is_updating = True
+        try:
+            self.canvas.set_power_overlay_enabled(checked)
+            self.properties_widget.set_power_overlay_active(checked)
+        finally:
+            self._is_updating = False
+
+    def _schedule_deferred_circuit_analysis(self, *_args: object) -> None:
+        """Restart the trailing debounce timer after any circuit topology change."""
+        if shiboken6.isValid(self._analysis_timer):
+            self._analysis_timer.start()
+
+    def _run_deferred_circuit_analysis(self) -> None:
+        """Run debounced view-level circuit analysis once edits have settled."""
+        self._update_power_overlay_availability()
+
+    @property
+    def circuit_analysis_pending(self) -> bool:
+        """Return True while canvas or view debounced circuit analysis is queued."""
+        return self._analysis_timer.isActive() or self.canvas.circuit_analysis_pending
+
+    def flush_circuit_analysis(self) -> bool:
+        """Immediately run all pending debounced canvas and view circuit analysis."""
+        ran_canvas = self.canvas.flush_circuit_analysis()
+        ran_view = False
+        if self._analysis_timer.isActive():
+            self._analysis_timer.stop()
+            self._run_deferred_circuit_analysis()
+            ran_view = True
+        return ran_canvas or ran_view
 
     def _update_power_overlay_availability(self, *_args: object) -> None:
         """Enable Power Overlay only when active system has electrical_baseline & powerbase."""

@@ -53,11 +53,15 @@ def test_power_overlay_action_state_awareness_and_toolbar_integration(
     # Plain straight without powerbase -> still disabled
     p_str = engine.place_at_track_head("C8205")
     assert p_str is not None
+    assert view.circuit_analysis_pending is True
+    assert view.flush_circuit_analysis() is True
+    assert view.flush_circuit_analysis() is False
     assert view.action_power_overlay.isEnabled() is False
 
     # Place C8435 powerbase (Scalextric Sport defines electrical_baseline) -> enabled!
     p_pb = engine.place_at_track_head("C8435")
     assert p_pb is not None
+    view.flush_circuit_analysis()
     assert view.action_power_overlay.isEnabled() is True
 
     # Toggling on activates canvas overlay and shows dock Electrical Telemetry Card
@@ -73,6 +77,7 @@ def test_power_overlay_action_state_awareness_and_toolbar_integration(
 
     # Removing the powerbase automatically unchecks and disables the action and hides telemetry
     engine.remove_piece(p_pb.instance_id)
+    view.flush_circuit_analysis()
     assert view.action_power_overlay.isChecked() is False
     assert view.action_power_overlay.isEnabled() is False
     assert view.properties_widget.electrical_card.isHidden() is True

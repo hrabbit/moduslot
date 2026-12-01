@@ -79,7 +79,8 @@ class TrackPropertiesDock(QWidget):
         self._icon_manager: IconManager = get_icon_manager()
         self._tokens: dict[str, str] = self._theme_manager.get_tokens()
         self._base_angle_deg: float = 0.0
-        self._updating_ui: bool = False
+        self._is_updating: bool = False
+        self._refreshing: bool = False
         self._power_overlay_active: bool = False
 
         outer_layout = QVBoxLayout(self)
@@ -552,8 +553,14 @@ class TrackPropertiesDock(QWidget):
     # ------------------------------------------------------------------
     def refresh(self, *_args: object) -> None:
         """Synchronize both Global metrics and Selection controls with the engine."""
-        self._refresh_global_metrics()
-        self.refresh_from_selection()
+        if self._refreshing:
+            return
+        self._refreshing = True
+        try:
+            self._refresh_global_metrics()
+            self.refresh_from_selection()
+        finally:
+            self._refreshing = False
 
     def update_circuit_health(self, health_data: dict[str, Any]) -> None:
         """Update Circuit Health status, gap/deflection threshold readout, and warning callout."""
@@ -726,7 +733,11 @@ class TrackPropertiesDock(QWidget):
     def refresh_from_selection(self, *_args: object) -> None:
         """Synchronize the dock mode and selection controls with the engine's selection."""
         ids = self._engine.selected_piece_ids
-        self._updating_ui = True
+        # Populate controls with their own signals blocked so programmatic value changes
+        # can never echo rotation previews / property edits back into the scene.
+        prev_spin_blocked = self.rotation_spinbox.blockSignals(True)
+        prev_slider_blocked = self.rotation_slider.blockSignals(True)
+        self._is_updating = True
         try:
             if not ids:
                 self._base_angle_deg = 0.0
@@ -784,27 +795,29 @@ class TrackPropertiesDock(QWidget):
             self.rotation_spinbox.setValue(self._base_angle_deg)
             self.rotation_slider.setValue(int(round(self._base_angle_deg)) % 360)
         finally:
-            self._updating_ui = False
+            self._is_updating = False
+            self.rotation_spinbox.blockSignals(prev_spin_blocked)
+            self.rotation_slider.blockSignals(prev_slider_blocked)
 
     def _on_spinbox_changed(self, value: float) -> None:
-        if self._updating_ui or not self._engine.selected_piece_ids:
+        if self._is_updating or not self._engine.selected_piece_ids:
             return
-        self._updating_ui = True
+        self._is_updating = True
         try:
             self.rotation_slider.setValue(int(round(value)) % 360)
         finally:
-            self._updating_ui = False
+            self._is_updating = False
         delta = float(value) - self._base_angle_deg
         self.rotation_preview_changed.emit(delta)
 
     def _on_slider_changed(self, value: int) -> None:
-        if self._updating_ui or not self._engine.selected_piece_ids:
+        if self._is_updating or not self._engine.selected_piece_ids:
             return
-        self._updating_ui = True
+        self._is_updating = True
         try:
             self.rotation_spinbox.setValue(float(value))
         finally:
-            self._updating_ui = False
+            self._is_updating = False
         delta = float(value) - self._base_angle_deg
         self.rotation_preview_changed.emit(delta)
 

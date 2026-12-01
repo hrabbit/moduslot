@@ -41,6 +41,12 @@ def test_gap_indicator_item_created_for_open_seam_and_paints_cleanly(
     p2 = engine.place_at_position("C8205", 0.0, 400.0, snap=False)
     assert p1 is not None and p2 is not None
 
+    # Heavy gap analysis is debounced: nothing is evaluated until the edit burst settles
+    assert canvas.circuit_analysis_pending is True
+    assert canvas.gap_indicator_item is None
+    qtbot.waitUntil(lambda: canvas.gap_indicator_item is not None, timeout=2000)
+    assert canvas.circuit_analysis_pending is False
+
     indicator = canvas.gap_indicator_item
     assert isinstance(indicator, GapIndicatorItem)
     assert indicator.gap_mm == pytest.approx(50.0, abs=0.5)
@@ -62,6 +68,7 @@ def test_gap_indicator_item_created_for_open_seam_and_paints_cleanly(
 
     # Closing the gap removes GapIndicatorItem from the scene
     engine.move_pieces([p2.instance_id], 0.0, -50.0)
+    canvas.flush_circuit_analysis()
     # Only outer ends (y=0 and y=700, 700 mm > 200 mm) remain open -> indicator hidden
     assert canvas.gap_indicator_item is None
 
@@ -98,6 +105,7 @@ def test_locate_gap_centers_viewport_and_dock_button_triggers_it(
     engine.graph.add_piece(p2)
     engine.select_piece(None)
     engine.circuit_changed.emit()
+    view.flush_circuit_analysis()
 
     # Dock must expose Locate Gap button
     assert view.properties_widget.btn_locate_gap.isHidden() is False

@@ -6,6 +6,7 @@ import contextlib
 import json
 import math
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, override
 
@@ -107,6 +108,17 @@ _MAX_ZOOM = 12.0
 _PORT_CONTEXT_HIT_RADIUS_MM = 35.0
 _DEFAULT_EMPTY_FIT_RECT = QRectF(-500.0, -500.0, 1000.0, 1000.0)
 _DRAG_THRESHOLD_PX = 3.0
+_GAP_PULSE_INTERVAL_MS = 80
+_GAP_PULSE_MAX_TICKS = 30
+_GAP_PULSE_REST_PHASE = 0.25
+CIRCUIT_ANALYSIS_DEBOUNCE_MS = 150
+
+# Immutable paint resources shared by every piece paint pass (no per-frame allocation)
+_ASPHALT_BRUSH = QBrush(QColor("#2B2B2B"))
+_PIECE_BORDER_COLOR = QColor("#4B5563")
+_RAIL_PEN = QPen(QColor("#CBD5E1"), 2.4)
+_CENTER_PEN = QPen(QColor("#E5E7EB"), 2.6, Qt.PenStyle.DashLine)
+_TERMINAL_PIN_BRUSH = QBrush(QColor("#38BDF8"))
 
 
 def _extract_boundary_points(part_def: dict[str, Any]) -> list[tuple[float, float]]:
@@ -204,8 +216,90 @@ def _decode_part_mime(raw_bytes: bytes) -> dict[str, str] | None:
     }
 
 
+@dataclass(frozen=True)
+class SlotRenderPaths:
+    """Pre-built world-space conductor rail and centerline paths for one guide slot."""
+
+    slot_id: str
+    rail_paths: tuple[QPainterPath, ...]
+    center_path: QPainterPath | None
+
+
+@dataclass(frozen=True)
+class PieceRenderGeometry:
+    """Pre-computed world-space vector geometry used to paint a placed track piece.
+
+    Building this geometry (slot curve sampling and world transforms) is the expensive
+    part of piece rendering, so it is computed once per geometry change and reused by
+    every subsequent ``paint()`` call, keeping repaints during zoom/pan allocation-light.
+    """
+
+    polygon: QPolygonF
+    slots: tuple[SlotRenderPaths, ...]
+
+
+def _polyline_world_path(piece: PlacedPiece, pts: list[tuple[float, float]]) -> QPainterPath:
+    path = QPainterPath()
+    first = piece.world_point(*pts[0])
+    path.moveTo(first[0], first[1])
+    for lx, ly in pts[1:]:
+        wx, wy = piece.world_point(lx, ly)
+        path.lineTo(wx, wy)
+    return path
+
+
+def build_piece_render_geometry(
+    piece: PlacedPiece, part_def: dict[str, Any]
+) -> PieceRenderGeometry:
+    """Return the pre-built ``PieceRenderGeometry`` for ``piece``."""
+    polygon = _world_polygon_for_piece(piece, part_def)
+    if polygon.isEmpty():
+        return PieceRenderGeometry(polygon=polygon, slots=())
+    slots_raw = part_def.get("slots", [])
+    slot_paths: list[SlotRenderPaths] = []
+    if isinstance(slots_raw, list):
+        for idx, slot in enumerate(slots_raw):
+            if not isinstance(slot, dict):
+                continue
+            slot_id = str(slot.get("slot_id") or f"SLOT_{idx}")
+            center_pts, left_pts, right_pts = _sample_slot_polylines(slot, num_samples=48)
+            rails = tuple(
+                _polyline_world_path(piece, rail_pts)
+                for rail_pts in (left_pts, right_pts)
+                if len(rail_pts) >= 2
+            )
+            center = _polyline_world_path(piece, center_pts) if len(center_pts) >= 2 else None
+            slot_paths.append(
+                SlotRenderPaths(slot_id=slot_id, rail_paths=rails, center_path=center)
+            )
+    return PieceRenderGeometry(polygon=polygon, slots=tuple(slot_paths))
+
+
+def _piece_geometry_key(piece: PlacedPiece) -> tuple[str, float, float, float, bool]:
+    """Return a snapshot key identifying the world-space geometry of ``piece``."""
+    return (
+        piece.part_number,
+        float(piece.position[0]),
+        float(piece.position[1]),
+        float(piece.rotation_deg),
+        bool(piece.is_flipped),
+    )
+
+
 class TrackPieceGraphicsItem(QGraphicsItem):
-    """Selectable, movable ``QGraphicsItem`` representing a placed track piece."""
+    """Selectable, movable ``QGraphicsItem`` representing a placed track piece.
+
+    Rendering contract (Task 84):
+      * ``paint()``, ``boundingRect()`` and ``shape()`` are pure: they never call
+        ``prepareGeometryChange()``, ``update()`` or touch the scene.
+      * All vector geometry is pre-built in :meth:`sync_geometry`, which only invalidates
+        the item when its world geometry or open-terminal pins actually change.
+      * Item pixmap caching is disabled (``NoCache``). ``ItemCoordinateCache`` allocates
+        one mm-resolution pixmap per piece inside the 10 MB global ``QPixmapCache``; as
+        soon as a layout exceeds that budget every frame evicts and re-renders every
+        piece pixmap, pegging a CPU core at 100%. Painting the pre-built paths directly
+        is cheaper, resolution-independent and has a constant memory footprint.
+    """
 
     def __init__(
         self,
@@ -218,43 +312,88 @@ class TrackPieceGraphicsItem(QGraphicsItem):
         self._piece = piece
         self._part_def = part_def
         self._canvas = canvas
-        self._world_poly = _world_polygon_for_piece(piece, part_def)
-        self._shape_path = QPainterPath()
-        if not self._world_poly.isEmpty():
-            self._shape_path.addPolygon(self._world_poly)
-            self._shape_path.closeSubpath()
+        self._geometry_key = _piece_geometry_key(piece)
+        self._render_geometry = build_piece_render_geometry(piece, part_def)
+        self._world_poly = self._render_geometry.polygon
+        self._shape_path = self._build_shape_path(self._world_poly)
+        self._bounding_rect = self._compute_bounding_rect(self._world_poly)
+        self._open_terminal_positions = self._compute_open_terminal_positions()
 
         self.setFlags(
             QGraphicsItem.GraphicsItemFlag.ItemIsSelectable
             | QGraphicsItem.GraphicsItemFlag.ItemIsMovable
         )
-        self.setCacheMode(QGraphicsItem.CacheMode.ItemCoordinateCache)
+        self.setCacheMode(QGraphicsItem.CacheMode.NoCache)
         self.setZValue(float(piece.z_index))
+
+    @staticmethod
+    def _build_shape_path(poly: QPolygonF) -> QPainterPath:
+        path = QPainterPath()
+        if not poly.isEmpty():
+            path.addPolygon(poly)
+            path.closeSubpath()
+        return path
+
+    @staticmethod
+    def _compute_bounding_rect(poly: QPolygonF) -> QRectF:
+        if poly.isEmpty():
+            return QRectF()
+        return poly.boundingRect().adjusted(-40.0, -40.0, 40.0, 40.0)
+
+    def _compute_open_terminal_positions(self) -> tuple[tuple[float, float], ...]:
+        terminals = self._canvas.engine.graph.get_open_terminals(self._instance_id, self._part_def)
+        return tuple((float(t.world_pos[0]), float(t.world_pos[1])) for t in terminals)
 
     @property
     def instance_id(self) -> str:
         """Return the ``PlacedPiece.instance_id`` represented by this item."""
         return self._instance_id
 
-    def sync_geometry(self, piece: PlacedPiece, part_def: dict[str, Any]) -> None:
-        """Refresh cached world polygon and shape path from ``piece``."""
-        self.prepareGeometryChange()
+    @property
+    def render_geometry(self) -> PieceRenderGeometry:
+        """Return the pre-built world-space ``PieceRenderGeometry``."""
+        return self._render_geometry
+
+    @property
+    def open_terminal_positions(self) -> tuple[tuple[float, float], ...]:
+        """Return cached world positions of unconnected Layer 2 terminal pins."""
+        return self._open_terminal_positions
+
+    def sync_geometry(self, piece: PlacedPiece, part_def: dict[str, Any]) -> bool:
+        """Refresh cached geometry from ``piece``; return True when geometry changed.
+
+        ``prepareGeometryChange()`` is only issued when the piece's world geometry really
+        changed, and ``update()`` only when something visible changed, so unrelated
+        circuit edits never invalidate untouched pieces.
+        """
+        key = _piece_geometry_key(piece)
+        geometry_changed = key != self._geometry_key or (
+            part_def is not self._part_def and part_def != self._part_def
+        )
         self._piece = piece
         self._part_def = part_def
-        self._world_poly = _world_polygon_for_piece(piece, part_def)
-        self._shape_path = QPainterPath()
-        if not self._world_poly.isEmpty():
-            self._shape_path.addPolygon(self._world_poly)
-            self._shape_path.closeSubpath()
-        self.setPos(0.0, 0.0)
-        self.setZValue(float(piece.z_index))
-        self.update()
+        if geometry_changed:
+            self.prepareGeometryChange()
+            self._geometry_key = key
+            self._render_geometry = build_piece_render_geometry(piece, part_def)
+            self._world_poly = self._render_geometry.polygon
+            self._shape_path = self._build_shape_path(self._world_poly)
+            self._bounding_rect = self._compute_bounding_rect(self._world_poly)
+        if not self.pos().isNull():
+            self.setPos(0.0, 0.0)
+        z_value = float(piece.z_index)
+        if self.zValue() != z_value:
+            self.setZValue(z_value)
+        terminals = self._compute_open_terminal_positions()
+        terminals_changed = terminals != self._open_terminal_positions
+        self._open_terminal_positions = terminals
+        if geometry_changed or terminals_changed:
+            self.update()
+        return geometry_changed
 
     @override
     def boundingRect(self) -> QRectF:
-        if self._world_poly.isEmpty():
-            return QRectF()
-        return self._world_poly.boundingRect().adjusted(-40.0, -40.0, 40.0, 40.0)
+        return QRectF(self._bounding_rect)
 
     @override
     def shape(self) -> QPainterPath:
@@ -268,12 +407,13 @@ class TrackPieceGraphicsItem(QGraphicsItem):
         widget: QWidget | None = None,
     ) -> None:
         del option, widget
-        self._canvas._draw_placed_piece(
+        self._canvas.paint_piece_geometry(
             painter,
-            self._piece,
-            self._part_def,
+            self._instance_id,
+            self._render_geometry,
+            self._open_terminal_positions,
             is_selected=(self._instance_id in self._canvas.engine.selected_piece_ids),
-            tokens=self._canvas.theme_manager.get_tokens(),
+            tokens=self._canvas.theme_tokens,
         )
 
     @override
@@ -308,6 +448,9 @@ class TrackCanvas(QGraphicsView):
         self.setObjectName("TrackCanvas")
         self._engine = engine
         self._theme_manager = theme_manager if theme_manager is not None else get_theme_manager()
+        # Design tokens are resolved once and refreshed on ``theme_changed``: resolving them
+        # rescans the user themes directory on disk, which must never happen per paint.
+        self._theme_tokens: dict[str, str] = self._theme_manager.get_tokens()
         self._undo_stack: QUndoStack | None = None
         self.set_undo_stack(undo_stack)
 
@@ -320,9 +463,11 @@ class TrackCanvas(QGraphicsView):
         )
         self.setScene(self._scene)
 
-        # Enable GPU-accelerated OpenGL 2D rendering with 4x MSAA antialiasing
+        # Enable GPU-accelerated OpenGL 2D rendering with 4x MSAA antialiasing and VSync
+        # (swap interval 1 caps buffer swaps to the display refresh rate).
         gl_format = QSurfaceFormat()
         gl_format.setSamples(4)
+        gl_format.setSwapInterval(1)
         gl_widget = QOpenGLWidget()
         gl_widget.setFormat(gl_format)
         self.setViewport(gl_widget)
@@ -356,10 +501,21 @@ class TrackCanvas(QGraphicsView):
 
         # Visual open-circuit gap highlighter & electrical power overlay state
         self._gap_indicator_item: GapIndicatorItem | None = None
+        # The gap beacon pulse is a *bounded* attention animation: it runs for
+        # ``_GAP_PULSE_MAX_TICKS`` frames and then rests, so an open circuit never keeps
+        # the event loop (and a CPU core) busy while the user is idle.
         self._gap_pulse_phase: float = 0.0
+        self._gap_pulse_ticks_remaining: int = 0
         self._gap_pulse_timer = QTimer(self)
-        self._gap_pulse_timer.setInterval(80)
+        self._gap_pulse_timer.setInterval(_GAP_PULSE_INTERVAL_MS)
         self._gap_pulse_timer.timeout.connect(self._on_gap_pulse_tick)
+
+        # Trailing-edge debounce for heavy circuit health / power analysis so bursts of
+        # edits (placement, paste, undo storms) never run the solvers on every change.
+        self._analysis_timer = QTimer(self)
+        self._analysis_timer.setSingleShot(True)
+        self._analysis_timer.setInterval(CIRCUIT_ANALYSIS_DEBOUNCE_MS)
+        self._analysis_timer.timeout.connect(self._run_deferred_circuit_analysis)
         self._power_overlay_enabled: bool = False
         self._power_simulation: PowerSimulationResult | None = None
 
@@ -421,6 +577,11 @@ class TrackCanvas(QGraphicsView):
     def theme_manager(self) -> ThemeManager:
         """Return the bound ``ThemeManager``."""
         return self._theme_manager
+
+    @property
+    def theme_tokens(self) -> dict[str, str]:
+        """Return the cached design token dictionary used by all paint passes."""
+        return self._theme_tokens
 
     @property
     def undo_stack(self) -> QUndoStack | None:
@@ -485,8 +646,26 @@ class TrackCanvas(QGraphicsView):
         if self._gap_indicator_item is None or not shiboken6.isValid(self._gap_indicator_item):
             self._gap_pulse_timer.stop()
             return
-        self._gap_pulse_phase = (self._gap_pulse_phase + 0.05) % 1.0
+        self._gap_pulse_ticks_remaining -= 1
+        if self._gap_pulse_ticks_remaining <= 0:
+            self._gap_pulse_timer.stop()
+            self._gap_pulse_phase = _GAP_PULSE_REST_PHASE
+        else:
+            self._gap_pulse_phase = (self._gap_pulse_phase + 0.05) % 1.0
         self._gap_indicator_item.set_pulse_phase(self._gap_pulse_phase)
+
+    @property
+    def gap_pulse_active(self) -> bool:
+        """Return True while the bounded gap beacon pulse animation is running."""
+        return shiboken6.isValid(self._gap_pulse_timer) and self._gap_pulse_timer.isActive()
+
+    def start_gap_pulse(self) -> bool:
+        """Run one bounded pulse burst on the active gap indicator; return True if started."""
+        if self._gap_indicator_item is None or not self.isVisible():
+            return False
+        self._gap_pulse_ticks_remaining = _GAP_PULSE_MAX_TICKS
+        self._gap_pulse_timer.start()
+        return True
 
     def _clear_gap_indicator(self) -> None:
         if shiboken6.isValid(self._gap_pulse_timer):
@@ -515,11 +694,11 @@ class TrackCanvas(QGraphicsView):
             pa, pb = report.gap_pair
             self._clear_gap_indicator()
             indicator = GapIndicatorItem(pa, pb, report.gap_mm, report.angle_deflection_deg)
+            self._gap_pulse_phase = _GAP_PULSE_REST_PHASE
             indicator.set_pulse_phase(self._gap_pulse_phase)
             self._scene.addItem(indicator)
             self._gap_indicator_item = indicator
-            if self.isVisible():
-                self._gap_pulse_timer.start()
+            self.start_gap_pulse()
         else:
             self._clear_gap_indicator()
 
@@ -542,6 +721,7 @@ class TrackCanvas(QGraphicsView):
             factor = desired_zoom / max(current_zoom, 1e-4)
             self.scale(factor, factor)
         self.centerOn(target)
+        self.start_gap_pulse()
         self.viewport().update()
         return True
 
@@ -574,8 +754,7 @@ class TrackCanvas(QGraphicsView):
 
     def _ensure_ruler_overlay(self) -> RulerOverlayItem:
         if self._ruler_overlay is None:
-            tokens = self._theme_manager.get_tokens()
-            accent = tokens.get("accent_primary", DEFAULT_RULER_ACCENT)
+            accent = self._theme_tokens.get("accent_primary", DEFAULT_RULER_ACCENT)
             self._ruler_overlay = RulerOverlayItem(accent_color=accent)
             self._scene.addItem(self._ruler_overlay)
         elif self._ruler_overlay.scene() is not self._scene:
@@ -677,7 +856,7 @@ class TrackCanvas(QGraphicsView):
 
     def _style_space_underlay_items(self) -> None:
         """Apply theme-derived fill and dashed border pens to active Space underlay items."""
-        tokens = self._theme_manager.get_tokens()
+        tokens = self._theme_tokens
         fill_color = QColor(tokens.get("bg_surface", "#111827"))
         fill_color.setAlpha(51)  # ~20% alpha
         border_color = QColor(tokens.get("accent_electric", tokens.get("border_subtle", "#38BDF8")))
@@ -1026,12 +1205,44 @@ class TrackCanvas(QGraphicsView):
                 existing = item
             else:
                 existing.sync_geometry(piece, part_def)
-            existing.setSelected(piece.instance_id in selected_ids)
+            should_select = piece.instance_id in selected_ids
+            if existing.isSelected() != should_select:
+                existing.setSelected(should_select)
 
         if not self._dragging_pieces:
             self._recompute_space_overhangs()
-            self._sync_gap_indicator()
-            self._sync_power_overlay()
+            self.schedule_circuit_analysis()
+        self.viewport().update()
+
+    def schedule_circuit_analysis(self) -> None:
+        """(Re)start the trailing debounce timer for gap & power overlay analysis."""
+        self._analysis_timer.start()
+
+    @property
+    def circuit_analysis_pending(self) -> bool:
+        """Return True while a debounced circuit analysis pass is queued."""
+        return self._analysis_timer.isActive()
+
+    def flush_circuit_analysis(self) -> bool:
+        """Run any pending debounced analysis immediately; return True if one ran."""
+        if not self._analysis_timer.isActive():
+            return False
+        self._analysis_timer.stop()
+        self._run_deferred_circuit_analysis()
+        return True
+
+    def _run_deferred_circuit_analysis(self) -> None:
+        """Evaluate circuit health gap beacons and power heatmap once edits settle."""
+        if not shiboken6.isValid(self):
+            return
+        if self._dragging_pieces:
+            self._analysis_timer.start()
+            return
+        self._sync_gap_indicator()
+        self._sync_power_overlay()
+        if self._power_overlay_enabled:
+            for item in self._piece_items.values():
+                item.update()
         self.viewport().update()
 
     def _sync_selection_state(self, *_args: object) -> None:
@@ -1049,18 +1260,22 @@ class TrackCanvas(QGraphicsView):
         self.viewport().update()
 
     def _on_theme_changed(self, *_args: object) -> None:
+        self._theme_tokens = self._theme_manager.get_tokens()
         self._rebuild_background_grid_brush()
         self._style_space_underlay_items()
         if self._ruler_overlay is not None:
-            tokens = self._theme_manager.get_tokens()
+            tokens = self._theme_tokens
             self._ruler_overlay.set_accent_color(tokens.get("accent_primary", DEFAULT_RULER_ACCENT))
         for item in self._piece_items.values():
             item.update()
         self.viewport().update()
 
     def _rebuild_background_grid_brush(self) -> None:
-        """Pre-render a tiled grid ``QPixmap`` brush once for GPU-accelerated background fills."""
-        tokens = self._theme_manager.get_tokens()
+        """Pre-render a tiled grid ``QPixmap`` brush once for GPU-accelerated background fills.
+
+        Only invoked when grid visibility, spacing or theme tokens change, never per frame.
+        """
+        tokens = self._theme_tokens
         bg_color = QColor(tokens.get("bg_canvas", "#0B0F19"))
         if not self._show_grid:
             self.setBackgroundBrush(QBrush(bg_color))
@@ -1103,7 +1318,7 @@ class TrackCanvas(QGraphicsView):
     def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
         painter.save()
         painter.fillRect(rect, self.backgroundBrush())
-        self._draw_origin_crosshair(painter, self._theme_manager.get_tokens())
+        self._draw_origin_crosshair(painter, self._theme_tokens)
         painter.restore()
 
     def _draw_origin_crosshair(self, painter: QPainter, tokens: dict[str, str]) -> None:
@@ -1143,7 +1358,7 @@ class TrackCanvas(QGraphicsView):
     @override
     def drawForeground(self, painter: QPainter, rect: QRectF) -> None:
         del rect
-        tokens = self._theme_manager.get_tokens()
+        tokens = self._theme_tokens
 
         ghost = self._engine.ghost_preview
         if ghost is not None:
@@ -1193,24 +1408,44 @@ class TrackCanvas(QGraphicsView):
         is_selected: bool,
         tokens: dict[str, str],
     ) -> None:
-        poly = _world_polygon_for_piece(piece, part_def)
+        """Build geometry for ``piece`` on the fly and paint it (non-item render path)."""
+        geometry = build_piece_render_geometry(piece, part_def)
+        open_terminals = self._engine.graph.get_open_terminals(piece.instance_id, part_def)
+        self.paint_piece_geometry(
+            painter,
+            piece.instance_id,
+            geometry,
+            tuple((float(t.world_pos[0]), float(t.world_pos[1])) for t in open_terminals),
+            is_selected=is_selected,
+            tokens=tokens,
+        )
+
+    def paint_piece_geometry(
+        self,
+        painter: QPainter,
+        instance_id: str,
+        geometry: PieceRenderGeometry,
+        open_terminal_positions: Sequence[tuple[float, float]],
+        *,
+        is_selected: bool,
+        tokens: dict[str, str],
+    ) -> None:
+        """Paint pre-built ``PieceRenderGeometry``. Pure: never invalidates scene state."""
+        poly = geometry.polygon
         if poly.isEmpty():
             return
 
         painter.save()
         # Layer 1: Roadbed boundary polygon (textured dark asphalt #2B2B2B + edge border)
-        asphalt_color = QColor("#2B2B2B")
         border_color = (
-            QColor(tokens.get("accent_electric", "#38BDF8")) if is_selected else QColor("#4B5563")
+            QColor(tokens.get("accent_electric", "#38BDF8")) if is_selected else _PIECE_BORDER_COLOR
         )
         border_width = 6.0 if is_selected else 2.5
-
-        painter.setBrush(QBrush(asphalt_color))
+        painter.setBrush(_ASPHALT_BRUSH)
         painter.setPen(QPen(border_color, border_width))
         painter.drawPolygon(poly)
 
         # Layer 3: Guide slot centerlines (#E5E7EB dashed) & metallic silver conductor rails
-        slots = part_def.get("slots", [])
         power_seg_map = (
             self._power_simulation.segment_map
             if (
@@ -1220,80 +1455,56 @@ class TrackCanvas(QGraphicsView):
             )
             else None
         )
-        if isinstance(slots, list):
-            rail_pen = QPen(QColor("#CBD5E1"), 2.4)
-            center_pen = QPen(QColor("#E5E7EB"), 2.6, Qt.PenStyle.DashLine)
-            for idx, slot in enumerate(slots):
-                if not isinstance(slot, dict):
-                    continue
-                slot_id = str(slot.get("slot_id") or f"SLOT_{idx}")
-                power_seg = (
-                    power_seg_map.get((piece.instance_id, slot_id))
-                    if power_seg_map is not None
-                    else None
-                )
-                center_pts, left_pts, right_pts = _sample_slot_polylines(slot, num_samples=48)
-                for rail_pts in (left_pts, right_pts):
-                    if len(rail_pts) >= 2:
-                        path = QPainterPath()
-                        first = piece.world_point(*rail_pts[0])
-                        path.moveTo(first[0], first[1])
-                        for lx, ly in rail_pts[1:]:
-                            wx, wy = piece.world_point(lx, ly)
-                            path.lineTo(wx, wy)
-                        painter.setBrush(Qt.BrushStyle.NoBrush)
-                        painter.setPen(rail_pen)
-                        painter.drawPath(path)
-
-                        if power_seg is not None:
-                            glow_color = QColor(power_seg.color_hex)
-                            halo_color = QColor(glow_color)
-                            halo_color.setAlpha(70)
-                            halo_pen = QPen(
-                                halo_color,
-                                14.0,
-                                Qt.PenStyle.SolidLine,
-                                Qt.PenCapStyle.RoundCap,
-                                Qt.PenJoinStyle.RoundJoin,
-                            )
-                            painter.setPen(halo_pen)
-                            painter.drawPath(path)
-
-                            core_color = QColor(glow_color)
-                            core_color.setAlpha(190)
-                            core_pen = QPen(
-                                core_color,
-                                7.0,
-                                Qt.PenStyle.SolidLine,
-                                Qt.PenCapStyle.RoundCap,
-                                Qt.PenJoinStyle.RoundJoin,
-                            )
-                            painter.setPen(core_pen)
-                            painter.drawPath(path)
-
-                if len(center_pts) >= 2:
-                    cpath = QPainterPath()
-                    first = piece.world_point(*center_pts[0])
-                    cpath.moveTo(first[0], first[1])
-                    for lx, ly in center_pts[1:]:
-                        wx, wy = piece.world_point(lx, ly)
-                        cpath.lineTo(wx, wy)
-                    painter.setBrush(Qt.BrushStyle.NoBrush)
-                    painter.setPen(center_pen)
-                    painter.drawPath(cpath)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        for slot in geometry.slots:
+            power_seg = (
+                power_seg_map.get((instance_id, slot.slot_id))
+                if power_seg_map is not None
+                else None
+            )
+            for path in slot.rail_paths:
+                painter.setPen(_RAIL_PEN)
+                painter.drawPath(path)
+                if power_seg is not None:
+                    glow_color = QColor(power_seg.color_hex)
+                    halo_color = QColor(glow_color)
+                    halo_color.setAlpha(70)
+                    painter.setPen(
+                        QPen(
+                            halo_color,
+                            14.0,
+                            Qt.PenStyle.SolidLine,
+                            Qt.PenCapStyle.RoundCap,
+                            Qt.PenJoinStyle.RoundJoin,
+                        )
+                    )
+                    painter.drawPath(path)
+                    core_color = QColor(glow_color)
+                    core_color.setAlpha(190)
+                    painter.setPen(
+                        QPen(
+                            core_color,
+                            7.0,
+                            Qt.PenStyle.SolidLine,
+                            Qt.PenCapStyle.RoundCap,
+                            Qt.PenJoinStyle.RoundJoin,
+                        )
+                    )
+                    painter.drawPath(path)
+            if slot.center_path is not None:
+                painter.setPen(_CENTER_PEN)
+                painter.drawPath(slot.center_path)
 
         # Layer 2: Open discrete SlotTerminal pins only (never roadbed centers / port origins)
-        open_terminals = self._engine.graph.get_open_terminals(piece.instance_id, part_def)
-        if open_terminals:
+        if open_terminal_positions:
             pin_radius = 6.0
-            painter.setBrush(QBrush(QColor("#38BDF8")))
+            painter.setBrush(_TERMINAL_PIN_BRUSH)
             painter.setPen(Qt.PenStyle.NoPen)
-            for term in open_terminals:
-                tx, ty = term.world_pos
+            for tx, ty in open_terminal_positions:
                 painter.drawEllipse(QPointF(tx, ty), pin_radius, pin_radius)
 
         # Space boundary overhang warning highlight
-        if piece.instance_id in self._overhanging_piece_ids:
+        if instance_id in self._overhanging_piece_ids:
             warn_fill = QColor("#EF4444")
             warn_fill.setAlpha(95)
             painter.setBrush(QBrush(warn_fill))
