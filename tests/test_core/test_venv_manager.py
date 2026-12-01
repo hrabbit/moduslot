@@ -1,4 +1,4 @@
-"""Unit tests for slotforge.core.venv_manager (VenvManager)."""
+"""Unit tests for moduslot.core.venv_manager (VenvManager)."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from slotforge.core import paths
-from slotforge.core.venv_manager import (
+from moduslot.core import paths
+from moduslot.core.venv_manager import (
     VenvManager,
     get_venv_manager,
     reset_venv_manager,
@@ -18,7 +18,7 @@ from slotforge.core.venv_manager import (
 
 
 def test_venv_dir_uses_isolated_runtime_root(isolated_runtime_root: Path) -> None:
-    """Default VenvManager resolves ~/.slotforge/venv under the active runtime root."""
+    """Default VenvManager resolves ~/.moduslot/venv under the active runtime root."""
     mgr = VenvManager()
     assert mgr.venv_dir == isolated_runtime_root / "venv"
     assert paths.get_venv_dir() == isolated_runtime_root / "venv"
@@ -30,7 +30,7 @@ def test_ensure_venv_creates_once_and_reuses_existing(tmp_path: Path) -> None:
     venv_root = tmp_path / "venv"
     mgr = VenvManager(venv_dir=venv_root)
 
-    with patch("slotforge.core.venv_manager.venv.EnvBuilder") as mock_builder_cls:
+    with patch("moduslot.core.venv_manager.venv.EnvBuilder") as mock_builder_cls:
         mock_builder = MagicMock()
         mock_builder_cls.return_value = mock_builder
 
@@ -54,7 +54,7 @@ def test_ensure_venv_creates_once_and_reuses_existing(tmp_path: Path) -> None:
 def test_windows_paths_branch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Windows platform resolves Scripts/python.exe and Lib/site-packages."""
     mgr = VenvManager(venv_dir=tmp_path / "venv")
-    monkeypatch.setattr("slotforge.core.venv_manager.sys.platform", "win32")
+    monkeypatch.setattr("moduslot.core.venv_manager.sys.platform", "win32")
     assert mgr.get_python_executable() == tmp_path / "venv" / "Scripts" / "python.exe"
     assert mgr.get_site_packages_dir() == tmp_path / "venv" / "Lib" / "site-packages"
 
@@ -89,7 +89,7 @@ def test_get_site_packages_and_mount_into_sys_path(
     isolated_sys_path = list(sys.path)
     monkeypatch.setattr(sys, "path", isolated_sys_path)
 
-    with patch("slotforge.core.venv_manager.site.addsitedir") as mock_addsitedir:
+    with patch("moduslot.core.venv_manager.site.addsitedir") as mock_addsitedir:
         mock_addsitedir.side_effect = lambda p: isolated_sys_path.append(p)
         assert mgr.mount_site_packages() is True
         assert str(preferred.resolve()) in isolated_sys_path
@@ -116,7 +116,7 @@ def test_install_requirements_and_requirements_file_success(tmp_path: Path) -> N
     mock_result = subprocess.CompletedProcess(
         args=[], returncode=0, stdout="Successfully installed foo", stderr=""
     )
-    with patch("slotforge.core.venv_manager.subprocess.run", return_value=mock_result) as mock_run:
+    with patch("moduslot.core.venv_manager.subprocess.run", return_value=mock_result) as mock_run:
         assert mgr.install_requirements(["foo>=1.0", " bar "]) is True
         mock_run.assert_called_once_with(
             [str(python_exe), "-m", "pip", "install", "foo>=1.0", "bar"],
@@ -128,7 +128,7 @@ def test_install_requirements_and_requirements_file_success(tmp_path: Path) -> N
 
     req_file = tmp_path / "requirements.txt"
     req_file.write_text("baz==2.0.0\n", encoding="utf-8")
-    with patch("slotforge.core.venv_manager.subprocess.run", return_value=mock_result) as mock_run:
+    with patch("moduslot.core.venv_manager.subprocess.run", return_value=mock_result) as mock_run:
         assert mgr.install_requirements_file(req_file) is True
         mock_run.assert_called_once_with(
             [str(python_exe), "-m", "pip", "install", "-r", str(req_file)],
@@ -155,19 +155,19 @@ def test_install_requirements_failure_containment(tmp_path: Path) -> None:
     fail_result = subprocess.CompletedProcess(
         args=[], returncode=1, stdout="", stderr="ERROR: No matching distribution found"
     )
-    with patch("slotforge.core.venv_manager.subprocess.run", return_value=fail_result):
+    with patch("moduslot.core.venv_manager.subprocess.run", return_value=fail_result):
         assert mgr.install_requirements(["nonexistent-pkg-xyz"]) is False
 
     # 2. Subprocess timeout
     with patch(
-        "slotforge.core.venv_manager.subprocess.run",
+        "moduslot.core.venv_manager.subprocess.run",
         side_effect=subprocess.TimeoutExpired(cmd="pip", timeout=5),
     ):
         assert mgr.install_requirements(["slow-pkg"]) is False
 
     # 3. Unexpected OSError
     with patch(
-        "slotforge.core.venv_manager.subprocess.run",
+        "moduslot.core.venv_manager.subprocess.run",
         side_effect=OSError("permission denied"),
     ):
         assert mgr.install_requirements(["broken-env-pkg"]) is False

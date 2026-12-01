@@ -1,4 +1,4 @@
-"""Scalextric ARC PRO headless BLE hardware bridge module for SlotForge."""
+"""Scalextric ARC PRO headless BLE hardware bridge module for ModuSlot."""
 
 from __future__ import annotations
 

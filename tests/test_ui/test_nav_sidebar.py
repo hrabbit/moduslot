@@ -1,4 +1,4 @@
-"""Unit and UI tests for slotforge.ui.widgets.nav_sidebar."""
+"""Unit and UI tests for moduslot.ui.widgets.nav_sidebar."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from pytestqt.qtbot import QtBot
 
-from slotforge.ui.widgets.nav_sidebar import (
+from moduslot.ui.widgets.nav_sidebar import (
     ACTIVE_STRIP_COLOR,
     SIDEBAR_WIDTH_PX,
     NavSidebar,
@@ -19,7 +19,7 @@ def test_nav_sidebar_registration_selection_and_active_style(
     tmp_path,
 ) -> None:
     """NavSidebar registers buttons, emits module_selected, and applies 3px active strip."""
-    from slotforge.core.theme import get_theme_manager
+    from moduslot.core.theme import get_theme_manager
 
     get_theme_manager().apply_theme("Modern", "Dark")
     sidebar = NavSidebar()
@@ -123,7 +123,7 @@ def test_nav_sidebar_auto_pins_dashboard_and_updates_visibility(qtbot: QtBot) ->
 
 def test_nav_sidebar_procedural_svg_icons_and_theme_refresh(qtbot: QtBot) -> None:
     """NavSidebar loads procedural SVG icons for modules and preferences and refreshes on theme."""
-    from slotforge.core.theme import get_theme_manager
+    from moduslot.core.theme import get_theme_manager
 
     theme_mgr = get_theme_manager()
     theme_mgr.apply_theme("Modern", "Dark")

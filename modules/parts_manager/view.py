@@ -49,11 +49,11 @@ from modules.parts_manager.dock import PartsSpecificationsDock
 from modules.parts_manager.engine import PartsManagerEngine
 from modules.parts_manager.exporters.pdf_exporter import export_part_to_pdf
 from modules.parts_manager.geometry import geometry_from_dict
-from slotforge.core.logger import get_logger
-from slotforge.core.theme import ThemeManager, get_theme_manager
-from slotforge.modules.base import BaseView
-from slotforge.services.event_bus import EventBus
-from slotforge.ui.icons import get_icon_manager
+from moduslot.core.logger import get_logger
+from moduslot.core.theme import ThemeManager, get_theme_manager
+from moduslot.modules.base import BaseView
+from moduslot.services.event_bus import EventBus
+from moduslot.ui.icons import get_icon_manager
 
 _logger = get_logger("modules.parts_manager.view")
 
@@ -1310,7 +1310,7 @@ class PartsManagerView(BaseView):
         self.action_validate_part.setProperty("sf_icon_name", "validate_schema")
         self.action_validate_part.triggered.connect(self.validate_selected_part)
 
-        self.action_export_part = QAction("Export as SlotForge part...", self)
+        self.action_export_part = QAction("Export as ModuSlot part...", self)
         self.action_export_part.setProperty("sf_icon_name", "file_export")
         self.action_export_part.triggered.connect(self.export_selected_part_sheet)
         self.action_export_sheet = self.action_export_part
@@ -2103,7 +2103,7 @@ class PartsManagerView(BaseView):
         return errors
 
     def open_user_catalog_folder(self) -> str:
-        """Ensure ``~/.slotforge/catalog/`` exists and open it in the system file manager."""
+        """Ensure ``~/.moduslot/catalog/`` exists and open it in the system file manager."""
         catalog_dir = self._parts_engine.ensure_user_catalog_directories()
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(catalog_dir)))
         return str(catalog_dir)
@@ -2125,7 +2125,7 @@ class PartsManagerView(BaseView):
 
         import json
 
-        from slotforge.core import paths
+        from moduslot.core import paths
 
         part_id = str(self._selected_part.get("id", "part")).replace(":", "_")
         export_dir = paths.get_documents_dir() / "parts_sheets"

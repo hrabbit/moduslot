@@ -14,7 +14,7 @@ from modules.track_designer.models import (
     PlacedPiece,
     TrackCircuitGraph,
 )
-from slotforge.core.config import ConfigManager, get_config_manager
+from moduslot.core.config import ConfigManager, get_config_manager
 
 DEFAULT_TOLERANCE_MODE = "dynamic"
 DEFAULT_SLOP_PER_PIECE_MM = 2.0

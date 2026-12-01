@@ -11,7 +11,7 @@ from pytestqt.qtbot import QtBot
 
 from modules.parts_manager.engine import PartsManagerEngine
 from modules.parts_manager.view import Blueprint2DCanvas, Blueprint3DCanvas, PartsManagerView
-from slotforge.core.theme import ThemeManager
+from moduslot.core.theme import ThemeManager
 
 
 def test_bezier_2d_paths_have_full_opacity_and_solid_rail_pen(
@@ -19,7 +19,7 @@ def test_bezier_2d_paths_have_full_opacity_and_solid_rail_pen(
     isolated_runtime_root: Path,
 ) -> None:
     """2D Bézier slots compile into continuous paths with full opacity and solid rail pens."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     engine = PartsManagerEngine()
     engine.reload_catalog()
 
@@ -64,7 +64,7 @@ def test_bezier_3d_extrusion_geometry_and_full_opacity_pens(
     isolated_runtime_root: Path,
 ) -> None:
     """3D extrusion produces valid finite geometry for Bézier slots with full-opacity pens."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     engine = PartsManagerEngine()
     engine.reload_catalog()
 
@@ -104,7 +104,7 @@ def test_bezier_straight_and_arc_parts_render_uniformly_in_2d_and_3d(
     isolated_runtime_root: Path,
 ) -> None:
     """Straight, arc, and Bézier parts render cleanly in both 2D and 3D across themes."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     theme_mgr = ThemeManager()
     theme_mgr.apply_theme("Modern Dark", app=qapp)
 

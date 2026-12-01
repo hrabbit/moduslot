@@ -10,11 +10,11 @@ from PySide6.QtCore import QObject, Signal
 from modules.scalextric_arc_pro.bluetooth_manager import BluetoothAdapterChecker
 from modules.scalextric_arc_pro.service import ArcProService
 from modules.scalextric_arc_pro.storage import MODULE_ID, DeviceRepository
-from slotforge.core.config import ConfigManager, get_config_manager
-from slotforge.modules.base import BaseEngine
-from slotforge.services.db import DatabaseManager, get_db_manager
-from slotforge.services.event_bus import EventBus
-from slotforge.services.mqtt_service import MqttService, get_mqtt_service
+from moduslot.core.config import ConfigManager, get_config_manager
+from moduslot.modules.base import BaseEngine
+from moduslot.services.db import DatabaseManager, get_db_manager
+from moduslot.services.event_bus import EventBus
+from moduslot.services.mqtt_service import MqttService, get_mqtt_service
 
 AUTOSTART_CONFIG_KEY = "autostart"
 DEFAULT_ARC_PRO_CONFIG: dict[str, Any] = {

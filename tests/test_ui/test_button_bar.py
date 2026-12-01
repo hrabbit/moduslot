@@ -1,4 +1,4 @@
-"""Comprehensive unit and UI tests for slotforge.ui.button_bar and module toolbar actions."""
+"""Comprehensive unit and UI tests for moduslot.ui.button_bar and module toolbar actions."""
 
 from __future__ import annotations
 
@@ -9,12 +9,12 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QToolBar, QToolButton, QWidget
 from pytestqt.qtbot import QtBot
 
-from slotforge.core.theme import ThemeManager
-from slotforge.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata
-from slotforge.modules.loader import ModuleManager
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
-from slotforge.ui.button_bar import (
+from moduslot.core.theme import ThemeManager
+from moduslot.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata
+from moduslot.modules.loader import ModuleManager
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
+from moduslot.ui.button_bar import (
     BUTTON_BAR_HEIGHT_PX,
     ActionButtonBar,
     SegmentedButtonGroup,
@@ -22,7 +22,7 @@ from slotforge.ui.button_bar import (
     SFSegmentedButtonGroup,
     make_toolbar_separator,
 )
-from slotforge.ui.icons import IconManager
+from moduslot.ui.icons import IconManager
 
 
 def test_sf_button_bar_native_toolbar_properties_and_lifecycle(qtbot: QtBot) -> None:
@@ -252,7 +252,7 @@ def test_all_core_modules_contribute_valid_toolbar_actions(
     isolated_runtime_root: Path,
 ) -> None:
     """Both core bundled modules expose their expected structured toolbar actions."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     bus = EventBus()
     db_mgr = DatabaseManager()
     mod_mgr = ModuleManager(event_bus=bus, db_manager=db_mgr)
@@ -296,7 +296,7 @@ def test_all_core_modules_contribute_valid_toolbar_actions(
         btn_3d.click()
         assert btn_3d.isChecked() and not btn_2d.isChecked() and not btn_split.isChecked()
 
-        # Exercise relocated Export as SlotForge part action via get_menu_actions()
+        # Exercise relocated Export as ModuSlot part action via get_menu_actions()
         file_actions = parts_mod.get_menu_actions()["File"]
         file_actions[1].trigger()
         bar.set_actions(parts_items)

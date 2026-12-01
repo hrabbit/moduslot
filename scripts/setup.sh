@@ -27,7 +27,7 @@ echo "Creating virtual environment at ${REPO_ROOT}/.venv ..."
 VENV_PYTHON="${REPO_ROOT}/.venv/bin/python"
 VENV_PIP="${REPO_ROOT}/.venv/bin/pip"
 
-echo "Upgrading pip and installing SlotForge in editable mode with dev dependencies..."
+echo "Upgrading pip and installing ModuSlot in editable mode with dev dependencies..."
 "${VENV_PYTHON}" -m pip install --upgrade pip
 "${VENV_PIP}" install -e ".[dev]"
 
@@ -35,4 +35,4 @@ echo "Running pre-flight quality verification (ruff & pytest)..."
 "${REPO_ROOT}/.venv/bin/ruff" check .
 "${REPO_ROOT}/.venv/bin/pytest" --cov=src --cov=modules --cov-report=term-missing --cov-report=html:htmlcov --cov-fail-under=90
 
-echo "SlotForge environment setup complete. Activate with: source .venv/bin/activate"
+echo "ModuSlot environment setup complete. Activate with: source .venv/bin/activate"

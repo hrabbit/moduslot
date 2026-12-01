@@ -1,4 +1,4 @@
-"""Unit tests for slotforge.services.db."""
+"""Unit tests for moduslot.services.db."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from slotforge.core import paths
-from slotforge.services.db import (
+from moduslot.core import paths
+from moduslot.services.db import (
     DEFAULT_BUSY_TIMEOUT_MS,
     DatabaseManager,
     get_db_manager,

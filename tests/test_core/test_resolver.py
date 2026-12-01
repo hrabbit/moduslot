@@ -1,4 +1,4 @@
-"""Unit tests for slotforge.core.resolver (SemVer DependencyResolver)."""
+"""Unit tests for moduslot.core.resolver (SemVer DependencyResolver)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from slotforge.core.resolver import (
+from moduslot.core.resolver import (
     DependencyResolver,
     parse_dependency_spec,
     parse_version,

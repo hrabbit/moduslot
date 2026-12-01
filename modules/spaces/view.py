@@ -16,8 +16,8 @@ from modules.spaces.exporters.pdf_exporter import SpaceBlueprintPdfExporter
 from modules.spaces.models import SpaceDocument
 from modules.spaces.properties_dock import SpacePropertiesDock
 from modules.spaces.widgets.status_area_badge import SpacesAreaStatusWidget
-from slotforge.modules.base import BaseView
-from slotforge.services.event_bus import EventBus, get_event_bus
+from moduslot.modules.base import BaseView
+from moduslot.services.event_bus import EventBus, get_event_bus
 
 
 class SpacesView(BaseView):
@@ -310,7 +310,7 @@ class SpacesView(BaseView):
             self,
             "Open Space",
             start_dir,
-            "SlotForge Spaces (*.json)",
+            "ModuSlot Spaces (*.msspace *.json *.sfspace);;All Files (*)",
         )
         if file_path:
             self.load_document(Path(file_path))
@@ -324,17 +324,17 @@ class SpacesView(BaseView):
 
     def save_space_as(self) -> None:
         """Prompt for a destination path and save the active space document."""
-        start_dir = str(self._spaces_engine.get_spaces_dir() / f"{self.document.name}.json")
+        start_dir = str(self._spaces_engine.get_spaces_dir() / f"{self.document.name}.msspace")
         file_path, _ = QFileDialog.getSaveFileName(
             self,
             "Save Space As",
             start_dir,
-            "SlotForge Spaces (*.json)",
+            "ModuSlot Spaces (*.msspace *.json);;All Files (*)",
         )
         if file_path:
             target = Path(file_path)
-            if target.suffix.lower() != ".json":
-                target = target.with_suffix(".json")
+            if target.suffix.lower() not in {".msspace", ".json"}:
+                target = target.with_suffix(".msspace")
             self.save_document(target)
 
     def _on_new_space(self) -> None:

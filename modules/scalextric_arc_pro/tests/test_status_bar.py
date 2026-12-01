@@ -11,7 +11,7 @@ from modules.scalextric_arc_pro.status_bar_widget import (
     LED_COLOR_RED,
     ArcProStatusBarWidget,
 )
-from slotforge.services.event_bus import EventBus
+from moduslot.services.event_bus import EventBus
 
 
 def test_status_bar_led_transitions_and_tooltips(qtbot) -> None:

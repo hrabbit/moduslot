@@ -27,8 +27,8 @@ from PySide6.QtWidgets import (
 
 from modules.scalextric_arc_pro.service import ARC_PRO_SERVICE_UUID, FIRMWARE_REV_CHAR_UUID
 from modules.scalextric_arc_pro.storage import DeviceRepository, normalize_mac_address
-from slotforge.core.logger import get_logger
-from slotforge.services.event_bus import EventBus, get_event_bus
+from moduslot.core.logger import get_logger
+from moduslot.services.event_bus import EventBus, get_event_bus
 
 _logger = get_logger("modules.scalextric_arc_pro.scan_dialog")
 

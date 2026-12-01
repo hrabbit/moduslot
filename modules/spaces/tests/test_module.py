@@ -13,11 +13,11 @@ from modules.spaces.geometry import Point2D
 from modules.spaces.module import SpacesModule, SpacesSummaryCard
 from modules.spaces.preferences_widget import SpacesPreferencesWidget
 from modules.spaces.view import SpacesView
-from slotforge.core.config import ConfigManager
-from slotforge.modules.base import ModuleMetadata
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
-from slotforge.ui.button_bar import SFSegmentedButtonGroup
+from moduslot.core.config import ConfigManager
+from moduslot.modules.base import ModuleMetadata
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
+from moduslot.ui.button_bar import SFSegmentedButtonGroup
 
 
 def test_spaces_module_lifecycle_toolbar_menus_and_preferences(
@@ -183,23 +183,26 @@ def test_spaces_view_dock_apply_grid_snap_and_file_dialogs(
         assert mod.view.document.segments[seg.id].is_curve is True
 
         # File dialog save/open/export via monkeypatched QFileDialog
-        target_json = isolated_runtime_root / "documents" / "spaces" / "dialog_test"
+        target_space = isolated_runtime_root / "documents" / "spaces" / "dialog_test"
         monkeypatch.setattr(
             QFileDialog,
             "getSaveFileName",
-            lambda *_a, **_kw: (str(target_json), "SlotForge Spaces (*.json)"),
+            lambda *_a, **_kw: (str(target_space), "ModuSlot Spaces (*.msspace *.json)"),
         )
         mod.view._on_save_space()
-        expected_json = target_json.with_suffix(".json")
-        assert expected_json.is_file()
-        assert mod.view.current_file_path == expected_json
+        expected_space = target_space.with_suffix(".msspace")
+        assert expected_space.is_file()
+        assert mod.view.current_file_path == expected_space
         # Second save writes directly without dialog
         mod.view._on_save_space()
 
         monkeypatch.setattr(
             QFileDialog,
             "getOpenFileName",
-            lambda *_a, **_kw: (str(expected_json), "SlotForge Spaces (*.json)"),
+            lambda *_a, **_kw: (
+                str(expected_space),
+                "ModuSlot Spaces (*.msspace *.json *.sfspace)",
+            ),
         )
         mod.view._on_open_space_dialog()
         assert len(mod.view.document.handles) == 2

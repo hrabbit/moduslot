@@ -1,11 +1,11 @@
-"""Unit tests for slotforge.services.event_bus."""
+"""Unit tests for moduslot.services.event_bus."""
 
 from __future__ import annotations
 
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
-from slotforge.services.event_bus import EventBus, get_event_bus, reset_event_bus
+from moduslot.services.event_bus import EventBus, get_event_bus, reset_event_bus
 
 
 def test_event_bus_signals_and_payloads(qapp: QApplication, qtbot: QtBot) -> None:

@@ -1,4 +1,4 @@
-"""Unit tests for SlotForgeApplication lifecycle, crash hooks, and safe shutdown."""
+"""Unit tests for ModuSlotApplication lifecycle, crash hooks, and safe shutdown."""
 
 from __future__ import annotations
 
@@ -9,38 +9,38 @@ from unittest.mock import MagicMock, patch
 
 from PySide6.QtWidgets import QApplication
 
-from slotforge import __version__
-from slotforge.core.app import (
+from moduslot import __version__
+from moduslot.core.app import (
     APP_NAME,
     APP_VERSION,
     ORG_NAME,
-    SlotForgeApplication,
+    ModuSlotApplication,
     configure_application_metadata,
     flush_log_handlers,
     perform_safe_shutdown,
 )
-from slotforge.core.logger import ROOT_LOGGER_NAME, setup_logging
-from slotforge.services.event_bus import EventBus
+from moduslot.core.logger import ROOT_LOGGER_NAME, setup_logging
+from moduslot.services.event_bus import EventBus
 
 
 def test_configure_application_metadata(qapp: QApplication) -> None:
-    """configure_application_metadata applies SlotForge name, version, and organization."""
+    """configure_application_metadata applies ModuSlot name, version, and organization."""
     configure_application_metadata(qapp)
-    assert qapp.applicationName() == APP_NAME == "SlotForge"
+    assert qapp.applicationName() == APP_NAME == "ModuSlot"
     assert qapp.applicationVersion() == APP_VERSION == __version__ == "1.2.0"
-    assert qapp.organizationName() == ORG_NAME == "SlotForge"
+    assert qapp.organizationName() == ORG_NAME == "ModuSlot"
 
 
-def test_slotforge_application_metadata_and_hooks(
+def test_moduslot_application_metadata_and_hooks(
     qapp: QApplication,
     isolated_runtime_root: Path,
 ) -> None:
-    """SlotForgeApplication sets metadata and installs/restores sys.excepthook."""
-    assert isolated_runtime_root.name == ".slotforge"
-    assert isinstance(qapp, SlotForgeApplication)
-    assert qapp.applicationName() == "SlotForge"
+    """ModuSlotApplication sets metadata and installs/restores sys.excepthook."""
+    assert isolated_runtime_root.name == ".moduslot"
+    assert isinstance(qapp, ModuSlotApplication)
+    assert qapp.applicationName() == "ModuSlot"
     assert qapp.applicationVersion() == "1.2.0"
-    assert qapp.organizationName() == "SlotForge"
+    assert qapp.organizationName() == "ModuSlot"
 
     qapp.install_exception_hook()
     assert sys.excepthook == qapp.handle_exception
@@ -57,7 +57,7 @@ def test_uncaught_exception_logs_and_emits_toast_when_gui_ready(
     isolated_runtime_root: Path,
 ) -> None:
     """Unhandled exceptions log to file and emit an error toast when EventBus is bound."""
-    assert isinstance(qapp, SlotForgeApplication)
+    assert isinstance(qapp, ModuSlotApplication)
     setup_logging(logging.INFO)
     bus = EventBus()
     toasts: list[tuple[str, str, str]] = []
@@ -89,7 +89,7 @@ def test_uncaught_exception_logs_and_emits_toast_when_gui_ready(
         assert len(toasts) == 1
         assert toasts[0] == ("Unhandled Error", "boom in gui", "error")
 
-        log_text = (isolated_runtime_root / "logs" / "slotforge.log").read_text(encoding="utf-8")
+        log_text = (isolated_runtime_root / "logs" / "moduslot.log").read_text(encoding="utf-8")
         assert "pre-gui crash" in log_text
         assert "boom in gui" in log_text
     finally:
@@ -102,8 +102,8 @@ def test_keyboard_interrupt_delegates_to_default_excepthook(
     isolated_runtime_root: Path,
 ) -> None:
     """KeyboardInterrupt bypasses toast/error logging and delegates to sys.__excepthook__."""
-    assert isolated_runtime_root.name == ".slotforge"
-    assert isinstance(qapp, SlotForgeApplication)
+    assert isolated_runtime_root.name == ".moduslot"
+    assert isinstance(qapp, ModuSlotApplication)
     with patch.object(sys, "__excepthook__") as mock_default_hook:
         exc = KeyboardInterrupt()
         qapp.handle_exception(KeyboardInterrupt, exc, None)
@@ -115,8 +115,8 @@ def test_safe_shutdown_executes_in_strict_order_and_is_idempotent(
     isolated_runtime_root: Path,
 ) -> None:
     """safe_shutdown tears down modules, MQTT, DB, and flushes logs in order once."""
-    assert isolated_runtime_root.name == ".slotforge"
-    assert isinstance(qapp, SlotForgeApplication)
+    assert isolated_runtime_root.name == ".moduslot"
+    assert isinstance(qapp, ModuSlotApplication)
     setup_logging(logging.INFO)
     call_order: list[str] = []
 
@@ -145,7 +145,7 @@ def test_safe_shutdown_executes_in_strict_order_and_is_idempotent(
         )
 
         original_flush = flush_log_handlers
-        with patch("slotforge.core.app.flush_log_handlers") as mock_flush:
+        with patch("moduslot.core.app.flush_log_handlers") as mock_flush:
             mock_flush.side_effect = lambda: (call_order.append("logs"), original_flush())
             qapp.safe_shutdown()
             qapp.safe_shutdown()  # Idempotent second call
@@ -174,8 +174,8 @@ def test_perform_safe_shutdown_uses_singletons_and_flushes_handlers(
     assert len(root_logger.handlers) > 0
 
     perform_safe_shutdown()
-    log_text = (isolated_runtime_root / "logs" / "slotforge.log").read_text(encoding="utf-8")
-    assert "Starting SlotForge safe shutdown sequence." in log_text
+    log_text = (isolated_runtime_root / "logs" / "moduslot.log").read_text(encoding="utf-8")
+    assert "Starting ModuSlot safe shutdown sequence." in log_text
 
 
 def test_shutdown_alias_and_close_plus_about_to_quit_are_idempotent(
@@ -183,7 +183,7 @@ def test_shutdown_alias_and_close_plus_about_to_quit_are_idempotent(
     isolated_runtime_root: Path,
 ) -> None:
     """Repeated app.shutdown() and closeEvent + aboutToQuit log shutdown exactly once."""
-    assert isinstance(qapp, SlotForgeApplication)
+    assert isinstance(qapp, ModuSlotApplication)
     setup_logging(logging.INFO)
 
     mock_modules = MagicMock()
@@ -214,8 +214,8 @@ def test_shutdown_alias_and_close_plus_about_to_quit_are_idempotent(
         mock_mqtt.stop.assert_called_once()
         mock_db.close_all.assert_called_once()
 
-        log_text = (isolated_runtime_root / "logs" / "slotforge.log").read_text(encoding="utf-8")
-        assert log_text.count("Starting SlotForge safe shutdown sequence.") == 1
+        log_text = (isolated_runtime_root / "logs" / "moduslot.log").read_text(encoding="utf-8")
+        assert log_text.count("Starting ModuSlot safe shutdown sequence.") == 1
     finally:
         (
             qapp._shutting_down,

@@ -1,1 +1,1 @@
-"""SlotForge Track Designer module package."""
+"""ModuSlot Track Designer module package."""

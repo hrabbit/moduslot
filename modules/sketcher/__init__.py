@@ -1,1 +1,1 @@
-"""SlotForge Track Sketcher module."""
+"""ModuSlot Track Sketcher module."""

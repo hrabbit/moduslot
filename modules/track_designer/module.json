@@ -3,7 +3,7 @@
   "name": "Track Designer",
   "version": "1.0.0",
   "description": "Interactive 2D CAD slot car circuit layout planner with magnetic snapping and procedural geometry.",
-  "author": "SlotForge Team",
+  "author": "ModuSlot Team",
   "icon": "track_designer",
   "entry_point": "modules.track_designer.module:TrackDesignerModule",
   "dependencies": [

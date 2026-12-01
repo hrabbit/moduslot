@@ -1,4 +1,4 @@
-"""Unit and integration tests for slotforge.services.embedded_broker."""
+"""Unit and integration tests for moduslot.services.embedded_broker."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import time
 import paho.mqtt.client as mqtt
 import pytest
 
-from slotforge.services.embedded_broker import (
+from moduslot.services.embedded_broker import (
     EmbeddedMqttBroker,
     encode_remaining_length,
     topic_matches,
@@ -26,21 +26,21 @@ def _find_free_port() -> int:
 def test_topic_matches_exact_and_wildcards() -> None:
     """topic_matches supports exact matches, '+' single-level, and '#' multi-level wildcards."""
     # Exact match
-    assert topic_matches("slotforge/lane/1", "slotforge/lane/1") is True
-    assert topic_matches("slotforge/lane/1", "slotforge/lane/2") is False
-    assert topic_matches("slotforge/lane", "slotforge/lane/1") is False
+    assert topic_matches("moduslot/lane/1", "moduslot/lane/1") is True
+    assert topic_matches("moduslot/lane/1", "moduslot/lane/2") is False
+    assert topic_matches("moduslot/lane", "moduslot/lane/1") is False
 
     # Single-level wildcard '+'
-    assert topic_matches("slotforge/+/lap", "slotforge/lane1/lap") is True
-    assert topic_matches("slotforge/+/lap", "slotforge/lane2/lap") is True
-    assert topic_matches("slotforge/+/lap", "slotforge/lane1/sector/lap") is False
+    assert topic_matches("moduslot/+/lap", "moduslot/lane1/lap") is True
+    assert topic_matches("moduslot/+/lap", "moduslot/lane2/lap") is True
+    assert topic_matches("moduslot/+/lap", "moduslot/lane1/sector/lap") is False
     assert topic_matches("+/+/+", "a/b/c") is True
 
     # Multi-level wildcard '#'
     assert topic_matches("#", "any/topic/here") is True
-    assert topic_matches("slotforge/#", "slotforge/a/b/c") is True
-    assert topic_matches("slotforge/hardware/#", "slotforge/hardware") is True
-    assert topic_matches("slotforge/hardware/#", "slotforge/other") is False
+    assert topic_matches("moduslot/#", "moduslot/a/b/c") is True
+    assert topic_matches("moduslot/hardware/#", "moduslot/hardware") is True
+    assert topic_matches("moduslot/hardware/#", "moduslot/other") is False
 
     # Invalid/edge cases
     assert topic_matches("", "a/b") is False
@@ -175,14 +175,14 @@ def test_broker_pubsub_wildcards_qos_retained_unsubscribe_and_ping() -> None:
         assert pub_connected.wait(timeout=3.0)
 
         # Publish a retained message before subscribing to that topic
-        info_ret = publisher.publish("slotforge/state", "READY", qos=1, retain=True)
+        info_ret = publisher.publish("moduslot/state", "READY", qos=1, retain=True)
         info_ret.wait_for_publish(timeout=2.0)
 
         # Subscribe with exact, '+', and '#' filters
         subscriber.subscribe(
             [
-                ("slotforge/state", 1),
-                ("slotforge/lane/+/lap", 1),
+                ("moduslot/state", 1),
+                ("moduslot/lane/+/lap", 1),
                 ("telemetry/#", 0),
             ]
         )
@@ -192,10 +192,10 @@ def test_broker_pubsub_wildcards_qos_retained_unsubscribe_and_ping() -> None:
         deadline = time.monotonic() + 2.0
         while len(received) < 1 and time.monotonic() < deadline:
             time.sleep(0.02)
-        assert ("slotforge/state", "READY", 1, True) in received
+        assert ("moduslot/state", "READY", 1, True) in received
 
         # Publish QoS 1 matching '+' wildcard
-        info_q1 = publisher.publish("slotforge/lane/3/lap", "4.215", qos=1)
+        info_q1 = publisher.publish("moduslot/lane/3/lap", "4.215", qos=1)
         info_q1.wait_for_publish(timeout=2.0)
 
         # Publish QoS 0 matching '#' wildcard
@@ -210,7 +210,7 @@ def test_broker_pubsub_wildcards_qos_retained_unsubscribe_and_ping() -> None:
             time.sleep(0.02)
 
         topics_payloads = [(t, p) for t, p, _q, _r in received]
-        assert ("slotforge/lane/3/lap", "4.215") in topics_payloads
+        assert ("moduslot/lane/3/lap", "4.215") in topics_payloads
         assert ("telemetry/power/volts", "14.2") in topics_payloads
         assert all(t != "unrelated/topic" for t, _p in topics_payloads)
 
@@ -224,7 +224,7 @@ def test_broker_pubsub_wildcards_qos_retained_unsubscribe_and_ping() -> None:
         assert len(received) == count_before
 
         # Clear retained message with empty payload
-        publisher.publish("slotforge/state", "", qos=0, retain=True)
+        publisher.publish("moduslot/state", "", qos=0, retain=True)
         time.sleep(0.1)
 
         # Raw PINGREQ -> PINGRESP verification over TCP

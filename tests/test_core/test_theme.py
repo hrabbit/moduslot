@@ -1,4 +1,4 @@
-"""Unit tests for slotforge.core.theme (dual style/palette engine & OS mode detection)."""
+"""Unit tests for moduslot.core.theme (dual style/palette engine & OS mode detection)."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication
 
-from slotforge.core import paths
-from slotforge.core.theme import (
+from moduslot.core import paths
+from moduslot.core.theme import (
     DEFAULT_COLOR_MODE,
     DEFAULT_STYLE,
     ThemeManager,
@@ -24,7 +24,7 @@ from slotforge.core.theme import (
 
 def test_builtin_styles_palettes_and_decluttered_qss(isolated_runtime_root: Path) -> None:
     """Built-in Modern style and Dark/Light/High Contrast palettes compile with de-cluttered QSS."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     manager = ThemeManager()
 
     assert manager.get_available_styles() == [DEFAULT_STYLE]
@@ -113,11 +113,11 @@ def test_system_color_scheme_reactive_listener(
     isolated_runtime_root: Path,
 ) -> None:
     """ThemeManager re-applies stylesheet on OS colorSchemeChanged only in System mode."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     active_scheme = {"value": Qt.ColorScheme.Dark}
 
     monkeypatch.setattr(
-        "slotforge.core.theme.resolve_system_color_mode",
+        "moduslot.core.theme.resolve_system_color_mode",
         lambda: "Light" if active_scheme["value"] == Qt.ColorScheme.Light else "Dark",
     )
 
@@ -230,7 +230,7 @@ def test_custom_qss_and_palette_discovery_and_overrides(
 
 def test_unknown_style_or_color_mode_raises_value_error(isolated_runtime_root: Path) -> None:
     """Requesting a non-existent style or color mode raises ValueError."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     manager = ThemeManager()
     with pytest.raises(ValueError, match="Unknown style"):
         manager.compile_qss("nonexistent_style", "Dark")
@@ -245,7 +245,7 @@ def test_apply_theme_updates_qapp_and_emits_signal(
     isolated_runtime_root: Path,
 ) -> None:
     """apply_theme sets QApplication stylesheet and emits theme_changed(style, color_mode)."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     manager = ThemeManager()
     emitted: list[tuple[str, str]] = []
     manager.theme_changed.connect(lambda style, mode: emitted.append((style, mode)))
@@ -298,7 +298,7 @@ def test_showcase_themes_nordic_frost_and_cyberpunk_neon(
     isolated_runtime_root: Path,
 ) -> None:
     """Nordic Frost and Cyberpunk Neon are registered built-in palettes and apply cleanly."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     manager = ThemeManager()
     modes = manager.get_available_color_modes()
     assert "Nordic Frost" in modes

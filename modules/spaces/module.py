@@ -15,12 +15,12 @@ from modules.spaces.engine import DEFAULT_SPACES_CONFIG, SpacesEngine
 from modules.spaces.preferences_widget import SpacesPreferencesWidget
 from modules.spaces.properties_dock import SpacePropertiesDock
 from modules.spaces.view import SpacesView
-from slotforge.core import paths
-from slotforge.core.i18n import get_i18n
-from slotforge.modules.base import BaseEngine, BaseModule, BaseView
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus, get_event_bus
-from slotforge.ui.button_bar import SFSegmentedButtonGroup, make_toolbar_separator
+from moduslot.core import paths
+from moduslot.core.i18n import get_i18n
+from moduslot.modules.base import BaseEngine, BaseModule, BaseView
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus, get_event_bus
+from moduslot.ui.button_bar import SFSegmentedButtonGroup, make_toolbar_separator
 
 _I18N_DIR = Path(__file__).resolve().parent / "i18n"
 

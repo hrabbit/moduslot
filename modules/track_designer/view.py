@@ -36,13 +36,13 @@ from modules.track_designer.power import (
 from modules.track_designer.recent_tracks import add_recent_track, remove_recent_track
 from modules.track_designer.ruler_tool import ToolMode
 from modules.track_designer.space_selector import SpaceUnderlaySelector
-from slotforge.core import paths
-from slotforge.core.config import get_config_manager
-from slotforge.core.i18n import get_i18n
-from slotforge.modules.base import BaseView
-from slotforge.services.event_bus import EventBus, get_event_bus
-from slotforge.ui.button_bar import BUTTON_BAR_ICON_SIZE
-from slotforge.ui.icons import IconManager, get_icon_manager
+from moduslot.core import paths
+from moduslot.core.config import get_config_manager
+from moduslot.core.i18n import get_i18n
+from moduslot.modules.base import BaseView
+from moduslot.services.event_bus import EventBus, get_event_bus
+from moduslot.ui.button_bar import BUTTON_BAR_ICON_SIZE
+from moduslot.ui.icons import IconManager, get_icon_manager
 
 PALETTE_MIN_WIDTH_PX = 260
 PALETTE_DEFAULT_WIDTH_PX = 280
@@ -434,7 +434,7 @@ class TrackDesignerView(BaseView):
             )
         )
         self.action_toggle_properties.setProperty("sf_icon_name", "view_split")
-        self.action_toggle_properties.setProperty("slotforge_dock_toggle", True)
+        self.action_toggle_properties.setProperty("moduslot_dock_toggle", True)
 
         # File menu actions
         self.action_new_track = QAction(
@@ -836,7 +836,7 @@ class TrackDesignerView(BaseView):
             self,
             "Open Track Layout",
             str(tracks_dir),
-            "SlotForge Track (*.json);;All Files (*)",
+            "ModuSlot Track (*.moduslot *.mslot *.json *.slotforge *.sftrack);;All Files (*)",
         )
         if not selected:
             return False
@@ -855,13 +855,13 @@ class TrackDesignerView(BaseView):
         suggested = (
             self._td_engine.current_file_path
             if self._td_engine.current_file_path is not None
-            else tracks_dir / "track_layout.json"
+            else tracks_dir / "track_layout.moduslot"
         )
         selected, _ = QFileDialog.getSaveFileName(
             self,
             "Save Track Layout",
             str(suggested),
-            "SlotForge Track (*.json);;All Files (*)",
+            "ModuSlot Track (*.moduslot *.mslot *.json);;All Files (*)",
         )
         if not selected:
             return False

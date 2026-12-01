@@ -9,13 +9,13 @@ from pytestqt.qtbot import QtBot
 
 from modules.dashboard.engine import DashboardEngine
 from modules.dashboard.view import DashboardView
-from slotforge.core.config import ConfigManager
-from slotforge.core.i18n import I18nManager
-from slotforge.core.theme import ThemeManager
-from slotforge.modules.loader import ModuleManager
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
-from slotforge.services.mqtt_service import MqttService
+from moduslot.core.config import ConfigManager
+from moduslot.core.i18n import I18nManager
+from moduslot.core.theme import ThemeManager
+from moduslot.modules.loader import ModuleManager
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
+from moduslot.services.mqtt_service import MqttService
 
 
 def test_dashboard_view_reacts_to_light_dark_and_showcase_themes(

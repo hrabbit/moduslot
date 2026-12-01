@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 
 from modules.spaces.geometry import EPSILON, Point2D, compute_arc_geometry, discretize_segment
 from modules.spaces.models import Segment, SpaceDocument
-from slotforge.core.theme import ThemeManager, get_theme_manager
+from moduslot.core.theme import ThemeManager, get_theme_manager
 
 
 class SegmentMiniPreview(QWidget):

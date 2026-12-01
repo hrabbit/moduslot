@@ -11,13 +11,13 @@ from pytestqt.qtbot import QtBot
 from modules.dashboard.engine import DashboardEngine
 from modules.dashboard.view import DashboardView
 from modules.parts_manager.module import PartsCatalogSummaryCard, PartsManagerModule
-from slotforge.core.config import ConfigManager
-from slotforge.core.i18n import I18nManager
-from slotforge.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata, ModuleState
-from slotforge.modules.loader import ModuleManager, _LoadedEntry
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
-from slotforge.services.mqtt_service import MqttService
+from moduslot.core.config import ConfigManager
+from moduslot.core.i18n import I18nManager
+from moduslot.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata, ModuleState
+from moduslot.modules.loader import ModuleManager, _LoadedEntry
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
+from moduslot.services.mqtt_service import MqttService
 
 
 class _CustomWidgetModule(BaseModule):

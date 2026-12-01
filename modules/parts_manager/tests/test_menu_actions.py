@@ -8,12 +8,12 @@ from pathlib import Path
 from pytestqt.qtbot import QtBot
 
 from modules.parts_manager.module import PartsManagerModule
-from slotforge.modules.base import ModuleMetadata
-from slotforge.modules.loader import ModuleManager
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
-from slotforge.services.mqtt_service import MqttService
-from slotforge.ui.main_window import MainWindow
+from moduslot.modules.base import ModuleMetadata
+from moduslot.modules.loader import ModuleManager
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
+from moduslot.services.mqtt_service import MqttService
+from moduslot.ui.main_window import MainWindow
 
 
 def _load_manifest_metadata() -> ModuleMetadata:
@@ -27,7 +27,7 @@ def test_parts_manager_get_menu_actions_structure(
     isolated_runtime_root: Path,
 ) -> None:
     """get_menu_actions() contributes expected File, Tools, and View actions."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     module = PartsManagerModule(_load_manifest_metadata())
     bus = EventBus()
     db_mgr = DatabaseManager()
@@ -43,7 +43,7 @@ def test_parts_manager_get_menu_actions_structure(
         assert file_labels == [
             "Reload Catalog",
             "Open User Catalog Folder",
-            "Export as SlotForge part...",
+            "Export as ModuSlot part...",
             "Export as PDF...",
         ]
 
@@ -62,7 +62,7 @@ def test_main_window_injects_and_cleans_up_parts_manager_menus(
     isolated_runtime_root: Path,
 ) -> None:
     """MainWindow injects File/Tools actions for parts_manager and removes them on switch."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     bus = EventBus()
     db_mgr = DatabaseManager()
     mqtt_svc = MqttService(event_bus=bus)
@@ -89,7 +89,7 @@ def test_main_window_injects_and_cleans_up_parts_manager_menus(
         base_file_texts = [a.text() for a in file_menu.actions() if not a.isSeparator()]
         base_tools_texts = [a.text() for a in tools_menu.actions() if not a.isSeparator()]
         assert "Reload Catalog" not in base_file_texts
-        assert "Export as SlotForge part..." not in base_file_texts
+        assert "Export as ModuSlot part..." not in base_file_texts
         assert "Export as PDF..." not in base_file_texts
         assert "Validate Schema" not in base_tools_texts
 
@@ -100,7 +100,7 @@ def test_main_window_injects_and_cleans_up_parts_manager_menus(
 
         assert "Reload Catalog" in pm_file_texts
         assert "Open User Catalog Folder" in pm_file_texts
-        assert "Export as SlotForge part..." in pm_file_texts
+        assert "Export as ModuSlot part..." in pm_file_texts
         assert "Export as PDF..." in pm_file_texts
         # Exit stays at the very bottom of File menu
         assert pm_file_texts[-1] == "Exit"

@@ -1,1 +1,1 @@
-"""Architectural compliance tests for the SlotForge zero-knowledge microkernel."""
+"""Architectural compliance tests for the ModuSlot zero-knowledge microkernel."""

@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from slotforge.services.db import DatabaseManager, get_db_manager
+from moduslot.services.db import DatabaseManager, get_db_manager
 
 MODULE_ID = "scalextric_arc_pro"
 _MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"

@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from slotforge.core.venv_manager import VenvManager
-from slotforge.modules.loader import ModuleManager
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
+from moduslot.core.venv_manager import VenvManager
+from moduslot.modules.loader import ModuleManager
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
 
 
 def _write_module_manifest(
@@ -23,7 +23,7 @@ def _write_module_manifest(
     mod_dir = base_dir / module_id
     mod_dir.mkdir(parents=True, exist_ok=True)
     (mod_dir / "module.py").write_text(
-        "from slotforge.modules.base import BaseEngine, BaseModule, BaseView\n"
+        "from moduslot.modules.base import BaseEngine, BaseModule, BaseView\n"
         "class DummyModule(BaseModule):\n"
         "    def create_engine(self) -> BaseEngine:\n"
         "        return BaseEngine()\n"

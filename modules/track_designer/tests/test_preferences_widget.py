@@ -12,12 +12,12 @@ from modules.parts_manager.engine import PartsManagerEngine
 from modules.track_designer.engine import TrackDesignerEngine
 from modules.track_designer.module import TrackDesignerModule
 from modules.track_designer.preferences_widget import TrackDesignerPreferencesWidget
-from slotforge.core.config import ConfigManager
-from slotforge.modules.base import ModuleMetadata
-from slotforge.modules.loader import ModuleManager
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
-from slotforge.ui.preferences.dialog import PreferencesDialog
+from moduslot.core.config import ConfigManager
+from moduslot.modules.base import ModuleMetadata
+from moduslot.modules.loader import ModuleManager
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
+from moduslot.ui.preferences.dialog import PreferencesDialog
 
 
 def _make_engine(tmp_path: Path) -> TrackDesignerEngine:
@@ -132,7 +132,7 @@ def test_track_designer_module_mounts_preferences_in_dialog(
     isolated_runtime_root: Path,
 ) -> None:
     """get_preferences_widget() mounts in PreferencesDialog and persists settings on Apply."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     cfg = ConfigManager(config_path=isolated_runtime_root / "config.json")
     bus = EventBus()
     db_mgr = DatabaseManager()

@@ -11,14 +11,14 @@ from PySide6.QtWidgets import QWidget
 from modules.scalextric_arc_pro.module import ScalextricArcProModule
 from modules.scalextric_arc_pro.preferences_widget import ArcProPreferencesWidget
 from modules.scalextric_arc_pro.status_bar_widget import ArcProStatusBarWidget
-from slotforge.core import paths
-from slotforge.core.config import ConfigManager
-from slotforge.modules.base import ModuleMetadata, ModuleState
-from slotforge.modules.loader import ModuleManager
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
-from slotforge.ui.main_window import MainWindow
-from slotforge.ui.preferences.dialog import PreferencesDialog
+from moduslot.core import paths
+from moduslot.core.config import ConfigManager
+from moduslot.modules.base import ModuleMetadata, ModuleState
+from moduslot.modules.loader import ModuleManager
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
+from moduslot.ui.main_window import MainWindow
+from moduslot.ui.preferences.dialog import PreferencesDialog
 
 _MODULE_DIR = Path(__file__).resolve().parents[1]
 

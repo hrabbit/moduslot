@@ -1,4 +1,4 @@
-"""End-to-end integration tests for SlotForge boot, navigation, dirty exit, and cleanup."""
+"""End-to-end integration tests for ModuSlot boot, navigation, dirty exit, and cleanup."""
 
 from __future__ import annotations
 
@@ -12,12 +12,12 @@ from pytestqt.qtbot import QtBot
 
 from modules.dashboard.view import DashboardView
 from modules.parts_manager.view import PartsManagerView
-from slotforge.__main__ import bootstrap_application
-from slotforge.core.config import get_config_manager
-from slotforge.modules.loader import get_module_manager
-from slotforge.services.db import get_db_manager
-from slotforge.services.event_bus import get_event_bus
-from slotforge.services.mqtt_service import get_mqtt_service
+from moduslot.__main__ import bootstrap_application
+from moduslot.core.config import get_config_manager
+from moduslot.modules.loader import get_module_manager
+from moduslot.services.db import get_db_manager
+from moduslot.services.event_bus import get_event_bus
+from moduslot.services.mqtt_service import get_mqtt_service
 
 
 def test_e2e_boot_and_mount_all_reference_modules(
@@ -25,7 +25,7 @@ def test_e2e_boot_and_mount_all_reference_modules(
     isolated_runtime_root: Path,
 ) -> None:
     """Full bootstrap discovers and mounts the core dashboard and parts_manager modules."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
 
     app, window = bootstrap_application([], no_mqtt=True)
     qtbot.addWidget(window)
@@ -43,7 +43,7 @@ def test_e2e_boot_and_mount_all_reference_modules(
             "track_designer",
         }
 
-        assert app.applicationName() == "SlotForge"
+        assert app.applicationName() == "ModuSlot"
         assert app.applicationVersion() == "1.2.0"
 
         # Dashboard is anchored first and selected as the initial active view
@@ -67,7 +67,7 @@ def test_e2e_non_destructive_sidebar_navigation(
     isolated_runtime_root: Path,
 ) -> None:
     """Clicking sidebar tiles switches views non-destructively and updates toolbar and dock."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
 
     _app, window = bootstrap_application([], no_mqtt=True)
     qtbot.addWidget(window)
@@ -163,7 +163,7 @@ def test_e2e_dirty_save_cancel_and_accept_exit(
             assert closed is True
             mock_save_dialog.assert_called_once()
 
-    saved_file = isolated_runtime_root / "documents" / "parts_manager.sf"
+    saved_file = isolated_runtime_root / "documents" / "parts_manager.moduslot"
     assert saved_file.is_file()
     assert dirty_state["dirty"] is False
     assert module_manager.get_all_modules() == {}
@@ -214,10 +214,10 @@ def test_e2e_worker_thread_db_and_log_cleanup(
     # even if aboutToQuit triggers safe_shutdown() after MainWindow.closeEvent()
     if hasattr(_app, "safe_shutdown"):
         _app.safe_shutdown()
-    log_file = isolated_runtime_root / "logs" / "slotforge.log"
+    log_file = isolated_runtime_root / "logs" / "moduslot.log"
     assert log_file.is_file()
     log_contents = log_file.read_text(encoding="utf-8")
-    assert log_contents.count("Starting SlotForge safe shutdown sequence.") == 1
+    assert log_contents.count("Starting ModuSlot safe shutdown sequence.") == 1
 
 
 def test_e2e_mqtt_auto_start_enabled_and_status_bar_sync(
@@ -225,7 +225,7 @@ def test_e2e_mqtt_auto_start_enabled_and_status_bar_sync(
     isolated_runtime_root: Path,
 ) -> None:
     """Booting with mqtt.auto_start=True launches MQTT and updates AppStatusBar LED."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     mock_client = MagicMock(spec=mqtt.Client)
 
     def _simulate_connect(*_args: object, **_kwargs: object) -> None:
@@ -233,7 +233,7 @@ def test_e2e_mqtt_auto_start_enabled_and_status_bar_sync(
 
     mock_client.connect.side_effect = _simulate_connect
 
-    with patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client):
+    with patch("moduslot.services.mqtt_service.mqtt.Client", return_value=mock_client):
         _app, window = bootstrap_application([], no_mqtt=False, search_dirs=[])
         qtbot.addWidget(window)
         try:
@@ -252,7 +252,7 @@ def test_e2e_mqtt_auto_start_failure_emits_warning_toast(
     isolated_runtime_root: Path,
 ) -> None:
     """Failed MQTT auto-start sets error status and emits a warning toast."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     mock_client = MagicMock(spec=mqtt.Client)
     mock_client.connect.side_effect = OSError("connection refused")
 
@@ -260,7 +260,7 @@ def test_e2e_mqtt_auto_start_failure_emits_warning_toast(
     toasts: list[tuple[str, str, str]] = []
     bus.toast_requested.connect(lambda t, m, lvl: toasts.append((t, m, lvl)))
 
-    with patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client):
+    with patch("moduslot.services.mqtt_service.mqtt.Client", return_value=mock_client):
         _app, window = bootstrap_application([], no_mqtt=False, search_dirs=[])
         qtbot.addWidget(window)
         try:
@@ -281,13 +281,13 @@ def test_e2e_mqtt_connection_refused_sets_offline_amber_led(
     isolated_runtime_root: Path,
 ) -> None:
     """ConnectionRefusedError during MQTT auto-start keeps app alive in offline state."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     mock_client = MagicMock(spec=mqtt.Client)
     mock_client.connect.side_effect = ConnectionRefusedError(111, "Connection refused")
 
     with (
-        patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client),
-        patch("slotforge.services.mqtt_service.time.sleep"),
+        patch("moduslot.services.mqtt_service.mqtt.Client", return_value=mock_client),
+        patch("moduslot.services.mqtt_service.time.sleep"),
     ):
         _app, window = bootstrap_application([], no_mqtt=False, search_dirs=[])
         qtbot.addWidget(window)
@@ -304,14 +304,14 @@ def test_e2e_mqtt_auto_start_disabled_and_cli_no_mqtt_override(
     isolated_runtime_root: Path,
 ) -> None:
     """auto_start=False and --no-mqtt both skip MQTT startup cleanly."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     cfg_mgr = get_config_manager()
     cfg_data = cfg_mgr.load_config()
     cfg_data["mqtt"]["enabled"] = True
     cfg_data["mqtt"]["auto_start"] = False
     assert cfg_mgr.save_config(cfg_data) is True
 
-    with patch("slotforge.services.mqtt_service.mqtt.Client") as mock_cls:
+    with patch("moduslot.services.mqtt_service.mqtt.Client") as mock_cls:
         _app, window = bootstrap_application([], no_mqtt=False, search_dirs=[])
         qtbot.addWidget(window)
         try:
@@ -325,7 +325,7 @@ def test_e2e_mqtt_auto_start_disabled_and_cli_no_mqtt_override(
     cfg_data["mqtt"]["auto_start"] = True
     assert cfg_mgr.save_config(cfg_data) is True
 
-    with patch("slotforge.services.mqtt_service.mqtt.Client") as mock_cls:
+    with patch("moduslot.services.mqtt_service.mqtt.Client") as mock_cls:
         _app2, window2 = bootstrap_application([], no_mqtt=True, search_dirs=[])
         qtbot.addWidget(window2)
         try:

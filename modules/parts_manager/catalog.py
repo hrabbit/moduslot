@@ -1,7 +1,7 @@
 """Layered two-tier catalog path resolution, auto-initialization, and JSON scanner.
 
 Manages the bundled catalog (``modules/parts_manager/catalog/``) and the user
-catalog overlay (``~/.slotforge/catalog/``) across all five Universal Slot Car
+catalog overlay (``~/.moduslot/catalog/``) across all five Universal Slot Car
 Track Part Specification v2.5 tiers: ``brands``, ``systems``, ``parts``,
 ``assemblies``, and ``sets``.
 """
@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from slotforge.core import paths
+from moduslot.core import paths
 
 USER_CATALOG_TIERS: tuple[str, ...] = (
     "brands",
@@ -52,12 +52,12 @@ def get_bundled_catalog_root() -> Path:
 
 
 def get_user_catalog_root() -> Path:
-    """Return the user catalog overlay root directory (``~/.slotforge/catalog/``)."""
+    """Return the user catalog overlay root directory (``~/.moduslot/catalog/``)."""
     return paths.get_catalog_dir()
 
 
 def ensure_user_catalog_directories(catalog_root: Path | None = None) -> Path:
-    """Ensure ``~/.slotforge/catalog/{brands,systems,parts,assemblies,sets}`` exist."""
+    """Ensure ``~/.moduslot/catalog/{brands,systems,parts,assemblies,sets}`` exist."""
     root = catalog_root if catalog_root is not None else get_user_catalog_root()
     root.mkdir(parents=True, exist_ok=True)
     for tier in USER_CATALOG_TIERS:

@@ -17,7 +17,7 @@ def test_dock_metadata_card_without_bundled_badge_and_clear(
     isolated_runtime_root: Path,
 ) -> None:
     """Dock renders part metadata card without any 'Bundled' badge and clears cleanly."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     engine = PartsManagerEngine()
     engine.reload_catalog()
     part_20577 = engine.get_part("20577")
@@ -52,7 +52,7 @@ def test_dock_anchor_navigation_buttons_emit_scroll_signals(
     isolated_runtime_root: Path,
 ) -> None:
     """Anchor navigation buttons exist with icons and emit jump signals when clicked."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     dock = PartsSpecificationsDock()
     qtbot.addWidget(dock)
     dock.show()

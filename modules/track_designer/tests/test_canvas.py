@@ -23,9 +23,9 @@ from modules.track_designer.engine import TrackDesignerEngine
 from modules.track_designer.module import TrackDesignerModule
 from modules.track_designer.palette import build_part_mime_data
 from modules.track_designer.view import TrackDesignerView
-from slotforge.modules.base import ModuleMetadata
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
+from moduslot.modules.base import ModuleMetadata
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
 
 
 def _make_parts_engine(tmp_path: Path) -> PartsManagerEngine:
@@ -172,7 +172,7 @@ def test_canvas_drag_enter_move_leave_and_drop_places_part(
     qtbot: QtBot,
     tmp_path: Path,
 ) -> None:
-    """Dragging and dropping application/x-slotforge-part MIME data updates ghost and places."""
+    """Dragging and dropping application/x-moduslot-part MIME data updates ghost and places."""
     parts_engine = _make_parts_engine(tmp_path)
     td_engine = TrackDesignerEngine(parts_engine=parts_engine)
 

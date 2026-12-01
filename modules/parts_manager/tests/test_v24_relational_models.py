@@ -161,7 +161,7 @@ def test_brand_and_tracksystem_schemas_and_validators() -> None:
 
 def test_bundled_v24_brands_systems_and_part_resolution(isolated_runtime_root: Path) -> None:
     """Bundled Carrera and Scalextric brands/systems load and resolve onto bundled parts."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     engine = PartsManagerEngine()
     engine.reload_catalog()
 
@@ -206,7 +206,7 @@ def test_bundled_v24_brands_systems_and_part_resolution(isolated_runtime_root: P
 
 def test_cascading_inheritance_and_legacy_fallback(isolated_runtime_root: Path) -> None:
     """Parts inherit omitted scales/geometry/electricals; legacy parts infer system_id."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     engine = PartsManagerEngine()
     engine.ensure_user_parts_directories()
 
@@ -275,7 +275,7 @@ def test_relational_tree_brand_badges_and_dock_readouts(
     isolated_runtime_root: Path,
 ) -> None:
     """Tree groups Brand (color pill) -> TrackSystem -> Category -> Part; dock shows v2.4 data."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     engine = PartsManagerEngine()
     engine.reload_catalog()
 

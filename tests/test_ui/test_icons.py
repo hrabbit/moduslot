@@ -1,4 +1,4 @@
-"""Unit and UI tests for slotforge.ui.icons (IconManager)."""
+"""Unit and UI tests for moduslot.ui.icons (IconManager)."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from PySide6.QtCore import QSize
 from PySide6.QtGui import QColor
 from pytestqt.qtbot import QtBot
 
-from slotforge.core.theme import ThemeManager, get_theme_manager
-from slotforge.ui.icons import IconManager, get_icon_manager
+from moduslot.core.theme import ThemeManager, get_theme_manager
+from moduslot.ui.icons import IconManager, get_icon_manager
 
 EXPECTED_ICONS: tuple[str, ...] = (
     # Modules & Navigation

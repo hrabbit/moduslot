@@ -8,18 +8,18 @@ from pathlib import Path
 
 from pytestqt.qtbot import QtBot
 
-from slotforge.__main__ import bootstrap_application
-from slotforge.core.config import ConfigManager
-from slotforge.core.i18n import I18nManager
-from slotforge.modules.loader import ModuleManager
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
-from slotforge.services.mqtt_service import MqttService
-from slotforge.ui.main_window import MainWindow
-from slotforge.ui.preferences.dialog import PreferencesDialog
+from moduslot.__main__ import bootstrap_application
+from moduslot.core.config import ConfigManager
+from moduslot.core.i18n import I18nManager
+from moduslot.modules.loader import ModuleManager
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
+from moduslot.services.mqtt_service import MqttService
+from moduslot.ui.main_window import MainWindow
+from moduslot.ui.preferences.dialog import PreferencesDialog
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CORE_SRC_DIR = REPO_ROOT / "src" / "slotforge"
+CORE_SRC_DIR = REPO_ROOT / "src" / "moduslot"
 DASHBOARD_DIR = REPO_ROOT / "modules" / "dashboard"
 
 FORBIDDEN_NON_CORE_MODULE_IDS: tuple[str, ...] = (
@@ -77,14 +77,12 @@ def _scan_python_tree_for_forbidden_refs(
 
 
 def test_core_shell_has_zero_non_core_module_references() -> None:
-    """``src/slotforge/`` must contain zero imports or string literals for non-core modules."""
+    """``src/moduslot/`` must contain zero imports or string literals for non-core modules."""
     violations = _scan_python_tree_for_forbidden_refs(
         CORE_SRC_DIR,
         FORBIDDEN_NON_CORE_MODULE_IDS,
     )
-    assert violations == [], "Zero-knowledge violations in src/slotforge/:\n" + "\n".join(
-        violations
-    )
+    assert violations == [], "Zero-knowledge violations in src/moduslot/:\n" + "\n".join(violations)
 
 
 def test_dashboard_module_has_zero_external_module_references() -> None:
@@ -97,7 +95,7 @@ def test_dashboard_module_has_zero_external_module_references() -> None:
 
 
 def test_core_i18n_catalogs_contain_only_shell_keys() -> None:
-    """Core ``src/slotforge/assets/i18n/*.json`` files must exclude domain module keys."""
+    """Core ``src/moduslot/assets/i18n/*.json`` files must exclude domain module keys."""
     i18n_dir = CORE_SRC_DIR / "assets" / "i18n"
     assert i18n_dir.is_dir()
     json_files = sorted(i18n_dir.glob("*.json"))
@@ -124,7 +122,7 @@ def test_headless_boot_with_empty_module_directory(
     empty_modules_dir.mkdir()
 
     _app, window = bootstrap_application(
-        argv=["slotforge"],
+        argv=["moduslot"],
         no_mqtt=True,
         search_dirs=[empty_modules_dir],
     )
@@ -167,7 +165,7 @@ def test_headless_boot_with_dashboard_only(
     (dashboard_only_dir / "dashboard").symlink_to(DASHBOARD_DIR, target_is_directory=True)
 
     _app, window = bootstrap_application(
-        argv=["slotforge"],
+        argv=["moduslot"],
         no_mqtt=True,
         search_dirs=[dashboard_only_dir],
     )
@@ -234,7 +232,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QDockWidget, QLabel
 
-from slotforge.modules.base import BaseEngine, BaseModule, BaseView
+from moduslot.modules.base import BaseEngine, BaseModule, BaseView
 
 
 class AlphaEngine(BaseEngine):
@@ -297,7 +295,7 @@ class AlphaPluginModule(BaseModule):
         """
 from __future__ import annotations
 
-from slotforge.modules.base import BaseEngine, BaseModule, BaseView
+from moduslot.modules.base import BaseEngine, BaseModule, BaseView
 
 
 class BetaEngine(BaseEngine):

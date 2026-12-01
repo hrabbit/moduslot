@@ -1,4 +1,4 @@
-"""Shared pytest fixtures for the SlotForge test suite."""
+"""Shared pytest fixtures for the ModuSlot test suite."""
 
 from __future__ import annotations
 
@@ -9,24 +9,24 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from slotforge.core.app import SlotForgeApplication
-from slotforge.core.config import reset_config_manager
-from slotforge.core.i18n import reset_i18n
-from slotforge.core.logger import ROOT_LOGGER_NAME
-from slotforge.core.paths import set_runtime_root
-from slotforge.core.theme import reset_theme_manager
-from slotforge.core.venv_manager import reset_venv_manager
-from slotforge.modules.loader import reset_module_manager
-from slotforge.services.db import reset_db_manager
-from slotforge.services.event_bus import reset_event_bus
-from slotforge.services.mqtt_service import reset_mqtt_service
-from slotforge.ui.icons import reset_icon_manager
+from moduslot.core.app import ModuSlotApplication
+from moduslot.core.config import reset_config_manager
+from moduslot.core.i18n import reset_i18n
+from moduslot.core.logger import ROOT_LOGGER_NAME
+from moduslot.core.paths import set_runtime_root
+from moduslot.core.theme import reset_theme_manager
+from moduslot.core.venv_manager import reset_venv_manager
+from moduslot.modules.loader import reset_module_manager
+from moduslot.services.db import reset_db_manager
+from moduslot.services.event_bus import reset_event_bus
+from moduslot.services.mqtt_service import reset_mqtt_service
+from moduslot.ui.icons import reset_icon_manager
 
 
 @pytest.fixture(scope="session")
 def qapp_cls() -> type[QApplication]:
-    """Use SlotForgeApplication as the pytest-qt QApplication class."""
-    return SlotForgeApplication
+    """Use ModuSlotApplication as the pytest-qt QApplication class."""
+    return ModuSlotApplication
 
 
 @pytest.fixture(autouse=True)
@@ -62,4 +62,4 @@ def reset_core_state() -> Iterator[None]:
 @pytest.fixture
 def isolated_runtime_root(tmp_path: Path) -> Path:
     """Configure an isolated temporary runtime root for a test."""
-    return set_runtime_root(tmp_path / ".slotforge")
+    return set_runtime_root(tmp_path / ".moduslot")

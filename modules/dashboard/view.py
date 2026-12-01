@@ -20,15 +20,15 @@ from PySide6.QtWidgets import (
 
 from modules.dashboard.engine import DashboardEngine
 from modules.dashboard.widgets.system_status import SystemStatusWidget
-from slotforge.core.config import ConfigManager, get_config_manager
-from slotforge.core.i18n import I18nManager, get_i18n
-from slotforge.core.logger import get_logger
-from slotforge.core.theme import ThemeManager
-from slotforge.modules.base import BaseView, ModuleState
-from slotforge.modules.loader import ModuleManager, get_module_manager
-from slotforge.services.event_bus import EventBus, get_event_bus
-from slotforge.services.mqtt_service import MqttService, get_mqtt_service
-from slotforge.ui.icons import get_icon_manager
+from moduslot.core.config import ConfigManager, get_config_manager
+from moduslot.core.i18n import I18nManager, get_i18n
+from moduslot.core.logger import get_logger
+from moduslot.core.theme import ThemeManager
+from moduslot.modules.base import BaseView, ModuleState
+from moduslot.modules.loader import ModuleManager, get_module_manager
+from moduslot.services.event_bus import EventBus, get_event_bus
+from moduslot.services.mqtt_service import MqttService, get_mqtt_service
+from moduslot.ui.icons import get_icon_manager
 
 _logger = get_logger("modules.dashboard.view")
 
@@ -471,7 +471,7 @@ class DashboardView(BaseView):
     def _on_docs_triggered(self) -> None:
         self._event_bus.toast_requested.emit(
             "Documentation",
-            "SlotForge documentation is available in the project docs directory.",
+            "ModuSlot documentation is available in the project docs directory.",
             "info",
         )
 

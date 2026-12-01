@@ -10,9 +10,9 @@ from typing import Any
 
 from PySide6.QtCore import QObject, Signal
 
-from slotforge.modules.base import BaseEngine
-from slotforge.services.event_bus import EventBus
-from slotforge.services.mqtt_service import MqttService, get_mqtt_service
+from moduslot.modules.base import BaseEngine
+from moduslot.services.event_bus import EventBus
+from moduslot.services.mqtt_service import MqttService, get_mqtt_service
 
 
 class DashboardEngine(BaseEngine):

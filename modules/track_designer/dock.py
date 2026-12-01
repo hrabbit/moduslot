@@ -32,10 +32,10 @@ from PySide6.QtWidgets import (
 )
 
 from modules.track_designer.engine import TrackDesignerEngine
-from slotforge.core.i18n import get_i18n
-from slotforge.core.theme import ThemeManager, get_theme_manager
-from slotforge.services.event_bus import EventBus, get_event_bus
-from slotforge.ui.icons import IconManager, get_icon_manager
+from moduslot.core.i18n import get_i18n
+from moduslot.core.theme import ThemeManager, get_theme_manager
+from moduslot.services.event_bus import EventBus, get_event_bus
+from moduslot.ui.icons import IconManager, get_icon_manager
 
 
 def format_part_title(name: str, part_number: str) -> str:

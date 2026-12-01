@@ -24,11 +24,11 @@ from modules.scalextric_arc_pro.status_bar_widget import (
     TOAST_TITLE,
     ArcProStatusBarWidget,
 )
-from slotforge.core import paths
-from slotforge.core.config import ConfigManager
-from slotforge.modules.base import ModuleMetadata
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
+from moduslot.core import paths
+from moduslot.core.config import ConfigManager
+from moduslot.modules.base import ModuleMetadata
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
 
 
 class _StubArcProModule:
@@ -307,7 +307,11 @@ def test_module_service_state_machine_and_preferences_sync(
     # Left-click status bar widget -> starts BLE service and connects pb-1
     qtbot.mouseClick(status_widget, Qt.MouseButton.LeftButton)
     qtbot.waitUntil(
-        lambda: module.is_service_running() and status_widget.led_state == "connected",
+        lambda: (
+            module.is_service_running()
+            and status_widget.led_state == "connected"
+            and "[Online]" in prefs_widget.device_list.item(0).text()
+        ),
         timeout=3000,
     )
     assert len(created_clients) == 1
@@ -319,7 +323,11 @@ def test_module_service_state_machine_and_preferences_sync(
     # Left-click status bar widget again -> disconnects GATT handles, halts thread, emits False
     qtbot.mouseClick(status_widget, Qt.MouseButton.LeftButton)
     qtbot.waitUntil(
-        lambda: not module.is_service_running() and status_widget.led_state == "offline",
+        lambda: (
+            not module.is_service_running()
+            and status_widget.led_state == "offline"
+            and "[Offline]" in prefs_widget.device_list.item(0).text()
+        ),
         timeout=3000,
     )
     assert created_clients[0].connected is False

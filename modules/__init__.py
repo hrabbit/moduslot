@@ -1,1 +1,1 @@
-"""Bundled and external SlotForge domain modules."""
+"""Bundled and external ModuSlot domain modules."""

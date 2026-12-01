@@ -1,4 +1,4 @@
-"""Tests for the layered ~/.slotforge/catalog/ user overlay, overrides, and UI indicators."""
+"""Tests for the layered ~/.moduslot/catalog/ user overlay, overrides, and UI indicators."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from pytestqt.qtbot import QtBot
 from modules.parts_manager.catalog import USER_CATALOG_TIERS
 from modules.parts_manager.engine import PartsManagerEngine
 from modules.parts_manager.view import PartsManagerView
-from slotforge.services.event_bus import EventBus
+from moduslot.services.event_bus import EventBus
 
 
 def _make_user_part(
@@ -274,7 +274,7 @@ def test_missing_foreign_keys_emit_event_bus_log_without_crashing(
     isolated_runtime_root: Path,
 ) -> None:
     """Missing brand_id or system_id emits descriptive errors on EventBus.log_emitted."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     bus = EventBus()
     logs: list[tuple[str, str]] = []
     bus.log_emitted.connect(lambda lvl, msg: logs.append((lvl, msg)))
@@ -336,7 +336,7 @@ def test_view_user_badge_open_catalog_folder_and_live_reload(
     qtbot: QtBot,
     isolated_runtime_root: Path,
 ) -> None:
-    """View shows [ User ] badge, opens ~/.slotforge/catalog/, and hot-reloads on Ctrl+R."""
+    """View shows [ User ] badge, opens ~/.moduslot/catalog/, and hot-reloads on Ctrl+R."""
     bus = EventBus()
     engine = PartsManagerEngine(event_bus=bus)
     engine.reload_catalog()
@@ -346,7 +346,7 @@ def test_view_user_badge_open_catalog_folder_and_live_reload(
     engine.catalog_reindexed.connect(view.on_catalog_reindexed)
     view.refresh_catalog_tree()
 
-    # Reload Catalog has Ctrl+R shortcut; Open User Catalog Folder opens ~/.slotforge/catalog/
+    # Reload Catalog has Ctrl+R shortcut; Open User Catalog Folder opens ~/.moduslot/catalog/
     assert view.action_reload_catalog.shortcut() == QKeySequence("Ctrl+R")
     assert view.action_open_user_catalog.text() == "Open User Catalog Folder"
 

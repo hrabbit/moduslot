@@ -10,9 +10,9 @@ from PySide6.QtWidgets import QWidget
 from modules.scalextric_arc_pro.engine import DEFAULT_ARC_PRO_CONFIG, ArcProEngine
 from modules.scalextric_arc_pro.preferences_widget import ArcProPreferencesWidget
 from modules.scalextric_arc_pro.status_bar_widget import ArcProStatusBarWidget
-from slotforge.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata
-from slotforge.services.db import DatabaseManager, get_db_manager
-from slotforge.services.event_bus import EventBus, get_event_bus
+from moduslot.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata
+from moduslot.services.db import DatabaseManager, get_db_manager
+from moduslot.services.event_bus import EventBus, get_event_bus
 
 
 class ScalextricArcProModule(BaseModule):

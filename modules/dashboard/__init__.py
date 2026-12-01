@@ -1,1 +1,1 @@
-"""SlotForge default Dashboard module."""
+"""ModuSlot default Dashboard module."""

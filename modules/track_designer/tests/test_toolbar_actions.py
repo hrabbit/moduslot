@@ -14,11 +14,11 @@ from modules.spaces.view import SpacesView
 from modules.track_designer.module import TrackDesignerModule
 from modules.track_designer.space_selector import SpaceUnderlaySelector
 from modules.track_designer.view import TrackDesignerView
-from slotforge.modules.loader import ModuleManager
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
-from slotforge.ui.icons import get_icon_manager
-from slotforge.ui.main_window import MainWindow
+from moduslot.modules.loader import ModuleManager
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
+from moduslot.ui.icons import get_icon_manager
+from moduslot.ui.main_window import MainWindow
 
 
 def _boot_shell(

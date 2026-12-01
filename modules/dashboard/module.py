@@ -9,12 +9,12 @@ from PySide6.QtWidgets import QWidget
 
 from modules.dashboard.engine import DashboardEngine
 from modules.dashboard.view import DashboardView
-from slotforge.core.i18n import get_i18n
-from slotforge.modules.base import BaseEngine, BaseModule, BaseView
-from slotforge.modules.loader import ModuleManager
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
-from slotforge.ui.button_bar import make_toolbar_separator
+from moduslot.core.i18n import get_i18n
+from moduslot.modules.base import BaseEngine, BaseModule, BaseView
+from moduslot.modules.loader import ModuleManager
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
+from moduslot.ui.button_bar import make_toolbar_separator
 
 _I18N_DIR = Path(__file__).resolve().parent / "i18n"
 

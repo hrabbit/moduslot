@@ -12,12 +12,12 @@ from modules.scalextric_arc_pro.engine import ArcProEngine
 from modules.scalextric_arc_pro.module import ArcProModule, ScalextricArcProModule
 from modules.scalextric_arc_pro.service import ArcProService
 from modules.scalextric_arc_pro.status_bar_widget import LED_COLOR_GRAY, ArcProStatusBarWidget
-from slotforge.core import paths
-from slotforge.core.config import ConfigManager
-from slotforge.modules.base import ModuleMetadata, ModuleState
-from slotforge.modules.loader import ModuleManager
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
+from moduslot.core import paths
+from moduslot.core.config import ConfigManager
+from moduslot.modules.base import ModuleMetadata, ModuleState
+from moduslot.modules.loader import ModuleManager
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
 
 _MODULE_DIR = Path(__file__).resolve().parents[1]
 

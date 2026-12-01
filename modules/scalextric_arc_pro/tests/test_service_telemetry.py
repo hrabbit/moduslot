@@ -136,10 +136,10 @@ def test_service_notification_emits_signals_and_publishes_mqtt(qapp) -> None:
 
     # Verify MQTT topics
     topics = [topic for topic, _payload in mqtt.published]
-    assert "slotforge/hardware/arcpro/dev-9/lap" in topics
-    assert "slotforge/hardware/arcpro/dev-9/controller/1" in topics
-    assert "slotforge/hardware/arcpro/dev-9/controller/6" in topics
-    assert "slotforge/hardware/arcpro/dev-9/status" in topics
+    assert "moduslot/hardware/arcpro/dev-9/lap" in topics
+    assert "moduslot/hardware/arcpro/dev-9/controller/1" in topics
+    assert "moduslot/hardware/arcpro/dev-9/controller/6" in topics
+    assert "moduslot/hardware/arcpro/dev-9/status" in topics
 
     # Track power & lane limit validation
     service.set_track_power("dev-9", True)

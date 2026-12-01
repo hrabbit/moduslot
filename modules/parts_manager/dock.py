@@ -17,8 +17,8 @@ from PySide6.QtWidgets import (
 )
 
 from modules.parts_manager.validator import format_scales, format_system_types
-from slotforge.core.theme import ThemeManager, get_theme_manager
-from slotforge.ui.icons import IconManager, get_icon_manager
+from moduslot.core.theme import ThemeManager, get_theme_manager
+from moduslot.ui.icons import IconManager, get_icon_manager
 
 NAV_ICON_SIZE = QSize(16, 16)
 PASSIVE_ELECTRICAL_BADGE = "Passive Component"

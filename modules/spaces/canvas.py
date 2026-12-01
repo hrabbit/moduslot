@@ -38,7 +38,7 @@ from modules.spaces.geometry import (
     perpendicular_bow_offset,
 )
 from modules.spaces.models import SpaceDocument
-from slotforge.core.theme import ThemeManager, get_theme_manager
+from moduslot.core.theme import ThemeManager, get_theme_manager
 
 TOOL_SELECT = "select"
 TOOL_DRAW = "draw"

@@ -418,7 +418,7 @@ def export_part_to_pdf(part: TrackPart | dict[str, Any], output_path: Path | str
     )
     name = str(part_dict.get("name", sku))
     writer.setTitle(f"{brand} {sku} — {name}")
-    writer.setCreator("SlotForge Parts Manager")
+    writer.setCreator("ModuSlot Parts Manager")
 
     painter = QPainter()
     if not painter.begin(writer):
@@ -755,7 +755,7 @@ def export_part_to_pdf(part: TrackPart | dict[str, Any], output_path: Path | str
         painter.drawText(
             QRectF(margin_x, footer_y, content_w, 18.0),
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            f"SlotForge Technical Datasheet  •  Qualified ID: {qualified_id}",
+            f"ModuSlot Technical Datasheet  •  Qualified ID: {qualified_id}",
         )
         painter.drawText(
             QRectF(margin_x, footer_y, content_w, 18.0),

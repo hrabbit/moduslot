@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://slotforge.dev/schemas/assembly.v2.5.schema.json",
+  "$id": "https://moduslot.dev/schemas/assembly.v2.5.schema.json",
   "title": "Universal Slot Car Track Part Specification v2.5 — Tier 4 Assembly",
   "description": "Tier 4 Compound Multi-Piece Assembly with internal joints, unified external ports/slots, and system_id reference to a Tier 2 TrackSystem (Schema 6.4).",
   "type": "object",

@@ -12,8 +12,8 @@ from modules.scalextric_arc_pro.storage import (
     load_migrations,
     normalize_mac_address,
 )
-from slotforge.core import paths
-from slotforge.services.db import DatabaseManager
+from moduslot.core import paths
+from moduslot.services.db import DatabaseManager
 
 
 def _make_repo(

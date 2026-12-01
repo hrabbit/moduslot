@@ -29,10 +29,10 @@ from modules.parts_manager.validator import (
     validate_track_set,
     validate_track_system,
 )
-from slotforge.core import paths
-from slotforge.core.logger import get_logger
-from slotforge.modules.base import BaseEngine
-from slotforge.services.event_bus import EventBus, get_event_bus
+from moduslot.core import paths
+from moduslot.core.logger import get_logger
+from moduslot.modules.base import BaseEngine
+from moduslot.services.event_bus import EventBus, get_event_bus
 
 _logger = get_logger("modules.parts_manager.engine")
 
@@ -214,7 +214,7 @@ class PartsManagerEngine(BaseEngine):
         return get_bundled_catalog_root()
 
     def get_user_catalog_dir(self) -> Path:
-        """Return the user catalog overlay root directory (``~/.slotforge/catalog/``)."""
+        """Return the user catalog overlay root directory (``~/.moduslot/catalog/``)."""
         if self._user_catalog_dir is not None:
             return self._user_catalog_dir
         return get_user_catalog_root()
@@ -232,7 +232,7 @@ class PartsManagerEngine(BaseEngine):
         return paths.get_user_dir() / "modules" / "parts_manager" / "parts"
 
     def ensure_user_catalog_directories(self) -> Path:
-        """Ensure ``~/.slotforge/catalog/{brands,systems,parts,assemblies,sets}`` exist."""
+        """Ensure ``~/.moduslot/catalog/{brands,systems,parts,assemblies,sets}`` exist."""
         return ensure_user_catalog_directories(self.get_user_catalog_dir())
 
     def ensure_user_parts_directories(self) -> Path:

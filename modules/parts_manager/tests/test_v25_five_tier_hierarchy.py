@@ -276,7 +276,7 @@ def test_only_corporate_brands_registered_and_carrera_go_mapped_to_carrera(
     tmp_path: Path,
 ) -> None:
     """Only carrera and scalextric are Tier 1 Brands; Carrera GO resolves under carrera."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     engine = PartsManagerEngine()
     engine.reload_catalog()
 

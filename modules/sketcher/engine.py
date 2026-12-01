@@ -10,8 +10,8 @@ from PySide6.QtCore import QObject, Signal
 
 from modules.sketcher.solver import DiscreteTrackSolver, SolverResult
 from modules.sketcher.vision import ExtractionResult, TrackImageExtractor
-from slotforge.core import paths
-from slotforge.modules.base import BaseEngine
+from moduslot.core import paths
+from moduslot.modules.base import BaseEngine
 
 DEFAULT_BRAND_ID = "scalextric"
 DEFAULT_SYSTEM_ID = "scalextric_sport_132"
@@ -155,11 +155,16 @@ class SketcherEngine(BaseEngine):
 
     @staticmethod
     def list_saved_spaces() -> list[Path]:
-        """Return sorted saved Space JSON files from ``~/.slotforge/documents/spaces/``."""
+        """Return sorted saved Space files from ``~/.moduslot/documents/spaces/``."""
         spaces_dir = paths.get_documents_dir() / "spaces"
         if not spaces_dir.is_dir():
             return []
-        return sorted(p for p in spaces_dir.glob("*.json") if p.is_file())
+        supported_suffixes = {".msspace", ".json", ".sfspace"}
+        return sorted(
+            p
+            for p in spaces_dir.iterdir()
+            if p.is_file() and p.suffix.lower() in supported_suffixes
+        )
 
     def extract_image(
         self,

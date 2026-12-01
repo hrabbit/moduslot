@@ -6,9 +6,9 @@ import shiboken6
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
 
-from slotforge.core.config import ConfigManager, get_config_manager
-from slotforge.core.theme import ThemeManager, get_theme_manager
-from slotforge.services.event_bus import EventBus, get_event_bus
+from moduslot.core.config import ConfigManager, get_config_manager
+from moduslot.core.theme import ThemeManager, get_theme_manager
+from moduslot.services.event_bus import EventBus, get_event_bus
 
 MM2_PER_M2 = 1_000_000.0
 MM2_PER_SQIN = 645.16

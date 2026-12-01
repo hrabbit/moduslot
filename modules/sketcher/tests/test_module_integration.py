@@ -15,10 +15,10 @@ from modules.parts_manager.engine import PartsManagerEngine
 from modules.sketcher.module import SketcherModule, SketcherSummaryCard
 from modules.sketcher.view import SketcherView
 from modules.track_designer.models import TrackCircuitGraph
-from slotforge.core import paths
-from slotforge.modules.base import ModuleMetadata
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
+from moduslot.core import paths
+from moduslot.modules.base import ModuleMetadata
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
 
 
 def _make_sketcher_metadata() -> ModuleMetadata:
@@ -27,7 +27,7 @@ def _make_sketcher_metadata() -> ModuleMetadata:
         name="Track Sketcher",
         version="1.0.0",
         description="Track Sketcher test",
-        author="SlotForge Team",
+        author="ModuSlot Team",
         icon="drafting-compass",
         entry_point="modules.sketcher.module:SketcherModule",
         dependencies=["parts_manager>=1.0.0", "track_designer>=1.0.0"],

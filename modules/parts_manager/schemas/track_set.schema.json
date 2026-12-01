@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://slotforge.dev/schemas/track_set.v2.5.schema.json",
+  "$id": "https://moduslot.dev/schemas/track_set.v2.5.schema.json",
   "title": "Universal Slot Car Track Part Specification v2.5 — Tier 5 TrackSet",
   "description": "Tier 5 Commercial Boxed Set defining BOM inventory manifests, non-track accessories, packaging dimensions, and canonical circuit layouts (Schema 6.5).",
   "type": "object",

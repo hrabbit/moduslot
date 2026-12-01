@@ -25,7 +25,7 @@ from modules.track_designer.health import (
     DEFAULT_TRACK_DESIGNER_TOLERANCE_CONFIG,
     calculate_allowed_gap_mm,
 )
-from slotforge.core.config import ConfigManager, get_config_manager
+from moduslot.core.config import ConfigManager, get_config_manager
 
 DEFAULT_PREVIEW_PIECE_COUNT = 14
 

@@ -63,8 +63,8 @@ class SpaceBlueprintPdfExporter:
         writer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
         writer.setPageOrientation(QPageLayout.Orientation.Landscape)
         writer.setResolution(self._dpi)
-        writer.setTitle(f"SlotForge Space Blueprint - {document.name}")
-        writer.setCreator("SlotForge Spaces & Boundaries")
+        writer.setTitle(f"ModuSlot Space Blueprint - {document.name}")
+        writer.setCreator("ModuSlot Spaces & Boundaries")
 
         painter = QPainter()
         if not painter.begin(writer):

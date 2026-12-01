@@ -17,13 +17,13 @@ from modules.track_designer.health import DEFAULT_TRACK_DESIGNER_TOLERANCE_CONFI
 from modules.track_designer.preferences_widget import TrackDesignerPreferencesWidget
 from modules.track_designer.recent_tracks import clear_recent_tracks, get_recent_tracks
 from modules.track_designer.view import TrackDesignerView
-from slotforge.core import paths
-from slotforge.core.config import ConfigManager
-from slotforge.core.i18n import get_i18n
-from slotforge.modules.base import BaseEngine, BaseModule, BaseView
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus, get_event_bus
-from slotforge.ui.button_bar import make_toolbar_separator
+from moduslot.core import paths
+from moduslot.core.config import ConfigManager
+from moduslot.core.i18n import get_i18n
+from moduslot.modules.base import BaseEngine, BaseModule, BaseView
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus, get_event_bus
+from moduslot.ui.button_bar import make_toolbar_separator
 
 _I18N_DIR = Path(__file__).resolve().parent / "i18n"
 
@@ -230,7 +230,7 @@ class TrackDesignerModule(BaseModule):
         ]
 
     def open_tracks_folder(self) -> None:
-        """Open ``~/.slotforge/documents/tracks/`` in the system file manager."""
+        """Open ``~/.moduslot/documents/tracks/`` in the system file manager."""
         tracks_dir = paths.get_tracks_dir()
         url = QUrl.fromLocalFile(str(tracks_dir.resolve()))
         event_bus = self._event_bus if self._event_bus is not None else get_event_bus()

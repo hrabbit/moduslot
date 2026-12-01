@@ -2,7 +2,7 @@
   "id": "scalextric_arc_pro",
   "name": "Scalextric ARC PRO",
   "version": "1.0.0",
-  "author": "SlotForge Team",
+  "author": "ModuSlot Team",
   "description": "Hardware bridge for Scalextric ARC PRO powerbase units via Bluetooth Low Energy (BLE).",
   "entry_point": "modules.scalextric_arc_pro.module:ScalextricArcProModule",
   "dependencies": [],

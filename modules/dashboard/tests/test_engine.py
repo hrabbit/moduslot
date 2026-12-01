@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import Any
 
 from modules.dashboard.engine import DashboardEngine
-from slotforge.services.event_bus import EventBus
-from slotforge.services.mqtt_service import MqttService
+from moduslot.services.event_bus import EventBus
+from moduslot.services.mqtt_service import MqttService
 
 
 def test_dashboard_engine_collects_hardware_status_and_emits_summary(

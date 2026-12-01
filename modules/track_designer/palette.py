@@ -34,14 +34,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from modules.track_designer.canvas import MIME_TYPE_SLOTFORGE_PART, _extract_boundary_points
+from modules.track_designer.canvas import MIME_TYPE_MODUSLOT_PART, _extract_boundary_points
 from modules.track_designer.engine import TrackDesignerEngine
-from slotforge.core.i18n import get_i18n
-from slotforge.ui.icons import get_icon_manager
+from moduslot.core.i18n import get_i18n
+from moduslot.ui.icons import get_icon_manager
 
 
 def build_part_mime_data(part_number: str, system_id: str = "") -> QMimeData:
-    """Create a ``QMimeData`` carrying ``application/x-slotforge-part`` JSON payload."""
+    """Create a ``QMimeData`` carrying ``application/x-moduslot-part`` JSON payload."""
     mime = QMimeData()
     payload = json.dumps(
         {
@@ -49,7 +49,7 @@ def build_part_mime_data(part_number: str, system_id: str = "") -> QMimeData:
             "system_id": str(system_id),
         }
     ).encode("utf-8")
-    mime.setData(MIME_TYPE_SLOTFORGE_PART, QByteArray(payload))
+    mime.setData(MIME_TYPE_MODUSLOT_PART, QByteArray(payload))
     return mime
 
 

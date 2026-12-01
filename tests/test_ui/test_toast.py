@@ -1,4 +1,4 @@
-"""Unit and UI tests for slotforge.ui.widgets.toast."""
+"""Unit and UI tests for moduslot.ui.widgets.toast."""
 
 from __future__ import annotations
 
@@ -6,9 +6,9 @@ from PySide6.QtCore import QPoint
 from PySide6.QtWidgets import QMainWindow, QToolBar, QWidget
 from pytestqt.qtbot import QtBot
 
-from slotforge.core.theme import ThemeManager
-from slotforge.services.event_bus import EventBus
-from slotforge.ui.widgets.toast import (
+from moduslot.core.theme import ThemeManager
+from moduslot.services.event_bus import EventBus
+from moduslot.ui.widgets.toast import (
     OVERLAY_MARGIN_X_PX,
     OVERLAY_MARGIN_Y_PX,
     TOAST_STACK_GAP_PX,

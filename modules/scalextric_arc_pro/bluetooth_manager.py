@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
 
-from slotforge.core.logger import get_logger
+from moduslot.core.logger import get_logger
 
 _logger = get_logger("modules.scalextric_arc_pro.bluetooth")
 

@@ -10,17 +10,17 @@ from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QLineEdit, QMessageBox, QTreeWidget, QTreeWidgetItem, QVBoxLayout
 from pytestqt.qtbot import QtBot
 
-from slotforge.modules.base import BaseView
-from slotforge.modules.loader import ModuleManager
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
-from slotforge.services.mqtt_service import MqttService
-from slotforge.ui.main_window import MainWindow
+from moduslot.modules.base import BaseView
+from moduslot.modules.loader import ModuleManager
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
+from moduslot.services.mqtt_service import MqttService
+from moduslot.ui.main_window import MainWindow
 
 
 def _build_window(qtbot: QtBot, isolated_runtime_root: Path) -> MainWindow:
     """Create and show a MainWindow backed by isolated core services."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     bus = EventBus()
     db_mgr = DatabaseManager()
     mqtt_svc = MqttService(event_bus=bus)

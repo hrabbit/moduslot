@@ -11,10 +11,10 @@ from pytestqt.qtbot import QtBot
 from modules.dashboard.engine import DashboardEngine
 from modules.dashboard.module import DashboardModule
 from modules.dashboard.view import DashboardView
-from slotforge.core.i18n import get_i18n
-from slotforge.modules.base import BaseEngine, ModuleMetadata, ModuleState
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
+from moduslot.core.i18n import get_i18n
+from moduslot.modules.base import BaseEngine, ModuleMetadata, ModuleState
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
 
 _MANIFEST_PATH = Path(__file__).resolve().parents[1] / "module.json"
 

@@ -8,9 +8,9 @@ from typing import Any
 from PySide6.QtCore import QObject, Signal
 
 from modules.spaces.models import SpaceDocument
-from slotforge.core import paths
-from slotforge.core.config import ConfigManager, get_config_manager
-from slotforge.modules.base import BaseEngine
+from moduslot.core import paths
+from moduslot.core.config import ConfigManager, get_config_manager
+from moduslot.modules.base import BaseEngine
 
 MAX_RECENT_FILES = 5
 
@@ -46,13 +46,18 @@ class SpacesEngine(BaseEngine):
         return get_config_manager()
 
     def get_spaces_dir(self) -> Path:
-        """Return ``~/.slotforge/documents/spaces/``, creating it if needed."""
+        """Return ``~/.moduslot/documents/spaces/``, creating it if needed."""
         return paths.get_spaces_dir()
 
     def list_saved_spaces(self) -> list[Path]:
-        """Return sorted ``.json`` space files in ``~/.slotforge/documents/spaces/``."""
+        """Return sorted saved space files (``.msspace``, ``.json``, legacy ``.sfspace``)."""
         spaces_dir = self.get_spaces_dir()
-        return sorted(p for p in spaces_dir.glob("*.json") if p.is_file())
+        supported_suffixes = {".msspace", ".json", ".sfspace"}
+        return sorted(
+            p
+            for p in spaces_dir.iterdir()
+            if p.is_file() and p.suffix.lower() in supported_suffixes
+        )
 
     def get_settings(self) -> dict[str, Any]:
         """Load persisted ``spaces`` module settings merged over defaults."""

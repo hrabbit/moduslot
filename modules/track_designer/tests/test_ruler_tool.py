@@ -30,8 +30,8 @@ from modules.track_designer.ruler_tool import (
 )
 from modules.track_designer.space_selector import SpaceUnderlayData
 from modules.track_designer.view import TrackDesignerView
-from slotforge.core.config import get_config_manager
-from slotforge.services.event_bus import EventBus
+from moduslot.core.config import get_config_manager
+from moduslot.services.event_bus import EventBus
 
 
 class _MockPartsEngine:

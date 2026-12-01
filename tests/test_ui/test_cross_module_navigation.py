@@ -8,12 +8,12 @@ from unittest.mock import MagicMock
 import pytest
 from pytestqt.qtbot import QtBot
 
-from slotforge.core.config import ConfigManager
-from slotforge.modules.loader import ModuleManager
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
-from slotforge.services.mqtt_service import MqttService
-from slotforge.ui.main_window import MainWindow
+from moduslot.core.config import ConfigManager
+from moduslot.modules.loader import ModuleManager
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
+from moduslot.services.mqtt_service import MqttService
+from moduslot.ui.main_window import MainWindow
 
 
 def test_inspect_part_requested_switches_to_parts_manager_and_selects_sku(
@@ -22,7 +22,7 @@ def test_inspect_part_requested_switches_to_parts_manager_and_selects_sku(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """inspect_part_requested activates parts_manager and invokes view.select_part_by_sku()."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
 
     bus = EventBus()
     db_mgr = DatabaseManager()

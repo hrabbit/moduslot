@@ -19,7 +19,7 @@ from modules.parts_manager.view import (
     VIEW_MODE_SPLIT,
     PartsManagerView,
 )
-from slotforge.services.event_bus import EventBus
+from moduslot.services.event_bus import EventBus
 
 
 def test_view_tree_population_filtering_and_selection(
@@ -27,7 +27,7 @@ def test_view_tree_population_filtering_and_selection(
     isolated_runtime_root: Path,
 ) -> None:
     """Catalog tree populates Brand -> Scale -> Category -> Part and drives blueprint + dock."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     bus = EventBus()
     engine = PartsManagerEngine()
     engine.reload_catalog()
@@ -86,7 +86,7 @@ def test_view_mode_switching_and_ribbon_actions(
     isolated_runtime_root: Path,
 ) -> None:
     """View toggle buttons and ribbon actions switch cleanly between 2D, 3D, and Split modes."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     bus = EventBus()
     toasts: list[tuple[str, str, str]] = []
     bus.toast_requested.connect(lambda t, m, lvl: toasts.append((t, m, lvl)))
@@ -166,7 +166,7 @@ def test_view_central_scroll_area_layers_and_anchor_scrolling(
     isolated_runtime_root: Path,
 ) -> None:
     """Layers 1–4 reside in central_scroll_area, populate accurately, and support anchor jumps."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     engine = PartsManagerEngine()
     engine.reload_catalog()
     part_20577 = engine.get_part("20577")

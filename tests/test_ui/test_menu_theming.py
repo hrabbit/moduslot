@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from slotforge.core.theme import ThemeManager
+from moduslot.core.theme import ThemeManager
 
 
 def _extract_qss_block(qss: str, selector: str) -> dict[str, str]:
@@ -35,7 +35,7 @@ def test_qmenu_icon_and_indicator_share_identical_gutter_geometry(
     isolated_runtime_root: Path,
 ) -> None:
     """QMenu::icon and QMenu::indicator must align on the exact same left/top/size column."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     manager = ThemeManager()
     qss = manager.compile_qss("Modern", color_mode)
 
@@ -59,7 +59,7 @@ def test_qmenu_icon_and_indicator_share_identical_gutter_geometry(
 
 def test_qmenu_container_item_and_separator_rules(isolated_runtime_root: Path) -> None:
     """QMenu reserves a 32px left gutter and styles hover, disabled, checked, and separator."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     manager = ThemeManager()
     qss = manager.compile_qss("Modern", "Dark")
 

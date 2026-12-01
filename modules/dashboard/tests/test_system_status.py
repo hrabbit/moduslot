@@ -17,15 +17,15 @@ from modules.dashboard.widgets.system_status import (
     DASHBOARD_TEST_TOAST_TOPIC,
     SystemStatusWidget,
 )
-from slotforge.core import paths
-from slotforge.core.config import ConfigManager
-from slotforge.core.i18n import I18nManager
-from slotforge.core.theme import ThemeManager
-from slotforge.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata, ModuleState
-from slotforge.modules.loader import ModuleManager, _LoadedEntry
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
-from slotforge.services.mqtt_service import MqttService
+from moduslot.core import paths
+from moduslot.core.config import ConfigManager
+from moduslot.core.i18n import I18nManager
+from moduslot.core.theme import ThemeManager
+from moduslot.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata, ModuleState
+from moduslot.modules.loader import ModuleManager, _LoadedEntry
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
+from moduslot.services.mqtt_service import MqttService
 
 
 class _DummyModule(BaseModule):
@@ -217,7 +217,7 @@ def test_system_status_send_test_toast_roundtrip_and_offline_guard(
     # Button disabled while offline
     assert widget.send_test_toast_button.isEnabled() is False
 
-    from slotforge.services.mqtt_service import MqttConfig
+    from moduslot.services.mqtt_service import MqttConfig
 
     try:
         assert mqtt_svc.start(

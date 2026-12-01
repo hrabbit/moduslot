@@ -107,7 +107,7 @@ def test_bundled_carrera_30352_electrical_block_and_view_table(
     isolated_runtime_root: Path,
 ) -> None:
     """Bundled Carrera 30352 includes valid Layer 4 electrical block and renders Power Feed row."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     engine = PartsManagerEngine()
     engine.reload_catalog()
 

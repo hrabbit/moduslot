@@ -23,9 +23,9 @@ from modules.track_designer.power import (
     voltage_to_hex,
 )
 from modules.track_designer.view import TrackDesignerView
-from slotforge.modules.base import ModuleMetadata
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
+from moduslot.modules.base import ModuleMetadata
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
 
 
 def _make_engine(tmp_path: Path) -> TrackDesignerEngine:

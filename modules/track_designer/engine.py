@@ -47,9 +47,9 @@ from modules.track_designer.topology import (
     DEFAULT_RECONCILE_TOLERANCE_MM,
     reconcile_topology,
 )
-from slotforge.core import paths
-from slotforge.core.logger import get_logger
-from slotforge.modules.base import BaseEngine
+from moduslot.core import paths
+from moduslot.core.logger import get_logger
+from moduslot.modules.base import BaseEngine
 
 _logger = get_logger("modules.track_designer.engine")
 
@@ -1783,13 +1783,18 @@ class TrackDesignerEngine(BaseEngine):
         self._refresh_ghost_preview()
 
     def get_tracks_dir(self) -> Path:
-        """Return ``~/.slotforge/documents/tracks/``, creating it if missing."""
+        """Return ``~/.moduslot/documents/tracks/``, creating it if missing."""
         return paths.get_tracks_dir()
 
     def list_saved_tracks(self) -> list[Path]:
-        """Return sorted list of saved ``.json`` track files in the tracks directory."""
+        """Return sorted saved track files (``.moduslot``, ``.mslot``, ``.json``, legacy)."""
         tracks_dir = self.get_tracks_dir()
-        return sorted(p for p in tracks_dir.glob("*.json") if p.is_file())
+        supported_suffixes = {".moduslot", ".mslot", ".json", ".slotforge", ".sftrack"}
+        return sorted(
+            p
+            for p in tracks_dir.iterdir()
+            if p.is_file() and p.suffix.lower() in supported_suffixes
+        )
 
     def save_track(self, path: Path) -> bool:
         """Serialize the active circuit graph to ``path`` as JSON."""

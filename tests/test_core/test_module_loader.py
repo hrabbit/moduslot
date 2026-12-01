@@ -1,4 +1,4 @@
-"""Unit and integration tests for slotforge.modules.loader."""
+"""Unit and integration tests for moduslot.modules.loader."""
 
 from __future__ import annotations
 
@@ -11,10 +11,10 @@ import pytest
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
-from slotforge.core import paths
-from slotforge.core.i18n import I18nManager
-from slotforge.modules.base import ModuleState
-from slotforge.modules.loader import (
+from moduslot.core import paths
+from moduslot.core.i18n import I18nManager
+from moduslot.modules.base import ModuleState
+from moduslot.modules.loader import (
     WORKSPACE_MODULES_DIR,
     ModuleManager,
     _parse_dependency,
@@ -24,12 +24,12 @@ from slotforge.modules.loader import (
     get_module_manager,
     reset_module_manager,
 )
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
 
 _VALID_PLUGIN_SOURCE = """
 from PySide6.QtCore import QThread
-from slotforge.modules.base import BaseEngine, BaseModule, BaseView
+from moduslot.modules.base import BaseEngine, BaseModule, BaseView
 
 
 class PluginEngine(BaseEngine):
@@ -329,7 +329,7 @@ def test_runtime_load_failures_and_dependency_failure_propagation(
         modules_dir,
         "view_boom",
         source=(
-            "from slotforge.modules.base import BaseEngine, BaseModule\n"
+            "from moduslot.modules.base import BaseEngine, BaseModule\n"
             "class PluginModule(BaseModule):\n"
             "    def create_engine(self): return BaseEngine()\n"
             "    def create_view(self, engine): raise RuntimeError('boom')\n"
@@ -345,7 +345,7 @@ def test_runtime_load_failures_and_dependency_failure_propagation(
     assert manager.load_module("view_boom") is False
 
     with patch(
-        "slotforge.modules.loader.importlib.util.spec_from_file_location",
+        "moduslot.modules.loader.importlib.util.spec_from_file_location",
         return_value=None,
     ):
         assert manager.load_module("spec_fail") is False

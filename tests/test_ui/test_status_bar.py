@@ -1,4 +1,4 @@
-"""Unit and UI tests for slotforge.ui.widgets.status_bar."""
+"""Unit and UI tests for moduslot.ui.widgets.status_bar."""
 
 from __future__ import annotations
 
@@ -8,10 +8,10 @@ from unittest.mock import patch
 from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
-from slotforge.core.config import ConfigManager
-from slotforge.services.event_bus import EventBus
-from slotforge.services.mqtt_service import MqttConfig, MqttService
-from slotforge.ui.widgets.status_bar import (
+from moduslot.core.config import ConfigManager
+from moduslot.services.event_bus import EventBus
+from moduslot.services.mqtt_service import MqttConfig, MqttService
+from moduslot.ui.widgets.status_bar import (
     FLICKER_COLOR,
     STATUS_BAR_HEIGHT_PX,
     AppStatusBar,

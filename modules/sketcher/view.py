@@ -29,9 +29,9 @@ from modules.sketcher.canvas import (
 from modules.sketcher.dock import SketcherPropertiesDock
 from modules.sketcher.engine import SketcherEngine
 from modules.sketcher.solver import SolverResult
-from slotforge.modules.base import BaseView
-from slotforge.services.event_bus import EventBus, get_event_bus
-from slotforge.ui.icons import get_icon_manager
+from moduslot.modules.base import BaseView
+from moduslot.services.event_bus import EventBus, get_event_bus
+from moduslot.ui.icons import get_icon_manager
 
 
 class SketcherView(BaseView):

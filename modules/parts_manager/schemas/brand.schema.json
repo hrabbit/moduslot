@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://slotforge.dev/schemas/brand.v2.5.schema.json",
+  "$id": "https://moduslot.dev/schemas/brand.v2.5.schema.json",
   "title": "Universal Slot Car Track Part Specification v2.5 — Tier 1 Brand",
   "description": "Tier 1 Corporate Brand Identity entity defining manufacturer metadata, trademarks, and UI presentation tokens (Schema 6.1).",
   "type": "object",

@@ -9,7 +9,7 @@ from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
 from modules.parts_manager.engine import PartsManagerEngine
-from modules.track_designer.canvas import MIME_TYPE_SLOTFORGE_PART
+from modules.track_designer.canvas import MIME_TYPE_MODUSLOT_PART
 from modules.track_designer.engine import TrackDesignerEngine
 from modules.track_designer.palette import PartsPaletteWidget, build_part_mime_data
 
@@ -74,7 +74,7 @@ def test_palette_filters_by_brand_and_track_system(qtbot: QtBot, tmp_path: Path)
 
 
 def test_palette_card_mime_data_and_signals(qtbot: QtBot, tmp_path: Path) -> None:
-    """Part cards produce valid application/x-slotforge-part MIME data and emit hover/click."""
+    """Part cards produce valid application/x-moduslot-part MIME data and emit hover/click."""
     parts_engine = _make_parts_engine(tmp_path)
     td_engine = TrackDesignerEngine(parts_engine=parts_engine)
 
@@ -86,14 +86,14 @@ def test_palette_card_mime_data_and_signals(qtbot: QtBot, tmp_path: Path) -> Non
     first_card = palette.part_cards[0]
 
     mime = first_card.create_mime_data()
-    assert mime.hasFormat(MIME_TYPE_SLOTFORGE_PART)
-    decoded = json.loads(bytes(mime.data(MIME_TYPE_SLOTFORGE_PART).data()).decode("utf-8"))
+    assert mime.hasFormat(MIME_TYPE_MODUSLOT_PART)
+    decoded = json.loads(bytes(mime.data(MIME_TYPE_MODUSLOT_PART).data()).decode("utf-8"))
     assert decoded["part_number"] == first_card.part_number
     assert decoded["system_id"] == first_card.system_id
 
     # Helper function test
     helper_mime = build_part_mime_data("20509", "carrera_standard_124_132")
-    assert helper_mime.hasFormat(MIME_TYPE_SLOTFORGE_PART)
+    assert helper_mime.hasFormat(MIME_TYPE_MODUSLOT_PART)
 
     clicked: list[str] = []
     hovered: list[str] = []

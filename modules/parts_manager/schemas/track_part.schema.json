@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://slotforge.dev/schemas/track_part.v2.5.schema.json",
+  "$id": "https://moduslot.dev/schemas/track_part.v2.5.schema.json",
   "title": "Universal Slot Car Track Part Specification v2.5 — Tier 3 TrackPart",
   "description": "Tier 3 Atomic 4-Layer Track Part specification linking to a Tier 2 TrackSystem via system_id with optional Layer 4 electrical powerbase metadata (Schema 6.3).",
   "type": "object",

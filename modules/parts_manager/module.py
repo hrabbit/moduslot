@@ -18,11 +18,11 @@ from modules.parts_manager.view import (
     VIEW_MODE_SPLIT,
     PartsManagerView,
 )
-from slotforge.core.i18n import get_i18n
-from slotforge.modules.base import BaseEngine, BaseModule, BaseView
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus, get_event_bus
-from slotforge.ui.button_bar import SFSegmentedButtonGroup
+from moduslot.core.i18n import get_i18n
+from moduslot.modules.base import BaseEngine, BaseModule, BaseView
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus, get_event_bus
+from moduslot.ui.button_bar import SFSegmentedButtonGroup
 
 _I18N_DIR = Path(__file__).resolve().parent / "i18n"
 
@@ -129,7 +129,7 @@ class PartsManagerModule(BaseModule):
             if self._dock_toggle_action is None:
                 self._dock_toggle_action = QAction("Technical Specifications", self._dock)
                 self._dock_toggle_action.setCheckable(True)
-                self._dock_toggle_action.setProperty("slotforge_dock_toggle", True)
+                self._dock_toggle_action.setProperty("moduslot_dock_toggle", True)
             menus["View"] = [self._dock_toggle_action]
         return menus
 

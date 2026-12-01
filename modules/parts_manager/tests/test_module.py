@@ -19,11 +19,11 @@ from modules.parts_manager.view import (
     VIEW_MODE_SPLIT,
     PartsManagerView,
 )
-from slotforge.modules.base import BaseEngine, ModuleMetadata, ModuleState
-from slotforge.modules.loader import ModuleManager, get_module_manager
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
-from slotforge.ui.button_bar import SFButtonBar, SFSegmentedButtonGroup
+from moduslot.modules.base import BaseEngine, ModuleMetadata, ModuleState
+from moduslot.modules.loader import ModuleManager, get_module_manager
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
+from moduslot.ui.button_bar import SFButtonBar, SFSegmentedButtonGroup
 
 
 def _load_manifest_metadata() -> ModuleMetadata:
@@ -37,7 +37,7 @@ def test_parts_manager_module_lifecycle(
     isolated_runtime_root: Path,
 ) -> None:
     """PartsManagerModule initializes engine, view, dock, i18n, and tears down cleanly."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     metadata = _load_manifest_metadata()
     module = PartsManagerModule(metadata)
     assert module.state == ModuleState.UNLOADED
@@ -81,7 +81,7 @@ def test_parts_manager_catalog_query_via_module_manager(
     isolated_runtime_root: Path,
 ) -> None:
     """Downstream consumers resolve catalog definitions dynamically via ModuleManager."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
 
     manager: ModuleManager = get_module_manager()
     manager.discover_modules()
@@ -106,7 +106,7 @@ def test_parts_manager_toolbar_segmented_view_mode_group(
     isolated_runtime_root: Path,
 ) -> None:
     """Toolbar exposes a unified exclusive QButtonGroup that drives viewport mode switching."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     metadata = _load_manifest_metadata()
     module = PartsManagerModule(metadata)
     bus = EventBus()

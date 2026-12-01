@@ -19,19 +19,19 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from slotforge.core import paths
-from slotforge.core.config import ConfigManager, get_config_manager
-from slotforge.core.i18n import I18nManager, get_i18n
-from slotforge.core.logger import get_logger
-from slotforge.core.theme import ThemeManager
-from slotforge.modules.base import ModuleState
-from slotforge.modules.loader import ModuleManager, get_module_manager
-from slotforge.services.event_bus import EventBus, get_event_bus
-from slotforge.services.mqtt_service import MqttConfig, MqttService, get_mqtt_service
+from moduslot.core import paths
+from moduslot.core.config import ConfigManager, get_config_manager
+from moduslot.core.i18n import I18nManager, get_i18n
+from moduslot.core.logger import get_logger
+from moduslot.core.theme import ThemeManager
+from moduslot.modules.base import ModuleState
+from moduslot.modules.loader import ModuleManager, get_module_manager
+from moduslot.services.event_bus import EventBus, get_event_bus
+from moduslot.services.mqtt_service import MqttConfig, MqttService, get_mqtt_service
 
 _logger = get_logger("modules.dashboard.system_status")
 
-DASHBOARD_TEST_TOAST_TOPIC = "slotforge/toast"
+DASHBOARD_TEST_TOAST_TOPIC = "moduslot/toast"
 DASHBOARD_TEST_TOAST_PAYLOAD = json.dumps(
     {
         "title": "Dashboard Test",

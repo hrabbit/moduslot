@@ -13,14 +13,14 @@ from modules.spaces.models import SpaceDocument
 from modules.spaces.module import SpacesModule
 from modules.spaces.view import SpacesView
 from modules.spaces.widgets.status_area_badge import SpacesAreaStatusWidget, format_area
-from slotforge.core.config import ConfigManager
-from slotforge.core.theme import ThemeManager
-from slotforge.modules.base import ModuleMetadata
-from slotforge.modules.loader import ModuleManager
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
-from slotforge.services.mqtt_service import MqttService
-from slotforge.ui.main_window import MainWindow
+from moduslot.core.config import ConfigManager
+from moduslot.core.theme import ThemeManager
+from moduslot.modules.base import ModuleMetadata
+from moduslot.modules.loader import ModuleManager
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
+from moduslot.services.mqtt_service import MqttService
+from moduslot.ui.main_window import MainWindow
 
 
 def _add_rectangle(
@@ -232,13 +232,13 @@ def test_spaces_module_window_title_and_status_bar_integration(
 
     try:
         # Initially on Dashboard
-        assert window.windowTitle() == "SlotForge — Dashboard"
+        assert window.windowTitle() == "ModuSlot — Dashboard"
         assert window.isWindowModified() is False
         assert window.app_status_bar.module_widgets == []
 
         # Switch to Spaces (blank clean canvas)
         assert window.switch_to_module("spaces") is True
-        assert window.windowTitle() == f"SlotForge — {spaces_mod.metadata.name}"
+        assert window.windowTitle() == f"ModuSlot — {spaces_mod.metadata.name}"
         assert window.isWindowModified() is False
         assert window.app_status_bar.module_widgets == [spaces_mod.view.area_status_widget]
 
@@ -252,7 +252,7 @@ def test_spaces_module_window_title_and_status_bar_integration(
         )
         assert spaces_mod.is_dirty() is True
         assert spaces_mod.get_document_name() == "Untitled.json"
-        assert window.windowTitle() == f"SlotForge — {spaces_mod.metadata.name} — Untitled.json[*]"
+        assert window.windowTitle() == f"ModuSlot — {spaces_mod.metadata.name} — Untitled.json[*]"
         assert window.isWindowModified() is True
 
         # Save to BasementLayout.json -> filename shown and dirty flag cleared
@@ -262,13 +262,13 @@ def test_spaces_module_window_title_and_status_bar_integration(
         assert spaces_mod.get_document_name() == "BasementLayout.json"
         assert (
             window.windowTitle()
-            == f"SlotForge — {spaces_mod.metadata.name} — BasementLayout.json[*]"
+            == f"ModuSlot — {spaces_mod.metadata.name} — BasementLayout.json[*]"
         )
         assert window.isWindowModified() is False
 
         # Switch back to Dashboard -> area status chip removed and title reset
         assert window.switch_to_module("dashboard") is True
-        assert window.windowTitle() == "SlotForge — Dashboard"
+        assert window.windowTitle() == "ModuSlot — Dashboard"
         assert window.isWindowModified() is False
         assert window.app_status_bar.module_widgets == []
     finally:

@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 from modules.scalextric_arc_pro.bluetooth_manager import MISSING_ADAPTER_WARNING
 from modules.scalextric_arc_pro.engine import ArcProEngine
 from modules.scalextric_arc_pro.scan_dialog import ArcProScanDialog, HandshakeFn, ScannerFn
-from slotforge.services.event_bus import EventBus, get_event_bus
+from moduslot.services.event_bus import EventBus, get_event_bus
 
 _ROLE_DEVICE_ID = Qt.ItemDataRole.UserRole
 _ROLE_DEVICE_STATE = Qt.ItemDataRole.UserRole + 1

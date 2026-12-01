@@ -19,10 +19,10 @@ from modules.track_designer.recent_tracks import (
     get_recent_tracks,
     remove_recent_track,
 )
-from slotforge.core.config import ConfigManager, get_config_manager
-from slotforge.modules.base import ModuleMetadata
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
+from moduslot.core.config import ConfigManager, get_config_manager
+from moduslot.modules.base import ModuleMetadata
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
 
 
 def _make_module(
@@ -309,7 +309,7 @@ def test_file_operations_record_recent_tracks(
         with patch.object(
             QFileDialog,
             "getSaveFileName",
-            return_value=(str(saved_first), "SlotForge Track (*.json)"),
+            return_value=(str(saved_first), "ModuSlot Track (*.json)"),
         ):
             assert module.view.save_track_dialog() is True
         assert get_recent_tracks() == [saved_first.resolve()]
@@ -318,7 +318,7 @@ def test_file_operations_record_recent_tracks(
         with patch.object(
             QFileDialog,
             "getSaveFileName",
-            return_value=(str(saved_as), "SlotForge Track (*.json)"),
+            return_value=(str(saved_as), "ModuSlot Track (*.json)"),
         ):
             assert module.view.save_track_as_dialog() is True
         assert get_recent_tracks() == [saved_as.resolve(), saved_first.resolve()]
@@ -327,7 +327,7 @@ def test_file_operations_record_recent_tracks(
         with patch.object(
             QFileDialog,
             "getOpenFileName",
-            return_value=(str(saved_first), "SlotForge Track (*.json)"),
+            return_value=(str(saved_first), "ModuSlot Track (*.json)"),
         ):
             assert module.view.open_track_dialog() is True
         assert get_recent_tracks() == [saved_first.resolve(), saved_as.resolve()]

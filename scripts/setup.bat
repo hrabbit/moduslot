@@ -25,7 +25,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo Upgrading pip and installing SlotForge in editable mode with dev dependencies...
+echo Upgrading pip and installing ModuSlot in editable mode with dev dependencies...
 .venv\Scripts\python.exe -m pip install --upgrade pip
 if errorlevel 1 (
     popd
@@ -51,6 +51,6 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo SlotForge environment setup complete. Activate with: .venv\Scripts\activate.bat
+echo ModuSlot environment setup complete. Activate with: .venv\Scripts\activate.bat
 popd
 endlocal

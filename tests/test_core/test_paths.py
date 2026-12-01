@@ -1,4 +1,4 @@
-"""Unit tests for slotforge.core.paths and CLI runtime root overrides."""
+"""Unit tests for moduslot.core.paths and CLI runtime root overrides."""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from slotforge import __version__
-from slotforge.__main__ import main
-from slotforge.core.paths import (
+from moduslot import __version__
+from moduslot.__main__ import main
+from moduslot.core.paths import (
     ensure_runtime_directories,
     get_config_path,
     get_data_dir,
@@ -31,23 +31,23 @@ def test_default_runtime_root_uses_home_directory(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Default runtime root resolves to ~/.slotforge when no override is set."""
+    """Default runtime root resolves to ~/.moduslot when no override is set."""
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    assert get_runtime_root() == tmp_path / ".slotforge"
+    assert get_runtime_root() == tmp_path / ".moduslot"
 
 
 def test_set_and_reset_runtime_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """set_runtime_root overrides the active root and resets cleanly on None."""
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
-    custom_root = tmp_path / "custom_slotforge"
+    custom_root = tmp_path / "custom_moduslot"
 
     returned = set_runtime_root(custom_root)
     assert returned == custom_root.resolve()
     assert get_runtime_root() == custom_root.resolve()
 
     reset_root = set_runtime_root(None)
-    assert reset_root == tmp_path / "home" / ".slotforge"
-    assert get_runtime_root() == tmp_path / "home" / ".slotforge"
+    assert reset_root == tmp_path / "home" / ".moduslot"
+    assert get_runtime_root() == tmp_path / "home" / ".moduslot"
 
 
 def test_helper_path_accessors(isolated_runtime_root: Path) -> None:
@@ -63,7 +63,7 @@ def test_helper_path_accessors(isolated_runtime_root: Path) -> None:
 
 
 def test_get_spaces_dir_resolves_and_creates_directory(isolated_runtime_root: Path) -> None:
-    """get_spaces_dir resolves ~/.slotforge/documents/spaces/ and creates it if missing."""
+    """get_spaces_dir resolves ~/.moduslot/documents/spaces/ and creates it if missing."""
     expected = isolated_runtime_root / "documents" / "spaces"
     assert not expected.exists()
 
@@ -73,7 +73,7 @@ def test_get_spaces_dir_resolves_and_creates_directory(isolated_runtime_root: Pa
 
 
 def test_get_tracks_dir_resolves_and_creates_directory(isolated_runtime_root: Path) -> None:
-    """get_tracks_dir resolves ~/.slotforge/documents/tracks/ and creates it if missing."""
+    """get_tracks_dir resolves ~/.moduslot/documents/tracks/ and creates it if missing."""
     expected = isolated_runtime_root / "documents" / "tracks"
     assert not expected.exists()
 
@@ -89,7 +89,7 @@ def test_get_module_db_path_rejects_invalid_module_ids(
     bad_id: str,
 ) -> None:
     """Invalid or path-traversal module IDs raise ValueError."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     with pytest.raises(ValueError, match="Invalid module_id"):
         get_module_db_path(bad_id)
 
@@ -139,15 +139,15 @@ def test_cli_without_config_dir_uses_default_root(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """CLI with no config-dir bootstraps the default ~/.slotforge directory."""
+    """CLI with no config-dir bootstraps the default ~/.moduslot directory."""
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
 
     exit_code = main(["--no-gui"])
 
     assert exit_code == 0
-    assert get_runtime_root() == tmp_path / ".slotforge"
-    assert (tmp_path / ".slotforge" / "data").is_dir()
-    assert (tmp_path / ".slotforge" / "logs").is_dir()
+    assert get_runtime_root() == tmp_path / ".moduslot"
+    assert (tmp_path / ".moduslot" / "data").is_dir()
+    assert (tmp_path / ".moduslot" / "logs").is_dir()
 
 
 @pytest.mark.parametrize("flag", ["--version", "-v"])
@@ -165,16 +165,16 @@ def test_module_entrypoint_executes_main(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Running slotforge.__main__ as __main__ invokes main() and exits with 0."""
+    """Running moduslot.__main__ as __main__ invokes main() and exits with 0."""
     override_dir = tmp_path / "runpy_runtime"
     monkeypatch.setattr(
         sys,
         "argv",
-        ["slotforge", "--config-dir", str(override_dir), "--no-gui"],
+        ["moduslot", "--config-dir", str(override_dir), "--no-gui"],
     )
 
     with pytest.raises(SystemExit) as exc_info:
-        runpy.run_module("slotforge.__main__", run_name="__main__")
+        runpy.run_module("moduslot.__main__", run_name="__main__")
 
     assert exc_info.value.code == 0
     assert (override_dir / "data").is_dir()

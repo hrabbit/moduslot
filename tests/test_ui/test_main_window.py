@@ -1,4 +1,4 @@
-"""Unit and UI tests for slotforge.ui.main_window."""
+"""Unit and UI tests for moduslot.ui.main_window."""
 
 from __future__ import annotations
 
@@ -11,19 +11,19 @@ from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QDockWidget, QMessageBox
 from pytestqt.qtbot import QtBot
 
-from slotforge.core.theme import ThemeManager
-from slotforge.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata
-from slotforge.modules.loader import ModuleManager
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
-from slotforge.services.mqtt_service import MqttService
-from slotforge.ui.main_window import MainWindow
+from moduslot.core.theme import ThemeManager
+from moduslot.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata
+from moduslot.modules.loader import ModuleManager
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
+from moduslot.services.mqtt_service import MqttService
+from moduslot.ui.main_window import MainWindow
 
 _MODULE_SOURCE_TEMPLATE = """
 from pathlib import Path
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QLabel
-from slotforge.modules.base import BaseEngine, BaseModule, BaseView
+from moduslot.modules.base import BaseEngine, BaseModule, BaseView
 
 
 class ModEngine(BaseEngine):
@@ -214,7 +214,7 @@ def test_main_window_close_event_dirty_prompts(
     with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Save):
         assert window.close() is True
 
-    saved_file = isolated_runtime_root / "documents" / "editor.sf"
+    saved_file = isolated_runtime_root / "documents" / "editor.moduslot"
     assert saved_file.is_file()
     assert mod_mgr.get_all_modules() == {}
 
@@ -361,7 +361,7 @@ def test_main_window_single_dynamic_dock_below_ribbon_with_bundled_modules(
     isolated_runtime_root: Path,
 ) -> None:
     """module_dock sits strictly below ribbon, is uniquely instantiated, and updates dynamically."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     bus = EventBus()
     db_mgr = DatabaseManager()
     mqtt_svc = MqttService(event_bus=bus)
@@ -428,7 +428,7 @@ def test_main_window_view_menu_toggles_and_config_persistence(
     isolated_runtime_root: Path,
 ) -> None:
     """View menu toggles Toolbar & dynamic Module Dock, syncs checkmarks, and persists state."""
-    from slotforge.core.config import ConfigManager
+    from moduslot.core.config import ConfigManager
 
     config_path = isolated_runtime_root / "config.json"
     cfg_mgr = ConfigManager(config_path=config_path)
@@ -577,7 +577,7 @@ def test_main_window_file_menu_contains_only_exit_without_document_module(
     isolated_runtime_root: Path,
 ) -> None:
     """Host File menu contains only Exit and claims no Ctrl+N/Ctrl+O/Ctrl+S shortcuts."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     bus = EventBus()
     db_mgr = DatabaseManager()
     mqtt_svc = MqttService(event_bus=bus)
@@ -642,7 +642,7 @@ def test_main_window_dynamic_title_and_document_dirty_state(
     (doc_dir / "plugin.py").write_text(
         """
 from PySide6.QtWidgets import QLabel
-from slotforge.modules.base import BaseEngine, BaseModule, BaseView
+from moduslot.modules.base import BaseEngine, BaseModule, BaseView
 
 
 class DocEngine(BaseEngine):
@@ -704,7 +704,7 @@ class DocModule(BaseModule):
 
     # Before any module is active, update_window_title sets clean base title
     window.update_window_title()
-    assert window.windowTitle() == "SlotForge"
+    assert window.windowTitle() == "ModuSlot — Modular Desktop Slot Car Suite"
     assert window.isWindowModified() is False
 
     window.register_loaded_modules()
@@ -714,13 +714,13 @@ class DocModule(BaseModule):
     try:
         # Non-document module (Dashboard)
         assert window.active_module_id == "dashboard"
-        assert window.windowTitle() == "SlotForge — Dashboard"
+        assert window.windowTitle() == "ModuSlot — Dashboard"
         assert window.isWindowModified() is False
         assert window.app_status_bar.module_widgets == []
 
         # Switch to document module with active clean document
         assert window.switch_to_module("doc_mod") is True
-        assert window.windowTitle() == "SlotForge — Document Editor — TestSpace.json[*]"
+        assert window.windowTitle() == "ModuSlot — Document Editor — TestSpace.json[*]"
         assert window.isWindowModified() is False
         assert window.app_status_bar.module_widgets == [doc_mod.status_chip]
         assert doc_mod.status_chip.isVisible() is True
@@ -730,7 +730,7 @@ class DocModule(BaseModule):
         assert doc_view is not None
         doc_view.dirty = True
         bus.document_state_changed.emit()
-        assert window.windowTitle() == "SlotForge — Document Editor — TestSpace.json[*]"
+        assert window.windowTitle() == "ModuSlot — Document Editor — TestSpace.json[*]"
         assert window.isWindowModified() is True
 
         # Saving/clearing dirty state resets windowModified
@@ -740,7 +740,7 @@ class DocModule(BaseModule):
 
         # Switching back to dashboard removes document suffix and hides module status widget
         assert window.switch_to_module("dashboard") is True
-        assert window.windowTitle() == "SlotForge — Dashboard"
+        assert window.windowTitle() == "ModuSlot — Dashboard"
         assert window.isWindowModified() is False
         assert window.app_status_bar.module_widgets == []
         assert doc_mod.status_chip.isVisible() is False
@@ -758,9 +758,9 @@ def test_main_window_refresh_status_bar_modules_and_preferences_toggle(
     from modules.scalextric_arc_pro.engine import ArcProEngine
     from modules.scalextric_arc_pro.module import ScalextricArcProModule
     from modules.scalextric_arc_pro.status_bar_widget import ArcProStatusBarWidget
-    from slotforge.core.config import ConfigManager
-    from slotforge.modules.base import ModuleState
-    from slotforge.ui.preferences.dialog import PreferencesDialog
+    from moduslot.core.config import ConfigManager
+    from moduslot.modules.base import ModuleState
+    from moduslot.ui.preferences.dialog import PreferencesDialog
 
     config_mgr = ConfigManager(config_path=isolated_runtime_root / "config.json")
     bus = EventBus()
@@ -854,8 +854,8 @@ def test_main_window_hides_status_bar_widget_when_module_starts_disabled(
 ) -> None:
     """Status bar widgets for modules persisted in config.modules.disabled start hidden."""
     from modules.scalextric_arc_pro.module import ScalextricArcProModule
-    from slotforge.core.config import ConfigManager
-    from slotforge.modules.base import ModuleState
+    from moduslot.core.config import ConfigManager
+    from moduslot.modules.base import ModuleState
 
     config_mgr = ConfigManager(config_path=isolated_runtime_root / "config.json")
     cfg = config_mgr.load_config()

@@ -100,7 +100,7 @@ def test_two_tier_discovery_and_user_collision_namespacing(
     isolated_runtime_root: Path,
 ) -> None:
     """Bundled parts and user extensions are scanned; colliding user IDs get user: prefix."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     engine = PartsManagerEngine()
     reindexed_counts: list[int] = []
     engine.catalog_reindexed.connect(reindexed_counts.append)
@@ -178,7 +178,7 @@ def test_two_tier_discovery_and_user_collision_namespacing(
 
 def test_catalog_filtering_facets_and_selection(isolated_runtime_root: Path) -> None:
     """Catalog supports filtering by brand, scale, system, category, and free-text search."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     engine = PartsManagerEngine()
     engine.reload_catalog()
 
@@ -215,7 +215,7 @@ def test_catalog_filtering_facets_and_selection(isolated_runtime_root: Path) -> 
 
 def test_four_layer_validator_valid_and_invalid_parts(isolated_runtime_root: Path) -> None:
     """Validator passes compliant bundled parts and catches Layer 1–4 topology errors."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     engine = PartsManagerEngine()
     engine.reload_catalog()
 

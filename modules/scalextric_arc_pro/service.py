@@ -14,8 +14,8 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QThread, Signal
 
-from slotforge.core.logger import get_logger
-from slotforge.services.mqtt_service import MqttService
+from moduslot.core.logger import get_logger
+from moduslot.services.mqtt_service import MqttService
 
 _logger = get_logger("modules.scalextric_arc_pro.service")
 
@@ -229,7 +229,7 @@ class ArcProService(QThread):
             self._device_states[device_id] = state
         self.connection_state_changed.emit(device_id, state)
         self._publish_mqtt(
-            f"slotforge/hardware/arcpro/{device_id}/status",
+            f"moduslot/hardware/arcpro/{device_id}/status",
             {"device_id": device_id, "state": state, "timestamp": time.time()},
         )
 
@@ -393,7 +393,7 @@ class ArcProService(QThread):
             self._last_commands[device_id] = packet
         self._schedule_coro(self._write_command_async(device_id, packet))
         self._publish_mqtt(
-            f"slotforge/hardware/arcpro/{device_id}/status",
+            f"moduslot/hardware/arcpro/{device_id}/status",
             {
                 "device_id": device_id,
                 "state": self.get_device_state(device_id),
@@ -439,7 +439,7 @@ class ArcProService(QThread):
                 lap_event = parse_slot_packet(device_id, data)
                 self.lap_triggered.emit(lap_event)
                 self._publish_mqtt(
-                    f"slotforge/hardware/arcpro/{device_id}/lap",
+                    f"moduslot/hardware/arcpro/{device_id}/lap",
                     asdict(lap_event),
                 )
             elif normalized_uuid == THROTTLE_CHAR_UUID:
@@ -447,14 +447,14 @@ class ArcProService(QThread):
                 for ctrl_event in controller_events:
                     self.controller_updated.emit(ctrl_event)
                     self._publish_mqtt(
-                        f"slotforge/hardware/arcpro/{device_id}/controller/{ctrl_event.controller_id}",
+                        f"moduslot/hardware/arcpro/{device_id}/controller/{ctrl_event.controller_id}",
                         asdict(ctrl_event),
                     )
             elif normalized_uuid == HEARTBEAT_CHAR_UUID:
                 heartbeat = parse_heartbeat_packet(device_id, data)
                 self.heartbeat_received.emit(heartbeat)
                 self._publish_mqtt(
-                    f"slotforge/hardware/arcpro/{device_id}/status",
+                    f"moduslot/hardware/arcpro/{device_id}/status",
                     {
                         "device_id": heartbeat.device_id,
                         "state": self.get_device_state(device_id),

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from slotforge.core.config import ConfigManager, get_config_manager
+from moduslot.core.config import ConfigManager, get_config_manager
 
 RECENT_TRACKS_CONFIG_SECTION = "track_designer"
 RECENT_TRACKS_CONFIG_KEY = "recent_tracks"

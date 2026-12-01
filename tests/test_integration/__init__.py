@@ -1,1 +1,1 @@
-"""End-to-end integration test package for SlotForge."""
+"""End-to-end integration test package for ModuSlot."""

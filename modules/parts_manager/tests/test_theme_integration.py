@@ -10,7 +10,7 @@ from pytestqt.qtbot import QtBot
 
 from modules.parts_manager.engine import PartsManagerEngine
 from modules.parts_manager.view import PartsManagerView
-from slotforge.core.theme import ThemeManager
+from moduslot.core.theme import ThemeManager
 
 
 def test_parts_manager_retrieves_tokens_from_theme_manager(
@@ -19,7 +19,7 @@ def test_parts_manager_retrieves_tokens_from_theme_manager(
     isolated_runtime_root: Path,
 ) -> None:
     """PartsManagerView initializes 2D/3D canvas palettes from ThemeManager tokens."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     theme_mgr = ThemeManager()
     assert theme_mgr.apply_theme("Modern Dark", app=qapp) is True
 
@@ -49,7 +49,7 @@ def test_theme_changed_updates_canvases_and_dock_dynamically(
     isolated_runtime_root: Path,
 ) -> None:
     """Switching themes at runtime repaints 2D/3D canvases and updates dock accents."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     theme_mgr = ThemeManager()
     assert theme_mgr.apply_theme("Modern Dark", app=qapp) is True
 

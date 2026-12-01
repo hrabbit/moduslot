@@ -11,8 +11,8 @@ from pytestqt.qtbot import QtBot
 from modules.parts_manager.engine import PartsManagerEngine
 from modules.track_designer.engine import TrackDesignerEngine
 from modules.track_designer.view import TrackDesignerView
-from slotforge.core import paths
-from slotforge.services.event_bus import EventBus
+from moduslot.core import paths
+from moduslot.services.event_bus import EventBus
 
 
 def _make_engine(tmp_path: Path) -> TrackDesignerEngine:
@@ -46,7 +46,7 @@ def test_save_and_open_dialogs_default_to_tracks_dir(
     with patch.object(
         QFileDialog,
         "getSaveFileName",
-        return_value=(str(saved_file), "SlotForge Track (*.json)"),
+        return_value=(str(saved_file), "ModuSlot Track (*.json)"),
     ) as mock_save:
         assert view.save_track_dialog() is True
         mock_save.assert_called_once()
@@ -61,7 +61,7 @@ def test_save_and_open_dialogs_default_to_tracks_dir(
     with patch.object(
         QFileDialog,
         "getOpenFileName",
-        return_value=(str(saved_file), "SlotForge Track (*.json)"),
+        return_value=(str(saved_file), "ModuSlot Track (*.json)"),
     ) as mock_open:
         assert view.open_track_dialog() is True
         mock_open.assert_called_once()

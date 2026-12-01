@@ -9,23 +9,23 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QLabel, QWidget
 from pytestqt.qtbot import QtBot
 
-from slotforge.core.config import ConfigManager
-from slotforge.core.i18n import I18nManager
-from slotforge.core.theme import ThemeManager
-from slotforge.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata
-from slotforge.modules.loader import ModuleManager
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
-from slotforge.services.mqtt_service import MqttService
-from slotforge.ui import preferences as preferences_pkg
-from slotforge.ui.main_window import MainWindow
-from slotforge.ui.preferences import (
+from moduslot.core.config import ConfigManager
+from moduslot.core.i18n import I18nManager
+from moduslot.core.theme import ThemeManager
+from moduslot.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata
+from moduslot.modules.loader import ModuleManager
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
+from moduslot.services.mqtt_service import MqttService
+from moduslot.ui import preferences as preferences_pkg
+from moduslot.ui.main_window import MainWindow
+from moduslot.ui.preferences import (
     GeneralTab,
     ModulesTab,
     MqttTab,
     PreferencesDialog,
 )
-from slotforge.ui.widgets.nav_sidebar import NavSidebar
+from moduslot.ui.widgets.nav_sidebar import NavSidebar
 
 
 class _SaveablePrefWidget(QLabel):
@@ -319,7 +319,7 @@ def test_modules_tab_reordering_checkboxes_and_summary_card(qtbot: QtBot) -> Non
         id="alpha",
         name="Alpha Module",
         version="1.2.0",
-        author="SlotForge",
+        author="ModuSlot",
         description="First module",
         dependencies=["core_lib>=1.0.0"],
     )
@@ -345,7 +345,7 @@ def test_modules_tab_reordering_checkboxes_and_summary_card(qtbot: QtBot) -> Non
     assert tab.id_value.text() == "alpha"
     assert tab.name_value.text() == "Alpha Module"
     assert tab.version_value.text() == "1.2.0"
-    assert tab.author_value.text() == "SlotForge"
+    assert tab.author_value.text() == "ModuSlot"
     assert tab.description_value.text() == "First module"
     assert tab.dependencies_value.text() == "core_lib>=1.0.0"
 
@@ -380,7 +380,7 @@ def test_preferences_vertical_sidebar_base_items_separator_and_removal(
     dynamic_tab_path = (
         Path(__file__).resolve().parents[2]
         / "src"
-        / "slotforge"
+        / "moduslot"
         / "ui"
         / "preferences"
         / "dynamic_tab.py"
@@ -831,7 +831,7 @@ def test_preferences_dialog_light_theme_contrast_and_showcase_selection(
     # Apply Light theme and verify high-contrast stylesheet rules for dialog, tabs, inputs, lists
     assert theme_mgr.apply_theme("Modern", "Light") is True
     light_qss = theme_mgr.compile_qss("Modern", "Light")
-    assert "QDialog#SlotForgePreferencesDialog {" in light_qss
+    assert "QDialog#ModuSlotPreferencesDialog {" in light_qss
     assert "QTabWidget::pane {" in light_qss
     assert "QListWidget#modules_order_list {" in light_qss
     assert "QFrame#module_summary_card {" in light_qss

@@ -16,8 +16,8 @@ from modules.spaces.models import SpaceDocument
 from modules.spaces.view import SpacesView
 from modules.track_designer.engine import TrackDesignerEngine
 from modules.track_designer.view import TrackDesignerView
-from slotforge.core.config import ConfigManager
-from slotforge.services.event_bus import EventBus
+from moduslot.core.config import ConfigManager
+from moduslot.services.event_bus import EventBus
 
 
 def _write_rect_space(

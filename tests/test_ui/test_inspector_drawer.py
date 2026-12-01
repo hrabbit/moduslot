@@ -1,4 +1,4 @@
-"""Unit and UI tests for slotforge.ui.widgets.inspector_drawer."""
+"""Unit and UI tests for moduslot.ui.widgets.inspector_drawer."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ import paho.mqtt.client as mqtt
 from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
-from slotforge.services.event_bus import EventBus
-from slotforge.services.mqtt_service import MqttService
-from slotforge.ui.widgets.inspector_drawer import (
+from moduslot.services.event_bus import EventBus
+from moduslot.services.mqtt_service import MqttService
+from moduslot.ui.widgets.inspector_drawer import (
     DRAWER_OPEN_HEIGHT_PX,
     OFFLINE_WARNING_MESSAGE,
     PRESET_LAP1_PAYLOAD,
@@ -27,7 +27,7 @@ def _make_connected_mqtt(bus: EventBus) -> tuple[MqttService, MagicMock]:
     mock_client = MagicMock(spec=mqtt.Client)
     mock_client.publish.return_value = SimpleNamespace(rc=mqtt.MQTT_ERR_SUCCESS)
     service = MqttService(event_bus=bus)
-    with patch("slotforge.services.mqtt_service.mqtt.Client", return_value=mock_client):
+    with patch("moduslot.services.mqtt_service.mqtt.Client", return_value=mock_client):
         service.start()
         mock_client.on_connect(mock_client, None, None, 0, None)
     return service, mock_client
@@ -155,11 +155,11 @@ def test_inspector_drawer_publisher_bar_presets_publish_and_offline_warning(
     assert ("MQTT Published", f"Published message to {PRESET_LAP1_TOPIC}", "info") in toasts
 
     # Custom topic typing works
-    drawer.publish_topic_combo.setCurrentText("slotforge/custom/test")
+    drawer.publish_topic_combo.setCurrentText("moduslot/custom/test")
     drawer.publish_payload_input.setText("hello")
     qtbot.mouseClick(drawer.publish_btn, Qt.MouseButton.LeftButton)
     mock_client.publish.assert_called_with(
-        "slotforge/custom/test",
+        "moduslot/custom/test",
         payload="hello",
         qos=0,
         retain=False,
@@ -173,7 +173,7 @@ def test_inspector_drawer_publisher_bar_presets_publish_and_offline_warning(
 
     # Publish failure from client emits offline warning toast
     toasts.clear()
-    drawer.publish_topic_combo.setCurrentText("slotforge/diagnostics/ping")
+    drawer.publish_topic_combo.setCurrentText("moduslot/diagnostics/ping")
     mock_client.publish.return_value = SimpleNamespace(rc=mqtt.MQTT_ERR_NO_CONN)
     qtbot.mouseClick(drawer.publish_btn, Qt.MouseButton.LeftButton)
     assert toasts == [("MQTT Publisher", OFFLINE_WARNING_MESSAGE, "warning")]
@@ -189,6 +189,6 @@ def test_inspector_drawer_publisher_bar_presets_publish_and_offline_warning(
     # Offline broker emits warning toast
     mqtt_svc.stop()
     toasts.clear()
-    drawer.publish_topic_combo.setCurrentText("slotforge/toast")
+    drawer.publish_topic_combo.setCurrentText("moduslot/toast")
     qtbot.mouseClick(drawer.publish_btn, Qt.MouseButton.LeftButton)
     assert toasts == [("MQTT Publisher", OFFLINE_WARNING_MESSAGE, "warning")]

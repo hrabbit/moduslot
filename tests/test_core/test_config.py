@@ -1,4 +1,4 @@
-"""Unit tests for slotforge.core.config (ConfigManager persistence)."""
+"""Unit tests for moduslot.core.config (ConfigManager persistence)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
-from slotforge.core.config import (
+from moduslot.core.config import (
     DEFAULT_CONFIG,
     ConfigManager,
     get_config_manager,
@@ -113,13 +113,13 @@ def test_config_manager_save_handles_os_error_and_cleans_temp(
     def _boom(_src: Path, _dst: Path) -> None:
         raise OSError("disk full")
 
-    monkeypatch.setattr("slotforge.core.config.os.replace", _boom)
+    monkeypatch.setattr("moduslot.core.config.os.replace", _boom)
     assert mgr.save_config(DEFAULT_CONFIG) is False
     assert list(tmp_path.glob(".config_*.tmp")) == []
 
     # Also cover temp unlink error path gracefully
     with (
-        patch("slotforge.core.config.os.replace", side_effect=OSError("fail")),
+        patch("moduslot.core.config.os.replace", side_effect=OSError("fail")),
         patch.object(Path, "unlink", side_effect=OSError("unlink fail")),
     ):
         assert mgr.save_config(DEFAULT_CONFIG) is False

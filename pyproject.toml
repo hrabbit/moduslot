@@ -3,9 +3,9 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "slotforge"
+name = "moduslot"
 version = "1.2.0"
-description = "SlotForge modular desktop application platform"
+description = "ModuSlot modular desktop slot car suite"
 requires-python = ">=3.11"
 dependencies = [
     "PySide6>=6.6.0",
@@ -23,13 +23,14 @@ dev = [
 ]
 
 [project.scripts]
-slotforge = "slotforge.__main__:main"
+moduslot = "moduslot.__main__:main"
+slotforge = "moduslot.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-slotforge = ["assets/i18n/*.json", "ui/assets/icons/*.svg"]
+moduslot = ["assets/i18n/*.json", "ui/assets/icons/*.svg"]
 
 [tool.ruff]
 line-length = 100
@@ -61,10 +62,10 @@ testpaths = ["tests", "modules"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
-addopts = "--cov=src/slotforge --cov=modules --cov-report=term-missing --cov-report=html:htmlcov --cov-fail-under=90"
+addopts = "--cov=src/moduslot --cov=modules --cov-report=term-missing --cov-report=html:htmlcov --cov-fail-under=90"
 
 [tool.coverage.run]
-source = ["src/slotforge", "modules"]
+source = ["src/moduslot", "modules"]
 branch = true
 omit = [
     "*/tests/*",

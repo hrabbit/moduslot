@@ -1,4 +1,4 @@
-"""Unit and integration tests for slotforge.modules.base."""
+"""Unit and integration tests for moduslot.modules.base."""
 
 from __future__ import annotations
 
@@ -10,10 +10,10 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QLabel, QWidget
 from pytestqt.qtbot import QtBot
 
-from slotforge.core import paths
-from slotforge.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata, ModuleState
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
+from moduslot.core import paths
+from moduslot.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata, ModuleState
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
 
 
 class _SampleEngine(BaseEngine):
@@ -82,7 +82,7 @@ def test_module_metadata_instantiation_and_validation() -> None:
         name="Dashboard",
         version="1.0.0",
         description="Overview telemetry",
-        author="SlotForge",
+        author="ModuSlot",
         icon="dashboard.svg",
         entry_point="dashboard.module:DashboardModule",
         dependencies=["telemetry>=1.0.0"],

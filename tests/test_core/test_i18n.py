@@ -1,4 +1,4 @@
-"""Unit tests for slotforge.core.i18n."""
+"""Unit tests for moduslot.core.i18n."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from slotforge.core import paths
-from slotforge.core.i18n import I18nManager, get_i18n, reset_i18n
+from moduslot.core import paths
+from moduslot.core.i18n import I18nManager, get_i18n, reset_i18n
 
 
 def test_three_tier_resolution_hierarchy(
@@ -78,7 +78,7 @@ def test_language_switching_and_file_registration(
 
 def test_interpolation_handles_missing_format_arguments(isolated_runtime_root: Path) -> None:
     """Malformed or incomplete interpolation kwargs return the template without raising."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     manager = I18nManager()
     assert manager.t("status.modules_active", wrong_arg=1) == "{count} modules active"
 

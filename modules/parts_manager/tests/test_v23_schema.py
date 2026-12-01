@@ -176,7 +176,7 @@ def test_multi_scale_and_multi_system_catalog_indexing_and_tree(
     isolated_runtime_root: Path,
 ) -> None:
     """Carrera 20577 declares 1:24 & 1:32 and appears under both scales in tree & filters."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     engine = PartsManagerEngine()
     engine.reload_catalog()
 

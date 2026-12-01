@@ -1,4 +1,4 @@
-"""Backward-compatibility tests for slotforge.ui.widgets.ribbon shim."""
+"""Backward-compatibility tests for moduslot.ui.widgets.ribbon shim."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QToolButton, QWidget
 from pytestqt.qtbot import QtBot
 
-from slotforge.ui.button_bar import SFButtonBar
-from slotforge.ui.widgets.ribbon import RIBBON_HEIGHT_PX, ContextualRibbon, QRibbonBar
+from moduslot.ui.button_bar import SFButtonBar
+from moduslot.ui.widgets.ribbon import RIBBON_HEIGHT_PX, ContextualRibbon, QRibbonBar
 
 
 def test_contextual_ribbon_set_replace_and_clear_actions(qtbot: QtBot) -> None:

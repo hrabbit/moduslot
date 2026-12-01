@@ -13,11 +13,11 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QStandardItemModel
 from PySide6.QtWidgets import QComboBox, QFileDialog, QWidget
 
-from slotforge.core import paths
-from slotforge.core.config import get_config_manager
-from slotforge.core.i18n import get_i18n
-from slotforge.core.logger import get_logger
-from slotforge.ui.icons import IconManager, get_icon_manager
+from moduslot.core import paths
+from moduslot.core.config import get_config_manager
+from moduslot.core.i18n import get_i18n
+from moduslot.core.logger import get_logger
+from moduslot.ui.icons import IconManager, get_icon_manager
 
 _logger = get_logger("modules.track_designer.space_selector")
 
@@ -267,15 +267,16 @@ def _space_display_name(json_path: Path) -> str:
 
 
 def discover_space_files(spaces_dir: Path | None = None) -> list[tuple[str, Path]]:
-    """Scan ``~/.slotforge/documents/spaces/*.json`` and return sorted ``(name, path)`` pairs."""
+    """Scan ``~/.moduslot/documents/spaces/`` and return sorted ``(name, path)`` pairs."""
     directory = spaces_dir if spaces_dir is not None else paths.get_spaces_dir()
     if not directory.is_dir():
         return []
+    supported_suffixes = {".msspace", ".json", ".sfspace"}
     entries: list[tuple[str, Path]] = []
-    for json_path in sorted(directory.glob("*.json")):
-        if not json_path.is_file():
+    for space_path in sorted(directory.iterdir()):
+        if not space_path.is_file() or space_path.suffix.lower() not in supported_suffixes:
             continue
-        entries.append((_space_display_name(json_path), json_path))
+        entries.append((_space_display_name(space_path), space_path))
     entries.sort(key=lambda item: item[0].lower())
     return entries
 
@@ -369,7 +370,7 @@ class SpaceUnderlaySelector(QComboBox):
                 item.setFlags(Qt.ItemFlag.NoItemFlags)
 
     def refresh_icons(self) -> None:
-        """Re-tint combo box icons when the active SlotForge theme changes."""
+        """Re-tint combo box icons when the active ModuSlot theme changes."""
         if not shiboken6.isValid(self):
             return
         space_icon = self._space_icon()
@@ -461,7 +462,7 @@ class SpaceUnderlaySelector(QComboBox):
             self,
             i18n.tr("track_designer.space_selector.dialog_title", default="Select Space File"),
             str(start_dir),
-            "Space Files (*.json *.space.json);;All Files (*)",
+            "Space Files (*.msspace *.json *.sfspace *.space.json);;All Files (*)",
         )
         if not selected:
             return None

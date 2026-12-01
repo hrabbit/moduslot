@@ -14,13 +14,13 @@ from pytestqt.qtbot import QtBot
 from modules.parts_manager.engine import PartsManagerEngine
 from modules.parts_manager.module import PartsManagerModule
 from modules.parts_manager.view import PartsManagerView
-from slotforge.core.config import ConfigManager
-from slotforge.modules.base import ModuleMetadata
-from slotforge.modules.loader import ModuleManager
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
-from slotforge.services.mqtt_service import MqttService
-from slotforge.ui.main_window import MainWindow
+from moduslot.core.config import ConfigManager
+from moduslot.modules.base import ModuleMetadata
+from moduslot.modules.loader import ModuleManager
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
+from moduslot.services.mqtt_service import MqttService
+from moduslot.ui.main_window import MainWindow
 
 
 def _load_parts_manifest() -> ModuleMetadata:
@@ -98,7 +98,7 @@ def test_select_part_by_sku_nonexistent_returns_false_gracefully(
     """Non-existent or empty part SKUs return False and log a warning without crashing."""
     view = _make_parts_view(qtbot, tmp_path)
 
-    with caplog.at_level(logging.WARNING, logger="slotforge.modules.parts_manager.view"):
+    with caplog.at_level(logging.WARNING, logger="moduslot.modules.parts_manager.view"):
         assert view.select_part_by_sku("NONEXISTENT_PART") is False
         assert view.select_part_by_sku("   ") is False
 
@@ -111,7 +111,7 @@ def test_end_to_end_inspect_part_signal_switches_module_and_selects_part(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Emitting inspect_part_requested activates parts_manager and inspects C8201."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
 
     bus = EventBus()
     db_mgr = DatabaseManager()
@@ -165,7 +165,7 @@ def test_parts_manager_module_inspect_uses_attached_main_window_reference(
     isolated_runtime_root: Path,
 ) -> None:
     """PartsManagerModule._on_inspect_part_requested delegates to _main_window when attached."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     metadata = _load_parts_manifest()
     module = PartsManagerModule(metadata)
     bus = EventBus()

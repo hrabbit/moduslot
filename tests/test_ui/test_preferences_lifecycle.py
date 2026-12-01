@@ -10,13 +10,13 @@ from pytestqt.qtbot import QtBot
 
 from modules.scalextric_arc_pro.module import ScalextricArcProModule
 from modules.scalextric_arc_pro.preferences_widget import ArcProPreferencesWidget
-from slotforge.core import paths
-from slotforge.core.config import ConfigManager
-from slotforge.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata
-from slotforge.modules.loader import ModuleManager, _LoadedEntry
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
-from slotforge.ui.preferences.dialog import PreferencesDialog
+from moduslot.core import paths
+from moduslot.core.config import ConfigManager
+from moduslot.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata
+from moduslot.modules.loader import ModuleManager, _LoadedEntry
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
+from moduslot.ui.preferences.dialog import PreferencesDialog
 
 
 class _FactoryPrefWidget(QLabel):

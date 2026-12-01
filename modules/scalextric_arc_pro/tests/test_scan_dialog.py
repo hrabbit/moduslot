@@ -22,9 +22,9 @@ from modules.scalextric_arc_pro.scan_dialog import (
 )
 from modules.scalextric_arc_pro.service import ARC_PRO_SERVICE_UUID
 from modules.scalextric_arc_pro.storage import DeviceRepository
-from slotforge.core import paths
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
+from moduslot.core import paths
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
 
 
 def test_peripheral_filtering_and_mac_exclusion() -> None:

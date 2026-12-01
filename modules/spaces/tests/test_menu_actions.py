@@ -12,12 +12,12 @@ from pytestqt.qtbot import QtBot
 
 from modules.spaces.module import SpacesModule
 from modules.spaces.view import SpacesView
-from slotforge.core import paths
-from slotforge.modules.loader import ModuleManager
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
-from slotforge.services.mqtt_service import MqttService
-from slotforge.ui.main_window import MainWindow
+from moduslot.core import paths
+from moduslot.modules.loader import ModuleManager
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
+from moduslot.services.mqtt_service import MqttService
+from moduslot.ui.main_window import MainWindow
 
 
 def _build_shell_with_modules(
@@ -25,7 +25,7 @@ def _build_shell_with_modules(
     isolated_runtime_root: Path,
     module_ids: tuple[str, ...],
 ) -> tuple[MainWindow, ModuleManager]:
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     bus = EventBus()
     db_mgr = DatabaseManager()
     mqtt_svc = MqttService(event_bus=bus)

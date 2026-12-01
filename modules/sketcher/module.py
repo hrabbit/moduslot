@@ -14,12 +14,12 @@ from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 from modules.sketcher.dock import SketcherPropertiesDock
 from modules.sketcher.engine import SketcherEngine
 from modules.sketcher.view import SketcherView
-from slotforge.core import paths
-from slotforge.core.i18n import get_i18n
-from slotforge.modules.base import BaseEngine, BaseModule, BaseView
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus, get_event_bus
-from slotforge.ui.button_bar import make_toolbar_separator
+from moduslot.core import paths
+from moduslot.core.i18n import get_i18n
+from moduslot.modules.base import BaseEngine, BaseModule, BaseView
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus, get_event_bus
+from moduslot.ui.button_bar import make_toolbar_separator
 
 _I18N_DIR = Path(__file__).resolve().parent / "i18n"
 

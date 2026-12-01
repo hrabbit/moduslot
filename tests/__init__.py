@@ -1,1 +1,1 @@
-"""SlotForge test suite."""
+"""ModuSlot test suite."""

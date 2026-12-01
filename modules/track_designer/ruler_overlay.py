@@ -18,7 +18,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QGraphicsItem, QStyleOptionGraphicsItem, QWidget
 
-from slotforge.core.config import get_config_manager
+from moduslot.core.config import get_config_manager
 
 MM_PER_INCH = 25.4
 DEFAULT_RULER_ACCENT = "#00B4D8"

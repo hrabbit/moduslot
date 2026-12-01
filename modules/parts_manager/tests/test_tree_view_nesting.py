@@ -17,7 +17,7 @@ def test_catalog_tree_contains_exact_registered_brands_and_nests_carrera_go(
     isolated_runtime_root: Path,
 ) -> None:
     """Top-level tree nodes match registered brands exactly; Carrera GO!!! nests under Carrera."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     engine = PartsManagerEngine()
     engine.reload_catalog()
 

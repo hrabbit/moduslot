@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://slotforge.dev/schemas/tracksystem.v2.5.schema.json",
+  "$id": "https://moduslot.dev/schemas/tracksystem.v2.5.schema.json",
   "title": "Universal Slot Car Track Part Specification v2.5 — Tier 2 TrackSystem",
   "description": "Tier 2 Manufacturing System Standard defining tooling geometry defaults and electrical simulation baselines (Schema 6.2).",
   "type": "object",

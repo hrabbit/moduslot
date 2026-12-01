@@ -10,7 +10,7 @@ from pytestqt.qtbot import QtBot
 from modules.parts_manager.engine import PartsManagerEngine
 from modules.track_designer.dock import TrackPropertiesDock
 from modules.track_designer.engine import TrackDesignerEngine
-from slotforge.services.event_bus import EventBus
+from moduslot.services.event_bus import EventBus
 
 
 def _make_engine(tmp_path: Path) -> TrackDesignerEngine:

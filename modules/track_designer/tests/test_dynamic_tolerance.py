@@ -15,7 +15,7 @@ from modules.track_designer.health import (
     calculate_allowed_gap_mm,
 )
 from modules.track_designer.models import PlacedPiece, TrackCircuitGraph
-from slotforge.core.config import ConfigManager
+from moduslot.core.config import ConfigManager
 
 
 def _make_straight_def(part_number: str, *, is_powerbase: bool = False) -> dict[str, Any]:

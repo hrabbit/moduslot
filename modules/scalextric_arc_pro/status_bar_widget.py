@@ -10,8 +10,8 @@ from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QWidget
 
 from modules.scalextric_arc_pro.storage import MODULE_ID
-from slotforge.services.event_bus import EventBus, get_event_bus
-from slotforge.ui.icons import IconManager, get_icon_manager
+from moduslot.services.event_bus import EventBus, get_event_bus
+from moduslot.ui.icons import IconManager, get_icon_manager
 
 STATUS_ICON_SIZE = QSize(14, 14)
 

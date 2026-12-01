@@ -13,10 +13,10 @@ from modules.scalextric_arc_pro.bluetooth_manager import (
 )
 from modules.scalextric_arc_pro.engine import ArcProEngine
 from modules.scalextric_arc_pro.preferences_widget import ArcProPreferencesWidget
-from slotforge.core import paths
-from slotforge.core.config import ConfigManager
-from slotforge.services.db import DatabaseManager
-from slotforge.services.event_bus import EventBus
+from moduslot.core import paths
+from moduslot.core.config import ConfigManager
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
 
 
 def test_bluetooth_checker_emits_present_absent_and_exception(qapp) -> None:

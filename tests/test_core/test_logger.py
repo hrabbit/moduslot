@@ -1,4 +1,4 @@
-"""Unit tests for slotforge.core.logger."""
+"""Unit tests for moduslot.core.logger."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from slotforge.core import paths
-from slotforge.core.logger import (
+from moduslot.core import paths
+from moduslot.core.logger import (
     BACKUP_COUNT,
     LOG_FILENAME,
     LOG_FORMAT,
@@ -23,7 +23,7 @@ def test_setup_logging_creates_file_and_handlers(
     isolated_runtime_root: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """setup_logging creates slotforge.log with rotating file and stream handlers."""
+    """setup_logging creates moduslot.log with rotating file and stream handlers."""
     logger = setup_logging(logging.DEBUG)
 
     log_file = isolated_runtime_root / "logs" / LOG_FILENAME
@@ -48,15 +48,15 @@ def test_setup_logging_creates_file_and_handlers(
     assert file_handler.formatter._fmt == LOG_FORMAT
 
     child_logger = get_logger("core.test_component")
-    child_logger.info("hello slotforge")
+    child_logger.info("hello moduslot")
     for handler in logger.handlers:
         handler.flush()
 
     file_contents = log_file.read_text(encoding="utf-8")
-    assert "[INFO] slotforge.core.test_component: hello slotforge" in file_contents
+    assert "[INFO] moduslot.core.test_component: hello moduslot" in file_contents
 
     stderr_output = capsys.readouterr().err
-    assert "[INFO] slotforge.core.test_component: hello slotforge" in stderr_output
+    assert "[INFO] moduslot.core.test_component: hello moduslot" in stderr_output
 
 
 def test_setup_logging_replaces_existing_handlers_cleanly(
@@ -98,8 +98,8 @@ def test_setup_logging_repeated_calls_do_not_duplicate_log_entries(
         marker = "unique-dedup-log-marker-33"
         test_logger.info(marker)
 
-        slotforge_logger = logging.getLogger("slotforge")
-        for handler in slotforge_logger.handlers:
+        moduslot_logger = logging.getLogger("moduslot")
+        for handler in moduslot_logger.handlers:
             handler.flush()
 
         stderr_text = capsys.readouterr().err
@@ -127,12 +127,12 @@ def test_rotating_file_handler_rolls_over(isolated_runtime_root: Path) -> None:
     assert (log_dir / f"{LOG_FILENAME}.1").is_file()
 
 
-def test_get_logger_enforces_slotforge_hierarchy() -> None:
-    """get_logger prefixes non-slotforge names and preserves slotforge.* names."""
-    assert get_logger("slotforge").name == "slotforge"
-    assert get_logger("slotforge.core.paths").name == "slotforge.core.paths"
-    assert get_logger("core.paths").name == "slotforge.core.paths"
-    assert get_logger("modules.dashboard").name == "slotforge.modules.dashboard"
+def test_get_logger_enforces_moduslot_hierarchy() -> None:
+    """get_logger prefixes non-moduslot names and preserves moduslot.* names."""
+    assert get_logger("moduslot").name == "moduslot"
+    assert get_logger("moduslot.core.paths").name == "moduslot.core.paths"
+    assert get_logger("core.paths").name == "moduslot.core.paths"
+    assert get_logger("modules.dashboard").name == "moduslot.modules.dashboard"
 
 
 @pytest.mark.parametrize("invalid_name", ["", "   "])

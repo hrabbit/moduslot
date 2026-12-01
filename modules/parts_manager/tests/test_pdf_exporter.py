@@ -11,7 +11,7 @@ from modules.parts_manager.engine import PartsManagerEngine
 from modules.parts_manager.exporters.pdf_exporter import export_part_to_pdf
 from modules.parts_manager.validator import TrackPart
 from modules.parts_manager.view import PartsManagerView
-from slotforge.services.event_bus import EventBus
+from moduslot.services.event_bus import EventBus
 
 
 def test_export_straight_and_curved_parts_to_pdf(
@@ -19,7 +19,7 @@ def test_export_straight_and_curved_parts_to_pdf(
     tmp_path: Path,
 ) -> None:
     """Exporting straight, curved, and active Layer 4 parts creates valid %PDF files."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     engine = PartsManagerEngine()
     engine.reload_catalog()
 
@@ -57,7 +57,7 @@ def test_view_export_selected_part_pdf_dialog_and_toasts(
     tmp_path: Path,
 ) -> None:
     """PartsManagerView.export_selected_part_pdf handles empty state, dialog cancel, and success."""
-    assert isolated_runtime_root.name == ".slotforge"
+    assert isolated_runtime_root.name == ".moduslot"
     bus = EventBus()
     toasts: list[tuple[str, str, str]] = []
     bus.toast_requested.connect(lambda t, m, lvl: toasts.append((t, m, lvl)))

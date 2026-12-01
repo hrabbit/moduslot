@@ -96,11 +96,38 @@ from modules.track_designer.space_selector import (
     load_space_underlay,
     point_inside_space,
 )
-from slotforge.core.i18n import get_i18n
-from slotforge.core.theme import ThemeManager, get_theme_manager
+from moduslot.core.i18n import get_i18n
+from moduslot.core.theme import ThemeManager, get_theme_manager
 
-MIME_TYPE_SLOTFORGE_PART = "application/x-slotforge-part"
-MIME_TYPE_SLOTFORGE_PARTS = "application/x-slotforge-parts"
+MIME_TYPE_MODUSLOT_PART = "application/x-moduslot-part"
+MIME_TYPE_MODUSLOT_TRACK = "application/x-moduslot-track"
+# Backward-compatibility MIME shims for legacy SlotForge drag/drop & clipboard payloads
+LEGACY_MIME_TYPE_PART = "application/x-slotforge-part"
+LEGACY_MIME_TYPE_TRACKS: tuple[str, ...] = (
+    "application/x-slotforge-track",
+    "application/x-slotforge-parts",
+)
+
+
+def _extract_part_mime_bytes(mime: QMimeData | None) -> bytes | None:
+    """Return raw part MIME bytes from ``application/x-moduslot-part`` or legacy fallback."""
+    if mime is None:
+        return None
+    for fmt in (MIME_TYPE_MODUSLOT_PART, LEGACY_MIME_TYPE_PART):
+        if mime.hasFormat(fmt):
+            return bytes(mime.data(fmt).data())
+    return None
+
+
+def _extract_track_mime_bytes(mime: QMimeData | None) -> bytes | None:
+    """Return raw track MIME bytes from ``application/x-moduslot-track`` or legacy fallback."""
+    if mime is None:
+        return None
+    for fmt in (MIME_TYPE_MODUSLOT_TRACK, *LEGACY_MIME_TYPE_TRACKS):
+        if mime.hasFormat(fmt):
+            return bytes(mime.data(fmt).data())
+    return None
+
 
 _SCENE_EXTENT = 25000.0
 _MIN_ZOOM = 0.04
@@ -200,7 +227,7 @@ def _world_polygon_for_ghost(ghost: GhostPreview) -> QPolygonF:
 
 
 def _decode_part_mime(raw_bytes: bytes) -> dict[str, str] | None:
-    """Decode ``application/x-slotforge-part`` JSON payload."""
+    """Decode ``application/x-moduslot-part`` JSON payload."""
     try:
         data = json.loads(raw_bytes.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -977,7 +1004,7 @@ class TrackCanvas(QGraphicsView):
         if sys_clipboard is not None:
             mime = QMimeData()
             mime.setData(
-                MIME_TYPE_SLOTFORGE_PARTS,
+                MIME_TYPE_MODUSLOT_TRACK,
                 QByteArray(json.dumps(payload).encode("utf-8")),
             )
             sys_clipboard.setMimeData(mime)
@@ -988,12 +1015,10 @@ class TrackCanvas(QGraphicsView):
             return self._clipboard
         sys_clipboard = QApplication.clipboard()
         if sys_clipboard is not None:
-            mime = sys_clipboard.mimeData()
-            if mime is not None and mime.hasFormat(MIME_TYPE_SLOTFORGE_PARTS):
+            raw_bytes = _extract_track_mime_bytes(sys_clipboard.mimeData())
+            if raw_bytes is not None:
                 try:
-                    raw = json.loads(
-                        bytes(mime.data(MIME_TYPE_SLOTFORGE_PARTS).data()).decode("utf-8")
-                    )
+                    raw = json.loads(raw_bytes.decode("utf-8"))
                     if isinstance(raw, dict) and raw.get("pieces"):
                         return raw
                 except (UnicodeDecodeError, json.JSONDecodeError):
@@ -2203,10 +2228,11 @@ class TrackCanvas(QGraphicsView):
     # ------------------------------------------------------------------
     @override
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
-        if not event.mimeData().hasFormat(MIME_TYPE_SLOTFORGE_PART):
+        raw_bytes = _extract_part_mime_bytes(event.mimeData())
+        if raw_bytes is None:
             event.ignore()
             return
-        payload = _decode_part_mime(bytes(event.mimeData().data(MIME_TYPE_SLOTFORGE_PART).data()))
+        payload = _decode_part_mime(raw_bytes)
         if payload is not None:
             scene_pos = self.mapToScene(event.position().toPoint())
             self._engine.set_drag_ghost(payload["part_number"], scene_pos.x(), scene_pos.y())
@@ -2214,10 +2240,11 @@ class TrackCanvas(QGraphicsView):
 
     @override
     def dragMoveEvent(self, event: QDragMoveEvent) -> None:
-        if not event.mimeData().hasFormat(MIME_TYPE_SLOTFORGE_PART):
+        raw_bytes = _extract_part_mime_bytes(event.mimeData())
+        if raw_bytes is None:
             event.ignore()
             return
-        payload = _decode_part_mime(bytes(event.mimeData().data(MIME_TYPE_SLOTFORGE_PART).data()))
+        payload = _decode_part_mime(raw_bytes)
         if payload is not None:
             scene_pos = self.mapToScene(event.position().toPoint())
             self._engine.set_drag_ghost(payload["part_number"], scene_pos.x(), scene_pos.y())
@@ -2230,10 +2257,11 @@ class TrackCanvas(QGraphicsView):
 
     @override
     def dropEvent(self, event: QDropEvent) -> None:
-        if not event.mimeData().hasFormat(MIME_TYPE_SLOTFORGE_PART):
+        raw_bytes = _extract_part_mime_bytes(event.mimeData())
+        if raw_bytes is None:
             event.ignore()
             return
-        payload = _decode_part_mime(bytes(event.mimeData().data(MIME_TYPE_SLOTFORGE_PART).data()))
+        payload = _decode_part_mime(raw_bytes)
         self._engine.clear_ghost_candidate()
         if payload is None:
             event.ignore()
