@@ -22,8 +22,6 @@ from moduslot.core.logger import get_logger, setup_logging
 from moduslot.core.paths import (
     ENV_DEBUG,
     ENV_HEADLESS,
-    LEGACY_ENV_DEBUG,
-    LEGACY_ENV_HEADLESS,
     ensure_runtime_directories,
     is_env_truthy,
     set_runtime_root,
@@ -208,8 +206,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    debug_enabled = bool(args.debug or is_env_truthy(ENV_DEBUG, LEGACY_ENV_DEBUG))
-    headless_enabled = bool(args.no_gui or is_env_truthy(ENV_HEADLESS, LEGACY_ENV_HEADLESS))
+    debug_enabled = bool(args.debug or is_env_truthy(ENV_DEBUG))
+    headless_enabled = bool(args.no_gui or is_env_truthy(ENV_HEADLESS))
 
     if args.config_dir is not None:
         set_runtime_root(Path(args.config_dir))

@@ -836,7 +836,7 @@ class TrackDesignerView(BaseView):
             self,
             "Open Track Layout",
             str(tracks_dir),
-            "ModuSlot Track (*.moduslot *.mslot *.json *.slotforge *.sftrack);;All Files (*)",
+            "ModuSlot Track Files (*.moduslot *.mslot);;All Files (*)",
         )
         if not selected:
             return False
@@ -861,7 +861,7 @@ class TrackDesignerView(BaseView):
             self,
             "Save Track Layout",
             str(suggested),
-            "ModuSlot Track (*.moduslot *.mslot *.json);;All Files (*)",
+            "ModuSlot Track Files (*.moduslot *.mslot);;All Files (*)",
         )
         if not selected:
             return False

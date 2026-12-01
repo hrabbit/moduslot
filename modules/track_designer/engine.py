@@ -1787,9 +1787,9 @@ class TrackDesignerEngine(BaseEngine):
         return paths.get_tracks_dir()
 
     def list_saved_tracks(self) -> list[Path]:
-        """Return sorted saved track files (``.moduslot``, ``.mslot``, ``.json``, legacy)."""
+        """Return sorted saved track files (``.moduslot``, ``.mslot``, ``.json``)."""
         tracks_dir = self.get_tracks_dir()
-        supported_suffixes = {".moduslot", ".mslot", ".json", ".slotforge", ".sftrack"}
+        supported_suffixes = {".moduslot", ".mslot", ".json"}
         return sorted(
             p
             for p in tracks_dir.iterdir()

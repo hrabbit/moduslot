@@ -271,7 +271,7 @@ def discover_space_files(spaces_dir: Path | None = None) -> list[tuple[str, Path
     directory = spaces_dir if spaces_dir is not None else paths.get_spaces_dir()
     if not directory.is_dir():
         return []
-    supported_suffixes = {".msspace", ".json", ".sfspace"}
+    supported_suffixes = {".msspace", ".json"}
     entries: list[tuple[str, Path]] = []
     for space_path in sorted(directory.iterdir()):
         if not space_path.is_file() or space_path.suffix.lower() not in supported_suffixes:
@@ -462,7 +462,7 @@ class SpaceUnderlaySelector(QComboBox):
             self,
             i18n.tr("track_designer.space_selector.dialog_title", default="Select Space File"),
             str(start_dir),
-            "Space Files (*.msspace *.json *.sfspace *.space.json);;All Files (*)",
+            "Space Files (*.msspace *.json *.space.json);;All Files (*)",
         )
         if not selected:
             return None

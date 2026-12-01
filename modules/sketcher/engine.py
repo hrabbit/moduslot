@@ -159,7 +159,7 @@ class SketcherEngine(BaseEngine):
         spaces_dir = paths.get_documents_dir() / "spaces"
         if not spaces_dir.is_dir():
             return []
-        supported_suffixes = {".msspace", ".json", ".sfspace"}
+        supported_suffixes = {".msspace", ".json"}
         return sorted(
             p
             for p in spaces_dir.iterdir()

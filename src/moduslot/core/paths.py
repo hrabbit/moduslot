@@ -1,54 +1,41 @@
-"""Cross-platform runtime path resolution, env overrides, and legacy migration."""
+"""Cross-platform runtime path resolution and environment variable overrides."""
 
 from __future__ import annotations
 
-import logging
 import os
-import shutil
 from pathlib import Path
-
-_logger = logging.getLogger("moduslot.core.paths")
 
 _runtime_root_override: Path | None = None
 
 DEFAULT_RUNTIME_DIR_NAME = ".moduslot"
-LEGACY_RUNTIME_DIR_NAME = ".slotforge"
 
 ENV_HOME = "MODUSLOT_HOME"
-LEGACY_ENV_HOME = "SLOTFORGE_HOME"
 ENV_CONFIG = "MODUSLOT_CONFIG"
-LEGACY_ENV_CONFIG = "SLOTFORGE_CONFIG"
 ENV_DEBUG = "MODUSLOT_DEBUG"
-LEGACY_ENV_DEBUG = "SLOTFORGE_DEBUG"
 ENV_HEADLESS = "MODUSLOT_HEADLESS"
-LEGACY_ENV_HEADLESS = "SLOTFORGE_HEADLESS"
 
 _TRUTHY_VALUES: frozenset[str] = frozenset({"1", "true", "yes", "on"})
 
 
-def get_env(primary: str, legacy: str | None = None) -> str | None:
-    """Resolve ``primary`` env var, falling back to ``legacy`` when unset or blank."""
-    val = os.environ.get(primary)
+def get_env(name: str) -> str | None:
+    """Resolve ``name`` environment variable when set and non-blank."""
+    val = os.environ.get(name)
     if val is not None and val.strip():
         return val.strip()
-    if legacy is not None:
-        legacy_val = os.environ.get(legacy)
-        if legacy_val is not None and legacy_val.strip():
-            return legacy_val.strip()
     return None
 
 
-def is_env_truthy(primary: str, legacy: str | None = None) -> bool:
-    """Return True if ``primary`` (or fallback ``legacy``) env var is set to a truthy value."""
-    val = get_env(primary, legacy)
+def is_env_truthy(name: str) -> bool:
+    """Return True if ``name`` environment variable is set to a truthy value."""
+    val = get_env(name)
     return val is not None and val.lower() in _TRUTHY_VALUES
 
 
 def set_runtime_root(custom_path: Path | None) -> Path:
     """Configure or reset the active ModuSlot runtime root directory.
 
-    Passing ``None`` clears any override and reverts to ``MODUSLOT_HOME`` (or
-    legacy ``SLOTFORGE_HOME``) or ``Path.home() / ".moduslot"``.
+    Passing ``None`` clears any override and reverts to ``MODUSLOT_HOME`` or
+    ``Path.home() / ".moduslot"``.
     """
     global _runtime_root_override
     if custom_path is None:
@@ -62,7 +49,7 @@ def get_runtime_root() -> Path:
     """Return the active ModuSlot runtime root directory."""
     if _runtime_root_override is not None:
         return _runtime_root_override
-    env_home = get_env(ENV_HOME, LEGACY_ENV_HOME)
+    env_home = get_env(ENV_HOME)
     if env_home is not None:
         return Path(env_home).expanduser().resolve()
     return Path.home() / DEFAULT_RUNTIME_DIR_NAME
@@ -80,7 +67,7 @@ def get_venv_dir() -> Path:
 
 def get_config_path() -> Path:
     """Return the path to the global ``config.json`` file."""
-    env_config = get_env(ENV_CONFIG, LEGACY_ENV_CONFIG)
+    env_config = get_env(ENV_CONFIG)
     if env_config is not None and _runtime_root_override is None:
         return Path(env_config).expanduser().resolve()
     return get_runtime_root() / "config.json"
@@ -156,56 +143,8 @@ def get_module_db_path(module_id: str) -> Path:
     return get_data_dir() / f"{cleaned}.db"
 
 
-def migrate_legacy_runtime_dir(
-    *,
-    target_root: Path | None = None,
-    legacy_root: Path | None = None,
-) -> bool:
-    """Copy legacy ``~/.slotforge`` config and documents into ``~/.moduslot`` when absent.
-
-    Non-destructive: leaves the legacy directory untouched on disk.
-    """
-    if target_root is None:
-        if _runtime_root_override is not None or get_env(ENV_HOME, LEGACY_ENV_HOME) is not None:
-            return False
-        target = Path.home() / DEFAULT_RUNTIME_DIR_NAME
-    else:
-        target = Path(target_root)
-
-    legacy = Path(legacy_root) if legacy_root is not None else Path.home() / LEGACY_RUNTIME_DIR_NAME
-
-    if target.exists() or not legacy.is_dir():
-        return False
-
-    target.mkdir(parents=True, exist_ok=True)
-
-    legacy_config = legacy / "config.json"
-    if legacy_config.is_file():
-        shutil.copy2(legacy_config, target / "config.json")
-
-    # Migrate nested documents/{spaces,tracks} as well as any legacy top-level spaces/ or tracks/
-    folder_mappings: tuple[tuple[Path, Path], ...] = (
-        (legacy / "documents" / "spaces", target / "documents" / "spaces"),
-        (legacy / "documents" / "tracks", target / "documents" / "tracks"),
-        (legacy / "spaces", target / "documents" / "spaces"),
-        (legacy / "tracks", target / "documents" / "tracks"),
-        (legacy / "catalog", target / "catalog"),
-        (legacy / "data", target / "data"),
-        (legacy / "themes", target / "themes"),
-        (legacy / "languages", target / "languages"),
-        (legacy / "modules", target / "modules"),
-    )
-    for src_dir, dst_dir in folder_mappings:
-        if src_dir.is_dir():
-            shutil.copytree(src_dir, dst_dir, dirs_exist_ok=True)
-
-    _logger.info("[Core] Migrated legacy SlotForge configuration from ~/.slotforge to ~/.moduslot")
-    return True
-
-
 def ensure_runtime_directories() -> None:
     """Ensure the active runtime root and all standard subdirectories exist."""
-    migrate_legacy_runtime_dir()
     directories = (
         get_runtime_root(),
         get_data_dir(),

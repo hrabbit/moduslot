@@ -50,9 +50,9 @@ class SpacesEngine(BaseEngine):
         return paths.get_spaces_dir()
 
     def list_saved_spaces(self) -> list[Path]:
-        """Return sorted saved space files (``.msspace``, ``.json``, legacy ``.sfspace``)."""
+        """Return sorted saved space files (``.msspace``, ``.json``)."""
         spaces_dir = self.get_spaces_dir()
-        supported_suffixes = {".msspace", ".json", ".sfspace"}
+        supported_suffixes = {".msspace", ".json"}
         return sorted(
             p
             for p in spaces_dir.iterdir()

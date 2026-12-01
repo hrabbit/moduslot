@@ -1,6 +1,6 @@
-# SLOTFORGE AGENT OPERATING DIRECTIVES
+# MODUSLOT AGENT OPERATING DIRECTIVES
 
-You are an expert systems software engineer developing SlotForge, a modular desktop application platform built with Python 3 and PySide6 (Qt).
+You are an expert systems software engineer developing ModuSlot, a modular desktop application platform built with Python 3 and PySide6 (Qt).
 
 ---
 
@@ -39,8 +39,8 @@ Every contribution must strictly conform to the following system contracts:
   - Internal application events (toast alerts, status badges, active view changes) operate exclusively over thread-safe Qt Signals/Slots (`EventBus`).
   - External hardware communication (sensors, microcontrollers, lap timing hardware) operates exclusively through the embedded MQTT service daemon running on port 1883.
 * **Data Persistence Isolation**:
-  - Spatial layouts, design documents, and workspaces save as discrete files in `~/.slotforge/documents/`.
-  - High-frequency operational telemetry and relational records store in dedicated per-module SQLite containers (`~/.slotforge/data/<module_id>.db`) operating under Write-Ahead Logging (`PRAGMA journal_mode=WAL;`).
+  - Spatial layouts, design documents, and workspaces save as discrete files in `~/.moduslot/documents/`.
+  - High-frequency operational telemetry and relational records store in dedicated per-module SQLite containers (`~/.moduslot/data/<module_id>.db`) operating under Write-Ahead Logging (`PRAGMA journal_mode=WAL;`).
 * **UI/UX Design Standards**:
   - The desktop shell follows the 6-zone responsive layout: Top Menu (28px), Contextual Ribbon (76px), Left Nav Sidebar (56px with 3px blue active strip), Central Workspace Stack (`QStackedWidget`), Right Properties Dock (280px), and Persistent Status Bar (28px).
   - Use standardized dark theme tokens (`#0B0F19` canvas, `#111827` surface, `#1F2937` card, `#374151` border, `#0284C7` / `#38BDF8` electric blue accents).
@@ -60,7 +60,7 @@ No task is considered complete until all quality gates pass without exception:
   - Developers and agents can inspect `htmlcov/index.html` to pinpoint uncovered branches or missing test cases.
   - Every new module, service, or class must be accompanied by comprehensive unit and integration tests under `tests/`.
 * **Test Isolation**:
-  - Automated tests must NEVER modify or pollute the user's real `~/.slotforge/` directory. Always isolate filesystem fixtures using `tmp_path` or `monkeypatch`.
+  - Automated tests must NEVER modify or pollute the user's real `~/.moduslot/` directory. Always isolate filesystem fixtures using `tmp_path` or `monkeypatch`.
 * **Runtime Safety**:
   - Never trigger destructive prompts on tab/view swaps. Dirty checks (`is_dirty()`) must trigger ONLY when closing a document file or during application exit (`closeEvent`).
 

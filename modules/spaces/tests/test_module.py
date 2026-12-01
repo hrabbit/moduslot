@@ -201,7 +201,7 @@ def test_spaces_view_dock_apply_grid_snap_and_file_dialogs(
             "getOpenFileName",
             lambda *_a, **_kw: (
                 str(expected_space),
-                "ModuSlot Spaces (*.msspace *.json *.sfspace)",
+                "ModuSlot Spaces (*.msspace *.json)",
             ),
         )
         mod.view._on_open_space_dialog()

@@ -101,32 +101,20 @@ from moduslot.core.theme import ThemeManager, get_theme_manager
 
 MIME_TYPE_MODUSLOT_PART = "application/x-moduslot-part"
 MIME_TYPE_MODUSLOT_TRACK = "application/x-moduslot-track"
-# Backward-compatibility MIME shims for legacy SlotForge drag/drop & clipboard payloads
-LEGACY_MIME_TYPE_PART = "application/x-slotforge-part"
-LEGACY_MIME_TYPE_TRACKS: tuple[str, ...] = (
-    "application/x-slotforge-track",
-    "application/x-slotforge-parts",
-)
 
 
 def _extract_part_mime_bytes(mime: QMimeData | None) -> bytes | None:
-    """Return raw part MIME bytes from ``application/x-moduslot-part`` or legacy fallback."""
-    if mime is None:
+    """Return raw part MIME bytes from ``application/x-moduslot-part``."""
+    if mime is None or not mime.hasFormat(MIME_TYPE_MODUSLOT_PART):
         return None
-    for fmt in (MIME_TYPE_MODUSLOT_PART, LEGACY_MIME_TYPE_PART):
-        if mime.hasFormat(fmt):
-            return bytes(mime.data(fmt).data())
-    return None
+    return bytes(mime.data(MIME_TYPE_MODUSLOT_PART).data())
 
 
 def _extract_track_mime_bytes(mime: QMimeData | None) -> bytes | None:
-    """Return raw track MIME bytes from ``application/x-moduslot-track`` or legacy fallback."""
-    if mime is None:
+    """Return raw track MIME bytes from ``application/x-moduslot-track``."""
+    if mime is None or not mime.hasFormat(MIME_TYPE_MODUSLOT_TRACK):
         return None
-    for fmt in (MIME_TYPE_MODUSLOT_TRACK, *LEGACY_MIME_TYPE_TRACKS):
-        if mime.hasFormat(fmt):
-            return bytes(mime.data(fmt).data())
-    return None
+    return bytes(mime.data(MIME_TYPE_MODUSLOT_TRACK).data())
 
 
 _SCENE_EXTENT = 25000.0

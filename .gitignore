@@ -32,6 +32,6 @@ htmlcov/
 Thumbs.db
 
 Notebook/
-slotforge_watch.py
-slotforge_watch_simple.py
+*_watch.py
+*_watch_simple.py
 watcher.py

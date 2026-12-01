@@ -310,7 +310,7 @@ class SpacesView(BaseView):
             self,
             "Open Space",
             start_dir,
-            "ModuSlot Spaces (*.msspace *.json *.sfspace);;All Files (*)",
+            "ModuSlot Spaces (*.msspace *.json);;All Files (*)",
         )
         if file_path:
             self.load_document(Path(file_path))

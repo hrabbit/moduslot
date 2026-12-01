@@ -23,8 +23,6 @@ _logger = get_logger("services.mqtt")
 
 DEFAULT_HISTORY_MAXLEN = 1000
 TOAST_TOPICS: tuple[str, ...] = ("moduslot/toast", "moduslot/+/toast")
-# Backward-compatibility toast topics for legacy external hardware scripts
-LEGACY_TOAST_TOPICS: tuple[str, ...] = ("slotforge/toast", "slotforge/+/toast")
 VALID_TOAST_LEVELS = frozenset({"info", "warning", "error", "success"})
 
 
@@ -52,12 +50,11 @@ class MqttConfig:
 
 
 def _is_toast_topic(topic: str) -> bool:
-    """Return True if ``topic`` matches ``moduslot/toast``, ``moduslot/+/toast``, or legacy."""
+    """Return True if ``topic`` matches ``moduslot/toast`` or ``moduslot/+/toast``."""
     parts = topic.split("/")
-    prefixes = ("moduslot", "slotforge")
-    if len(parts) == 2 and parts[0] in prefixes and parts[1] == "toast":
+    if len(parts) == 2 and parts[0] == "moduslot" and parts[1] == "toast":
         return True
-    return len(parts) == 3 and parts[0] in prefixes and bool(parts[1]) and parts[2] == "toast"
+    return len(parts) == 3 and parts[0] == "moduslot" and bool(parts[1]) and parts[2] == "toast"
 
 
 def _decode_payload(payload: str | bytes) -> str:
