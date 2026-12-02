@@ -1,0 +1,11 @@
+{
+  "id": "inventory",
+  "name": "Inventory Manager",
+  "version": "1.0.0",
+  "description": "Physical track and accessory inventory management with brand and scale filtering.",
+  "author": "ModuSlot Team",
+  "icon": "package",
+  "entry_point": "modules.inventory.module:InventoryModule",
+  "dependencies": ["parts_manager"],
+  "python_dependencies": []
+}

@@ -36,6 +36,7 @@ def test_e2e_boot_and_mount_all_reference_modules(
         loaded_ids = set(module_manager.get_all_modules().keys())
         assert loaded_ids == {
             "dashboard",
+            "inventory",
             "parts_manager",
             "scalextric_arc_pro",
             "sketcher",
@@ -50,6 +51,7 @@ def test_e2e_boot_and_mount_all_reference_modules(
         assert window.nav_sidebar.module_ids[0] == "dashboard"
         assert set(window.nav_sidebar.module_ids) == {
             "dashboard",
+            "inventory",
             "parts_manager",
             "sketcher",
             "spaces",
@@ -184,6 +186,7 @@ def test_e2e_worker_thread_db_and_log_cleanup(
     worker_threads = module_manager.get_worker_threads()
     assert set(worker_threads.keys()) == {
         "dashboard",
+        "inventory",
         "parts_manager",
         "scalextric_arc_pro",
         "sketcher",
