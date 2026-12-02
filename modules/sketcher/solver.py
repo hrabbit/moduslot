@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import math
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -19,6 +19,7 @@ SAMPLE_INTERVAL_MM = 10.0
 STRAIGHT_KAPPA_THRESHOLD = 0.0012  # |kappa| < 0.0012 rad/mm => R > ~833 mm treated as straight
 CLOSURE_GAP_TOLERANCE_MM = 15.0
 CLOSURE_ANGLE_TOLERANCE_DEG = 5.0
+DEFAULT_TRACING_TOLERANCE = 0.40
 
 
 def _wrap_angle_rad(angle: float) -> float:
@@ -130,6 +131,15 @@ class FittedPiece:
 
 
 @dataclass(frozen=True)
+class OverpassInfo:
+    """Detected grade-separated crossover / self-intersection along a track."""
+
+    position: tuple[float, float]
+    angle_deg: float
+    piece_indices: tuple[int, int]
+
+
+@dataclass(frozen=True)
 class BomItem:
     """Bill of Materials entry for a solved layout."""
 
@@ -154,6 +164,7 @@ class SolverResult:
     system_id: str
     brand: str
     segments: list[ClassifiedSegment] = field(default_factory=list)
+    overpasses: list[OverpassInfo] = field(default_factory=list)
 
     def to_track_set_dict(
         self,
@@ -187,6 +198,14 @@ class SolverResult:
                 "fitted_length_mm": round(self.fitted_length_mm, 2),
                 "sketch_length_mm": round(self.sketch_length_mm, 2),
                 "mean_deviation_mm": round(self.mean_deviation_mm, 2),
+                "overpasses": [
+                    {
+                        "position": [round(ov.position[0], 2), round(ov.position[1], 2)],
+                        "angle_deg": round(ov.angle_deg, 1),
+                        "piece_indices": [ov.piece_indices[0], ov.piece_indices[1]],
+                    }
+                    for ov in self.overpasses
+                ],
             },
         }
 
@@ -433,6 +452,45 @@ def _part_def_to_spec(part_def: dict[str, Any]) -> CatalogPartSpec | None:
     )
 
 
+def _segment_intersection_and_angle(
+    a1: tuple[float, float],
+    a2: tuple[float, float],
+    b1: tuple[float, float],
+    b2: tuple[float, float],
+    eps: float = 1e-4,
+) -> tuple[tuple[float, float], float] | None:
+    """Return ``((ix, iy), acute_angle_deg)`` if open segments ``a1-a2`` and ``b1-b2`` cross."""
+    ax, ay = a2[0] - a1[0], a2[1] - a1[1]
+    bx, by = b2[0] - b1[0], b2[1] - b1[1]
+    denom = ax * by - ay * bx
+    if abs(denom) <= 1e-9:
+        return None
+    dx, dy = b1[0] - a1[0], b1[1] - a1[1]
+    t = (dx * by - dy * bx) / denom
+    u = (dx * ay - dy * ax) / denom
+    if not (-eps <= t <= 1.0 + eps and -eps <= u <= 1.0 + eps):
+        return None
+
+    ix = a1[0] + t * ax
+    iy = a1[1] + t * ay
+    len_a = math.hypot(ax, ay)
+    len_b = math.hypot(bx, by)
+    if len_a <= 1e-9 or len_b <= 1e-9:
+        return None
+    cos_ang = min(1.0, abs((ax * bx + ay * by) / (len_a * len_b)))
+    angle_deg = math.degrees(math.acos(cos_ang))
+    return (ix, iy), angle_deg
+
+
+def _bbox_center(points: Sequence[tuple[float, float]]) -> tuple[float, float]:
+    """Return the bounding-box center ``((min_x+max_x)/2, (min_y+max_y)/2)`` of ``points``."""
+    if not points:
+        return (0.0, 0.0)
+    xs = [p[0] for p in points]
+    ys = [p[1] for p in points]
+    return (0.5 * (min(xs) + max(xs)), 0.5 * (min(ys) + max(ys)))
+
+
 class DiscreteTrackSolver:
     """Maps continuous sketched splines to rigid, connected catalog track pieces."""
 
@@ -442,11 +500,22 @@ class DiscreteTrackSolver:
         straight_kappa_threshold: float = STRAIGHT_KAPPA_THRESHOLD,
         closure_gap_tolerance_mm: float = CLOSURE_GAP_TOLERANCE_MM,
         closure_angle_tolerance_deg: float = CLOSURE_ANGLE_TOLERANCE_DEG,
+        tolerance: float = DEFAULT_TRACING_TOLERANCE,
     ) -> None:
         self.sample_interval_mm = max(2.0, float(sample_interval_mm))
         self.straight_kappa_threshold = max(1e-5, float(straight_kappa_threshold))
         self.closure_gap_tolerance_mm = max(0.5, float(closure_gap_tolerance_mm))
         self.closure_angle_tolerance_deg = max(0.5, float(closure_angle_tolerance_deg))
+        self._tolerance: float = max(0.0, min(1.0, float(tolerance)))
+
+    @property
+    def tolerance(self) -> float:
+        """Return the tracing tolerance (0.00 Strict Tracing .. 1.00 Loose Creative Flow)."""
+        return self._tolerance
+
+    @tolerance.setter
+    def tolerance(self, value: float) -> None:
+        self._tolerance = max(0.0, min(1.0, float(value)))
 
     def resample_spline(
         self,
@@ -558,19 +627,16 @@ class DiscreteTrackSolver:
             else float(straight_kappa_threshold)
         )
 
-        # Light 3-point moving average on kappa to suppress sample jitter
+        # Tolerance-aware moving average on kappa (3-pt strict .. 7-pt loose)
         n = len(samples)
+        half_win = 1 + int(round(self._tolerance * 2.0))
         smooth_kappa: list[float] = []
         for i in range(n):
-            if closed:
-                vals = [samples[(i - 1) % n].kappa, samples[i].kappa, samples[(i + 1) % n].kappa]
-            else:
-                vals = [
-                    samples[max(0, i - 1)].kappa,
-                    samples[i].kappa,
-                    samples[min(n - 1, i + 1)].kappa,
-                ]
-            smooth_kappa.append(sum(vals) / 3.0)
+            vals: list[float] = []
+            for offset in range(-half_win, half_win + 1):
+                idx = (i + offset) % n if closed else max(0, min(n - 1, i + offset))
+                vals.append(samples[idx].kappa)
+            smooth_kappa.append(sum(vals) / len(vals))
 
         labels: list[tuple[str, int]] = []
         for k in smooth_kappa:
@@ -1059,6 +1125,194 @@ class DiscreteTrackSolver:
 
         return best_plan
 
+    @staticmethod
+    def _piece_world_endpoints(
+        piece: FittedPiece,
+    ) -> tuple[tuple[float, float], tuple[float, float]]:
+        """Return ``(entry_world_xy, exit_world_xy)`` for a placed ``FittedPiece``."""
+        ports = piece.part_def.get("ports", [])
+        if isinstance(ports, list) and len(ports) >= 2:
+            p0 = ports[0].get("position", {})
+            p1 = ports[1].get("position", {})
+            w0 = transform_local_point(
+                float(p0.get("x", 0.0)),
+                float(p0.get("y", 0.0)),
+                piece.position[0],
+                piece.position[1],
+                piece.rotation_deg,
+                piece.is_flipped,
+            )
+            w1 = transform_local_point(
+                float(p1.get("x", 0.0)),
+                float(p1.get("y", 0.0)),
+                piece.position[0],
+                piece.position[1],
+                piece.rotation_deg,
+                piece.is_flipped,
+            )
+            return w0, w1
+        return piece.position, piece.position
+
+    @classmethod
+    def _piece_chain_sample_points(cls, pieces: Sequence[FittedPiece]) -> list[tuple[float, float]]:
+        """Return world-space port and midpoint samples for all fitted pieces."""
+        pts: list[tuple[float, float]] = []
+        for piece in pieces:
+            w0, w1 = cls._piece_world_endpoints(piece)
+            pts.append(w0)
+            pts.append((0.5 * (w0[0] + w1[0]), 0.5 * (w0[1] + w1[1])))
+            pts.append(w1)
+        return pts
+
+    @classmethod
+    def _align_pieces_to_sketch(
+        cls,
+        pieces: list[FittedPiece],
+        sketch_points: Sequence[tuple[float, float]],
+    ) -> None:
+        """Rigidly align fitted pieces in-place over ``sketch_points`` by bbox center & RMS."""
+        if not pieces or not sketch_points:
+            return
+
+        sketch_cx, sketch_cy = _bbox_center(sketch_points)
+        chain_pts = cls._piece_chain_sample_points(pieces)
+        track_cx, track_cy = _bbox_center(chain_pts)
+
+        # Step 1: Translate piece chain so bounding-box centers coincide
+        dx = sketch_cx - track_cx
+        dy = sketch_cy - track_cy
+        for piece in pieces:
+            piece.position = (piece.position[0] + dx, piece.position[1] + dy)
+
+        # Step 2: Evaluate small rigid rotations around sketch_cx, sketch_cy to minimize RMS error
+        def _rms_error_for_angle(delta_deg: float) -> float:
+            rad = math.radians(delta_deg)
+            c, s = math.cos(rad), math.sin(rad)
+            sq_sum = 0.0
+            count = 0
+            for piece in pieces:
+                w0, w1 = cls._piece_world_endpoints(piece)
+                mx = 0.5 * (w0[0] + w1[0]) - sketch_cx
+                my = 0.5 * (w0[1] + w1[1]) - sketch_cy
+                rx = sketch_cx + mx * c - my * s
+                ry = sketch_cy + mx * s + my * c
+                min_d2 = min((rx - sx) ** 2 + (ry - sy) ** 2 for sx, sy in sketch_points)
+                sq_sum += min_d2
+                count += 1
+            return math.sqrt(sq_sum / max(1, count))
+
+        best_angle = 0.0
+        best_rms = _rms_error_for_angle(0.0)
+        for cand_deg in (-12.0, -8.0, -4.0, -2.0, 2.0, 4.0, 8.0, 12.0):
+            rms = _rms_error_for_angle(cand_deg)
+            if rms + 0.5 < best_rms:
+                best_rms = rms
+                best_angle = cand_deg
+
+        if abs(best_angle) > 1e-6:
+            rad = math.radians(best_angle)
+            c, s = math.cos(rad), math.sin(rad)
+            for piece in pieces:
+                px = piece.position[0] - sketch_cx
+                py = piece.position[1] - sketch_cy
+                piece.position = (
+                    sketch_cx + px * c - py * s,
+                    sketch_cy + px * s + py * c,
+                )
+                piece.rotation_deg = (piece.rotation_deg + best_angle) % 360.0
+
+            # Re-center bounding box after rotation
+            new_pts = cls._piece_chain_sample_points(pieces)
+            new_cx, new_cy = _bbox_center(new_pts)
+            fix_dx = sketch_cx - new_cx
+            fix_dy = sketch_cy - new_cy
+            for piece in pieces:
+                piece.position = (piece.position[0] + fix_dx, piece.position[1] + fix_dy)
+
+    @staticmethod
+    def detect_polyline_overpasses(
+        points: Sequence[tuple[float, float]],
+        closed: bool = True,
+        merge_distance_mm: float = 80.0,
+    ) -> list[OverpassInfo]:
+        """Detect self-intersections and crossing angles along a 2D polyline."""
+        n = len(points)
+        if n < 4:
+            return []
+        seg_count = n if closed else n - 1
+        found: list[OverpassInfo] = []
+        for i in range(seg_count):
+            a1 = points[i]
+            a2 = points[(i + 1) % n]
+            for j in range(i + 2, seg_count):
+                if closed and i == 0 and j == seg_count - 1:
+                    continue
+                b1 = points[j]
+                b2 = points[(j + 1) % n]
+                hit = _segment_intersection_and_angle(a1, a2, b1, b2)
+                if hit is None:
+                    continue
+                pos, ang = hit
+                if any(
+                    math.hypot(pos[0] - ov.position[0], pos[1] - ov.position[1]) < merge_distance_mm
+                    for ov in found
+                ):
+                    continue
+                found.append(OverpassInfo(position=pos, angle_deg=ang, piece_indices=(i, j)))
+        return found
+
+    @classmethod
+    def detect_overpasses(
+        cls,
+        pieces: Sequence[FittedPiece],
+        closed: bool = True,
+        merge_distance_mm: float = 80.0,
+    ) -> list[OverpassInfo]:
+        """Detect grade-separated crossover intersections among fitted track pieces."""
+        n = len(pieces)
+        if n < 4:
+            return []
+        endpoints = [cls._piece_world_endpoints(p) for p in pieces]
+        found: list[OverpassInfo] = []
+        for i in range(n):
+            a1, a2 = endpoints[i]
+            for j in range(i + 2, n):
+                if closed and i == 0 and j == n - 1:
+                    continue
+                b1, b2 = endpoints[j]
+                hit = _segment_intersection_and_angle(a1, a2, b1, b2)
+                if hit is None:
+                    continue
+                pos, ang = hit
+                if any(
+                    math.hypot(pos[0] - ov.position[0], pos[1] - ov.position[1]) < merge_distance_mm
+                    for ov in found
+                ):
+                    continue
+                found.append(OverpassInfo(position=pos, angle_deg=ang, piece_indices=(i, j)))
+        return found
+
+    def snap(
+        self,
+        spline_points: Sequence[tuple[float, float]],
+        system_id: str = "scalextric_sport_132",
+        closed: bool = True,
+        parts_engine: Any = None,
+        raw_parts: Sequence[dict[str, Any]] | None = None,
+        tolerance: float | None = None,
+        progress_callback: Callable[[int, str], None] | None = None,
+    ) -> SolverResult:
+        """Explicit on-demand entry point to snap a sketched curve to modular track."""
+        return self.solve_layout(
+            spline_points=spline_points,
+            system_id=system_id,
+            closed=closed,
+            parts_engine=parts_engine,
+            raw_parts=raw_parts,
+            tolerance=tolerance,
+            progress_callback=progress_callback,
+        )
+
     def solve_layout(
         self,
         spline_points: Sequence[tuple[float, float]],
@@ -1066,8 +1320,18 @@ class DiscreteTrackSolver:
         closed: bool = True,
         parts_engine: Any = None,
         raw_parts: Sequence[dict[str, Any]] | None = None,
+        tolerance: float | None = None,
+        progress_callback: Callable[[int, str], None] | None = None,
     ) -> SolverResult:
         """Fit discrete catalog track pieces along ``spline_points``."""
+        if tolerance is not None:
+            self.tolerance = tolerance
+
+        def _report(pct: int, msg: str) -> None:
+            if progress_callback is not None:
+                progress_callback(max(0, min(100, int(pct))), msg)
+
+        _report(5, "Loading track catalog...")
         specs = self.extract_catalog_parts(
             parts_engine=parts_engine,
             system_id=system_id,
@@ -1081,6 +1345,7 @@ class DiscreteTrackSolver:
         sketch_len = _polyline_length(spline_points, closed=closed)
 
         if len(spline_points) < 3 or not specs:
+            _report(0, "Draw a closed track loop with Pen (P), then click Snap.")
             return SolverResult(
                 pieces=[],
                 is_closed=False,
@@ -1093,13 +1358,21 @@ class DiscreteTrackSolver:
                 system_id=resolved_system,
                 brand=brand,
                 segments=[],
+                overpasses=[],
             )
 
+        _report(20, "Phase 1: Resampling & curvature profiling...")
         resampled = self.resample_spline(spline_points, closed=closed)
         samples = self.compute_curvature_profile(resampled, closed=closed)
-        segments = self.classify_segments(samples, closed=closed)
+        eff_straight_thresh = self.straight_kappa_threshold * (0.75 + 0.75 * self._tolerance)
+        segments = self.classify_segments(
+            samples,
+            closed=closed,
+            straight_kappa_threshold=eff_straight_thresh,
+        )
 
         if not segments:
+            _report(0, "Draw a closed track loop with Pen (P), then click Snap.")
             return SolverResult(
                 pieces=[],
                 is_closed=False,
@@ -1112,6 +1385,7 @@ class DiscreteTrackSolver:
                 system_id=resolved_system,
                 brand=brand,
                 segments=[],
+                overpasses=[],
             )
 
         available_radii = sorted({round(c.radius_mm, 2) for c in curves if c.radius_mm is not None})
@@ -1120,13 +1394,20 @@ class DiscreteTrackSolver:
         segment_plans: list[tuple[str, list[tuple[CatalogPartSpec, bool]]]] = []
         curve_meta: list[tuple[int, int, float, list[CatalogPartSpec]]] = []
 
+        total_segs = max(1, len(segments))
         for seg_idx, seg in enumerate(segments):
+            _report(
+                25 + int(35 * (seg_idx + 1) / total_segs),
+                f"Phase 1 path tracing step {seg_idx + 1}/{total_segs}...",
+            )
             if seg.kind == "straight":
                 packed = self._pack_straight_length(seg.length_mm, straights)
                 segment_plans.append(("straight", [(p, False) for p in packed]))
             else:
                 target_r = seg.mean_radius_mm if seg.mean_radius_mm is not None else 292.0
-                binned_r = self.bin_curve_radius(target_r, available_radii)
+                # Loose creative flow slightly prefers larger, smoother radii
+                adjusted_r = target_r * (1.0 + 0.12 * self._tolerance)
+                binned_r = self.bin_curve_radius(adjusted_r, available_radii)
                 radius_curves = [
                     c
                     for c in curves
@@ -1138,7 +1419,7 @@ class DiscreteTrackSolver:
                 segment_plans.append(("curve", [(c, is_flipped) for c in packed_curves]))
                 curve_meta.append((seg_idx, seg.direction, seg.sweep_deg, radius_curves))
 
-        # For closed loops, normalize total signed sweep to +/- 360 degrees
+        # For closed loops, normalize total signed sweep to +/- 360 deg (or 0 deg for figure-8)
         if closed and curve_meta:
             total_signed_sweep = sum(
                 (1.0 if not flipped else -1.0) * (spec.sweep_angle_deg or 0.0)
@@ -1146,7 +1427,10 @@ class DiscreteTrackSolver:
                 if kind == "curve"
                 for spec, flipped in items
             )
-            target_total = 360.0 if total_signed_sweep >= 0.0 else -360.0
+            if abs(total_signed_sweep) < 180.0:
+                target_total = 0.0
+            else:
+                target_total = 360.0 if total_signed_sweep >= 0.0 else -360.0
             diff = target_total - total_signed_sweep
 
             # Adjust curve segments using their smallest sweep increment until diff ~ 0
@@ -1181,6 +1465,7 @@ class DiscreteTrackSolver:
         start_pos = (start_sample.x, start_sample.y)
         start_heading = start_sample.theta_rad
 
+        _report(70, "Phase 2: Optimizing loop closure...")
         if closed:
             final_plan = self._optimize_loop_closure(
                 segment_plans,
@@ -1198,6 +1483,10 @@ class DiscreteTrackSolver:
             self.closure_gap_tolerance_mm,
             self.closure_angle_tolerance_deg,
         )
+
+        _report(88, "Phase 3: Aligning track in-place & detecting overpasses...")
+        self._align_pieces_to_sketch(fitted_pieces, resampled)
+        overpasses = self.detect_overpasses(fitted_pieces, closed=closed)
 
         is_closed_loop = (
             closed
@@ -1222,6 +1511,7 @@ class DiscreteTrackSolver:
             for sku, qty in sorted(counts.items())
         ]
 
+        _report(100, f"Snapped {len(fitted_pieces)} pcs ({fitted_len / 1000.0:.2f}m)")
         return SolverResult(
             pieces=fitted_pieces,
             is_closed=is_closed_loop,
@@ -1234,4 +1524,5 @@ class DiscreteTrackSolver:
             system_id=resolved_system,
             brand=brand,
             segments=segments,
+            overpasses=overpasses,
         )

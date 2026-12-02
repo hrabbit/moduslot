@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import json
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,11 @@ from moduslot.modules.base import BaseEngine
 
 DEFAULT_BRAND_ID = "scalextric"
 DEFAULT_SYSTEM_ID = "scalextric_sport_132"
+DEFAULT_BOUNDARY_PRESETS: tuple[tuple[str, float, float], ...] = (
+    ("3000 x 1500 mm", 3000.0, 1500.0),
+    ("4000 x 2000 mm", 4000.0, 2000.0),
+    ("2400 x 1200 mm", 2400.0, 1200.0),
+)
 
 
 class SketcherEngine(BaseEngine):
@@ -26,6 +32,7 @@ class SketcherEngine(BaseEngine):
     solution_ready = Signal(object)
     image_extracted = Signal(object)
     dirty_changed = Signal(bool)
+    progress_updated = Signal(int, str)
 
     def __init__(
         self,
@@ -43,6 +50,21 @@ class SketcherEngine(BaseEngine):
         self._reference_image_path: str | None = None
         self._space_underlay_path: str | None = None
         self._dirty: bool = False
+
+    @property
+    def solver(self) -> DiscreteTrackSolver:
+        """Return the underlying ``DiscreteTrackSolver`` instance."""
+        return self._solver
+
+    @property
+    def tolerance(self) -> float:
+        """Return the active tracing tolerance (0.00..1.00)."""
+        return self._solver.tolerance
+
+    def set_tolerance(self, value: float) -> float:
+        """Update tracing tolerance without triggering a track solve."""
+        self._solver.tolerance = value
+        return self._solver.tolerance
 
     @property
     def parts_engine(self) -> Any:
@@ -117,11 +139,11 @@ class SketcherEngine(BaseEngine):
             if brands:
                 return list(brands)
         return [
-            {"brand_id": "scalextric", "name": "Scalextric"},
-            {"brand_id": "carrera", "name": "Carrera"},
-            {"brand_id": "scx", "name": "SCX"},
-            {"brand_id": "ninco", "name": "Ninco"},
-            {"brand_id": "afx", "name": "AFX"},
+            {"brand_id": "scalextric", "name": "Scalextric (1:32)"},
+            {"brand_id": "carrera", "name": "Carrera (1:24 / 1:32)"},
+            {"brand_id": "afx", "name": "Tomy AFX (HO 1:64)"},
+            {"brand_id": "ninco", "name": "Ninco (1:32)"},
+            {"brand_id": "policar", "name": "Policar (1:32)"},
         ]
 
     def get_systems(self, brand_id: str | None = None) -> list[dict[str, Any]]:
@@ -152,6 +174,11 @@ class SketcherEngine(BaseEngine):
             filtered = [s for s in defaults if s["brand_id"] == target]
             return filtered if filtered else defaults
         return defaults
+
+    @staticmethod
+    def list_boundary_presets() -> list[tuple[str, float, float]]:
+        """Return standard rectangular table boundary presets ``(label, width_mm, height_mm)``."""
+        return list(DEFAULT_BOUNDARY_PRESETS)
 
     @staticmethod
     def list_saved_spaces() -> list[Path]:
@@ -189,18 +216,57 @@ class SketcherEngine(BaseEngine):
         spline_points: Sequence[tuple[float, float]],
         closed: bool = True,
         system_id: str | None = None,
+        tolerance: float | None = None,
+        progress_callback: Callable[[int, str], None] | None = None,
     ) -> SolverResult:
         """Solve discrete catalog track pieces for ``spline_points`` and emit ``solution_ready``."""
         target_sys = system_id if system_id else self._system_id
-        result = self._solver.solve_layout(
+
+        def _forward_progress(pct: int, msg: str) -> None:
+            self.progress_updated.emit(pct, msg)
+            if progress_callback is not None:
+                progress_callback(pct, msg)
+
+        result = self._solver.snap(
             spline_points=spline_points,
             system_id=target_sys,
             closed=closed,
             parts_engine=self._parts_engine,
+            tolerance=tolerance,
+            progress_callback=_forward_progress,
         )
         self._last_result = result
         self.solution_ready.emit(result)
         return result
+
+    def clear_last_result(self) -> None:
+        """Reset cached ``SolverResult`` when the sketch is cleared."""
+        self._last_result = None
+
+    def export_track_set_json(
+        self,
+        output_path: Path | None = None,
+        name: str = "Sketched Track Layout",
+        include_reference_image: bool = True,
+    ) -> Path | None:
+        """Serialize the last solved layout to ``~/.moduslot/documents/tracks/{name}.json``."""
+        payload = self.build_track_set_payload(
+            name=name,
+            include_reference_image=include_reference_image,
+        )
+        if payload is None:
+            return None
+        safe_stem = "".join(
+            ch if (ch.isalnum() or ch in {"-", "_"}) else "_" for ch in name.strip().lower()
+        ).strip("_")
+        if not safe_stem:
+            safe_stem = "sketched_track"
+        target = (
+            output_path if output_path is not None else paths.get_tracks_dir() / f"{safe_stem}.json"
+        )
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        return target
 
     def build_track_set_payload(
         self,

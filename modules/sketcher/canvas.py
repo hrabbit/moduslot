@@ -10,6 +10,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QBrush,
     QColor,
+    QFont,
     QKeyEvent,
     QMouseEvent,
     QPainter,
@@ -17,6 +18,8 @@ from PySide6.QtGui import (
     QPen,
     QPixmap,
     QPolygonF,
+    QUndoCommand,
+    QUndoStack,
     QWheelEvent,
 )
 from PySide6.QtWidgets import (
@@ -27,13 +30,15 @@ from PySide6.QtWidgets import (
     QGraphicsPathItem,
     QGraphicsPixmapItem,
     QGraphicsPolygonItem,
+    QGraphicsRectItem,
     QGraphicsScene,
     QGraphicsSceneMouseEvent,
+    QGraphicsSimpleTextItem,
     QGraphicsView,
     QWidget,
 )
 
-from modules.sketcher.solver import FittedPiece
+from modules.sketcher.solver import FittedPiece, OverpassInfo
 from modules.sketcher.vision import evaluate_catmull_rom_spline
 from modules.track_designer.models import transform_local_point
 from modules.track_designer.space_selector import (
@@ -52,19 +57,24 @@ Z_LAYER_BACKDROP_OVERLAY = 4.0
 # Theme palette tokens
 COLOR_CANVAS_BG = "#0B0F19"
 COLOR_GRID_LINE = "#1F2937"
-COLOR_SPACE_STROKE = "#38BDF8"
+COLOR_SPACE_STROKE = "#00E5FF"
 COLOR_SPACE_FILL = "#0EA5E9"
-COLOR_SKETCH_STROKE = "#38BDF8"
+COLOR_SKETCH_STROKE = "#00E5FF"
 COLOR_SKETCH_WARNING = "#F59E0B"
-COLOR_NODE_FILL = "#38BDF8"
+COLOR_NODE_FILL = "#00E5FF"
 COLOR_NODE_SELECTED = "#F59E0B"
 COLOR_TANGENT_LINE = "#94A3B8"
 COLOR_TRACK_ROADBED = "#1F2937"
 COLOR_TRACK_BORDER = "#64748B"
+COLOR_TRACK_OVERPASS_BORDER = "#F59E0B"
+COLOR_TRACK_OVERPASS_FILL = "#453315"
 COLOR_TRACK_RAIL = "#CBD5E1"
 COLOR_TRACK_SLOT = "#0F172A"
 
 TOOL_SELECT = "select"
+TOOL_PEN = "pen"
+TOOL_ERASER = "eraser"
+TOOL_OBSTACLE = "obstacle"
 TOOL_FREEHAND = "freehand"
 TOOL_SPLINE = "spline"
 TOOL_POLYLINE = "polyline"
@@ -139,6 +149,53 @@ class SpaceUnderlayItem(QGraphicsItemGroup):
             hole_item.setZValue(Z_LAYER_SPACE + 0.1)
             self.addToGroup(hole_item)
             self._children_items.append(hole_item)
+
+    def set_rectangular_boundary(self, width_mm: float, height_mm: float) -> None:
+        """Render a rectangular table boundary ``(0..width_mm, 0..height_mm)``."""
+        w = max(200.0, float(width_mm))
+        h = max(200.0, float(height_mm))
+        outer = ((0.0, 0.0), (w, 0.0), (w, h), (0.0, h))
+        existing_holes = self._data.hole_polygons if self._data is not None else ()
+        data = SpaceUnderlayData(
+            name=f"{int(round(w))} x {int(round(h))} mm",
+            path=Path(""),
+            outer_polygons=(outer,),
+            hole_polygons=existing_holes,
+        )
+        self.set_underlay_data(data)
+
+    def add_obstacle_rect(
+        self,
+        cx: float,
+        cy: float,
+        width_mm: float = 250.0,
+        height_mm: float = 250.0,
+    ) -> None:
+        """Add a rectangular keep-out obstacle hole to the active boundary."""
+        hw = max(20.0, float(width_mm) * 0.5)
+        hh = max(20.0, float(height_mm) * 0.5)
+        hole = (
+            (cx - hw, cy - hh),
+            (cx + hw, cy - hh),
+            (cx + hw, cy + hh),
+            (cx - hw, cy + hh),
+        )
+        if self._data is None or not self._data.is_valid:
+            outer = ((0.0, 0.0), (3000.0, 0.0), (3000.0, 1500.0), (0.0, 1500.0))
+            data = SpaceUnderlayData(
+                name="3000 x 1500 mm",
+                path=Path(""),
+                outer_polygons=(outer,),
+                hole_polygons=(hole,),
+            )
+        else:
+            data = SpaceUnderlayData(
+                name=self._data.name,
+                path=self._data.path,
+                outer_polygons=self._data.outer_polygons,
+                hole_polygons=(*self._data.hole_polygons, hole),
+            )
+        self.set_underlay_data(data)
 
     def contains_point(self, x: float, y: float) -> bool:
         """Return True if ``(x, y)`` lies inside the Space boundary and outside any holes."""
@@ -564,13 +621,14 @@ class VectorSketchItem(QGraphicsPathItem):
 
 
 class FittedTrackOverlayGroup(QGraphicsItemGroup):
-    """Layer 3: Fitted discrete catalog track pieces (ghost or full CAD mode)."""
+    """Layer 3: Fitted discrete catalog track pieces (ghost or full CAD mode) + overpass badges."""
 
     def __init__(self, parent: QGraphicsItem | None = None) -> None:
         super().__init__(parent)
         self.setZValue(Z_LAYER_TRACK)
-        self._ghost_mode: bool = True
+        self._ghost_mode: bool = False
         self._pieces: list[FittedPiece] = []
+        self._overpasses: list[OverpassInfo] = []
         self._child_items: list[QGraphicsItem] = []
 
     @property
@@ -582,6 +640,11 @@ class FittedTrackOverlayGroup(QGraphicsItemGroup):
     def pieces(self) -> list[FittedPiece]:
         """Return the currently rendered fitted pieces."""
         return list(self._pieces)
+
+    @property
+    def overpasses(self) -> list[OverpassInfo]:
+        """Return the currently rendered overpass crossover annotations."""
+        return list(self._overpasses)
 
     def set_ghost_mode(self, ghost: bool) -> None:
         """Switch between semi-transparent ghost mode and full opaque CAD rendering."""
@@ -597,26 +660,40 @@ class FittedTrackOverlayGroup(QGraphicsItemGroup):
                 scene.removeItem(item)
         self._child_items.clear()
         self._pieces.clear()
+        self._overpasses.clear()
 
     def set_fitted_pieces(
         self,
         pieces: Sequence[FittedPiece],
         ghost_mode: bool | None = None,
+        overpasses: Sequence[OverpassInfo] | None = None,
     ) -> None:
-        """Replace Layer 3 items with rendered graphics for ``pieces``."""
+        """Replace Layer 3 items with rendered graphics for ``pieces`` and ``overpasses``."""
         self.clear_pieces()
         if ghost_mode is not None:
             self._ghost_mode = bool(ghost_mode)
         self.setOpacity(0.65 if self._ghost_mode else 1.0)
         self._pieces = list(pieces)
+        self._overpasses = list(overpasses) if overpasses is not None else []
+
+        overpass_piece_indices: set[int] = set()
+        for ov in self._overpasses:
+            overpass_piece_indices.add(ov.piece_indices[0])
+            overpass_piece_indices.add(ov.piece_indices[1])
 
         road_fill = QColor(COLOR_TRACK_ROADBED)
         road_border = QPen(QColor(COLOR_TRACK_BORDER), 2.0)
         road_border.setCosmetic(True)
+
+        overpass_fill = QColor(COLOR_TRACK_OVERPASS_FILL)
+        overpass_border = QPen(QColor(COLOR_TRACK_OVERPASS_BORDER), 2.5)
+        overpass_border.setCosmetic(True)
+
         slot_pen = QPen(QColor(COLOR_TRACK_RAIL), 1.5, Qt.PenStyle.DashLine)
         slot_pen.setCosmetic(True)
 
-        for piece in self._pieces:
+        for idx, piece in enumerate(self._pieces):
+            is_overpass = idx in overpass_piece_indices
             part_def = piece.part_def
             surface = part_def.get("surface", {}) if isinstance(part_def, dict) else {}
             raw_poly = surface.get("boundary_polygon", []) if isinstance(surface, dict) else []
@@ -637,9 +714,9 @@ class FittedTrackOverlayGroup(QGraphicsItemGroup):
                     if isinstance(pt, dict)
                 ]
                 poly_item = QGraphicsPolygonItem(QPolygonF(world_pts))
-                poly_item.setBrush(QBrush(road_fill))
-                poly_item.setPen(road_border)
-                poly_item.setZValue(Z_LAYER_TRACK)
+                poly_item.setBrush(QBrush(overpass_fill if is_overpass else road_fill))
+                poly_item.setPen(overpass_border if is_overpass else road_border)
+                poly_item.setZValue(Z_LAYER_TRACK + (0.05 if is_overpass else 0.0))
                 self.addToGroup(poly_item)
                 self._child_items.append(poly_item)
 
@@ -705,6 +782,80 @@ class FittedTrackOverlayGroup(QGraphicsItemGroup):
                     self.addToGroup(slot_item)
                     self._child_items.append(slot_item)
 
+        # Render on-canvas overpass callout badges: [ Overpass: {angle}° ]
+        badge_bg = QColor("#111827")
+        badge_bg.setAlpha(230)
+        badge_pen = QPen(QColor(COLOR_TRACK_OVERPASS_BORDER), 1.5)
+        badge_pen.setCosmetic(True)
+        badge_font = QFont("monospace", 9)
+        badge_font.setBold(True)
+
+        for ov in self._overpasses:
+            label_text = f"[ Overpass: {round(ov.angle_deg)}° ]"
+            text_item = QGraphicsSimpleTextItem(label_text)
+            text_item.setFont(badge_font)
+            text_item.setBrush(QBrush(QColor("#FBBF24")))
+            text_item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
+            text_rect = text_item.boundingRect()
+            pad_x, pad_y = 6.0, 3.0
+            bg_rect = QGraphicsRectItem(
+                -pad_x,
+                -pad_y,
+                text_rect.width() + 2.0 * pad_x,
+                text_rect.height() + 2.0 * pad_y,
+            )
+            bg_rect.setBrush(QBrush(badge_bg))
+            bg_rect.setPen(badge_pen)
+            bg_rect.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
+            bg_rect.setPos(ov.position[0], ov.position[1])
+            bg_rect.setZValue(Z_LAYER_TRACK + 0.5)
+            text_item.setPos(ov.position[0], ov.position[1])
+            text_item.setZValue(Z_LAYER_TRACK + 0.6)
+            self.addToGroup(bg_rect)
+            self.addToGroup(text_item)
+            self._child_items.append(bg_rect)
+            self._child_items.append(text_item)
+
+
+class _SketchSnapshotCommand(QUndoCommand):
+    """Reversible undo/redo snapshot of sketch nodes and closed state."""
+
+    def __init__(
+        self,
+        sketch_layer: VectorSketchItem,
+        before_nodes: list[tuple[float, float]],
+        before_closed: bool,
+        after_nodes: list[tuple[float, float]],
+        after_closed: bool,
+        smooth: bool = True,
+        description: str = "Edit Sketch",
+    ) -> None:
+        super().__init__(description)
+        self._sketch_layer = sketch_layer
+        self._before_nodes = list(before_nodes)
+        self._before_closed = before_closed
+        self._after_nodes = list(after_nodes)
+        self._after_closed = after_closed
+        self._smooth = smooth
+        self._first_redo = True
+
+    def undo(self) -> None:
+        self._sketch_layer.set_nodes(
+            self._before_nodes,
+            closed=self._before_closed,
+            smooth=self._smooth,
+        )
+
+    def redo(self) -> None:
+        if self._first_redo:
+            self._first_redo = False
+            return
+        self._sketch_layer.set_nodes(
+            self._after_nodes,
+            closed=self._after_closed,
+            smooth=self._smooth,
+        )
+
 
 class SketcherCanvas(QGraphicsView):
     """Multi-layer interactive drafting canvas hosting Space, Backdrop, Sketch, and Track layers."""
@@ -740,29 +891,98 @@ class SketcherCanvas(QGraphicsView):
         self._scene.addItem(self.sketch_layer)
         self._scene.addItem(self.track_layer)
 
-        self._active_tool: str = TOOL_SPLINE
+        self._active_tool: str = TOOL_PEN
+        self._eraser_radius_mm: float = 80.0
         self._freehand_active: bool = False
         self._freehand_raw: list[tuple[float, float]] = []
+        self._freehand_before: tuple[list[tuple[float, float]], bool] = ([], False)
         self._calibration_points: list[tuple[float, float]] = []
         self._panning: bool = False
         self._pan_start: QPointF = QPointF()
+        self.undo_stack = QUndoStack(self)
 
-        # Fit reasonable initial view (approx 2.4m x 1.5m)
-        self.fitInView(QRectF(-200.0, -200.0, 2000.0, 1400.0), Qt.AspectRatioMode.KeepAspectRatio)
+        # Fit reasonable initial view (approx 3.0m x 1.5m)
+        self.fitInView(QRectF(-200.0, -200.0, 3400.0, 1900.0), Qt.AspectRatioMode.KeepAspectRatio)
 
     @property
     def active_tool(self) -> str:
         """Return the currently active drafting tool name."""
         return self._active_tool
 
+    @property
+    def eraser_radius_mm(self) -> float:
+        """Return the active eraser radius in millimeters."""
+        return self._eraser_radius_mm
+
+    def set_eraser_radius(self, radius_mm: float) -> None:
+        """Update the eraser hit radius in millimeters."""
+        self._eraser_radius_mm = max(15.0, float(radius_mm))
+
     def set_active_tool(self, tool: str) -> None:
-        """Switch active drafting tool (freehand, spline, polyline, select, calibrate)."""
+        """Switch active drafting tool (pen, eraser, freehand, spline, polyline, calibrate)."""
         self._active_tool = tool
         self._calibration_points.clear()
-        if tool in {TOOL_CALIBRATE, TOOL_FREEHAND, TOOL_SPLINE, TOOL_POLYLINE}:
+        if tool in {
+            TOOL_CALIBRATE,
+            TOOL_PEN,
+            TOOL_ERASER,
+            TOOL_FREEHAND,
+            TOOL_SPLINE,
+            TOOL_POLYLINE,
+        }:
             self.setCursor(Qt.CursorShape.CrossCursor)
         else:
             self.setCursor(Qt.CursorShape.ArrowCursor)
+
+    def set_rectangular_boundary(self, width_mm: float, height_mm: float) -> None:
+        """Set a rectangular Space boundary preset on Layer 0 and refresh violation checks."""
+        self.space_layer.set_rectangular_boundary(width_mm, height_mm)
+        violation = self.sketch_layer.refresh_boundary_check()
+        self.space_violation_changed.emit(violation)
+
+    def add_obstacle(
+        self,
+        cx: float | None = None,
+        cy: float | None = None,
+        width_mm: float = 250.0,
+        height_mm: float = 250.0,
+    ) -> None:
+        """Add a rectangular keep-out obstacle inside the current table boundary."""
+        if cx is None or cy is None:
+            rect = self.space_layer.boundingRect()
+            center = (
+                rect.center() if rect.isValid() and not rect.isEmpty() else QPointF(1500.0, 750.0)
+            )
+            cx = float(center.x())
+            cy = float(center.y())
+        self.space_layer.add_obstacle_rect(cx, cy, width_mm=width_mm, height_mm=height_mm)
+        violation = self.sketch_layer.refresh_boundary_check()
+        self.space_violation_changed.emit(violation)
+
+    def erase_nodes_near(self, x: float, y: float) -> int:
+        """Erase any sketch anchor nodes within ``eraser_radius_mm`` of ``(x, y)``."""
+        before = self.sketch_layer.nodes
+        if not before:
+            return 0
+        before_closed = self.sketch_layer.is_closed
+        remaining = [
+            pt for pt in before if math.hypot(pt[0] - x, pt[1] - y) > self._eraser_radius_mm
+        ]
+        removed = len(before) - len(remaining)
+        if removed > 0:
+            after_closed = before_closed and len(remaining) >= 3
+            self.sketch_layer.set_nodes(remaining, closed=after_closed, smooth=True)
+            self.undo_stack.push(
+                _SketchSnapshotCommand(
+                    self.sketch_layer,
+                    before,
+                    before_closed,
+                    remaining,
+                    after_closed,
+                    description="Erase Stroke",
+                )
+            )
+        return removed
 
     def set_space_underlay(self, path: Path | None) -> bool:
         """Load a Space boundary underlay into Layer 0 and refresh violation checks."""
@@ -787,9 +1007,10 @@ class SketcherCanvas(QGraphicsView):
         self,
         pieces: Sequence[FittedPiece],
         ghost_mode: bool | None = None,
+        overpasses: Sequence[OverpassInfo] | None = None,
     ) -> None:
         """Replace Layer 3 fitted track pieces without altering Layers 0, 1, or 2."""
-        self.track_layer.set_fitted_pieces(pieces, ghost_mode=ghost_mode)
+        self.track_layer.set_fitted_pieces(pieces, ghost_mode=ghost_mode, overpasses=overpasses)
 
     def clear_sketch(self) -> None:
         """Clear Layer 2 sketch nodes and Layer 3 fitted pieces (preserves Layers 0 and 1)."""
@@ -861,17 +1082,37 @@ class SketcherCanvas(QGraphicsView):
             return
 
         if event.button() == Qt.MouseButton.LeftButton:
-            if self._active_tool == TOOL_FREEHAND:
+            if self._active_tool == TOOL_ERASER:
+                self.erase_nodes_near(float(scene_pos.x()), float(scene_pos.y()))
+                event.accept()
+                return
+
+            if self._active_tool in {TOOL_FREEHAND, TOOL_PEN}:
                 self._freehand_active = True
+                self._freehand_before = (self.sketch_layer.nodes, self.sketch_layer.is_closed)
                 self._freehand_raw = [(float(scene_pos.x()), float(scene_pos.y()))]
                 event.accept()
                 return
 
             if self._active_tool in {TOOL_SPLINE, TOOL_POLYLINE}:
                 smooth = self._active_tool == TOOL_SPLINE
-                nodes = self.sketch_layer.nodes
+                before_nodes = self.sketch_layer.nodes
+                before_closed = self.sketch_layer.is_closed
+                nodes = list(before_nodes)
                 nodes.append((float(scene_pos.x()), float(scene_pos.y())))
-                self.sketch_layer.set_nodes(nodes, closed=len(nodes) >= 3, smooth=smooth)
+                after_closed = len(nodes) >= 3
+                self.sketch_layer.set_nodes(nodes, closed=after_closed, smooth=smooth)
+                self.undo_stack.push(
+                    _SketchSnapshotCommand(
+                        self.sketch_layer,
+                        before_nodes,
+                        before_closed,
+                        nodes,
+                        after_closed,
+                        smooth=smooth,
+                        description="Add Sketch Node",
+                    )
+                )
                 self.node_released.emit()
                 event.accept()
                 return
@@ -887,7 +1128,7 @@ class SketcherCanvas(QGraphicsView):
             event.accept()
             return
 
-        if self._freehand_active and self._active_tool == TOOL_FREEHAND:
+        if self._freehand_active and self._active_tool in {TOOL_FREEHAND, TOOL_PEN}:
             scene_pos = self.mapToScene(event.position().toPoint())
             pt = (float(scene_pos.x()), float(scene_pos.y()))
             if (
@@ -905,6 +1146,12 @@ class SketcherCanvas(QGraphicsView):
                     smooth=True,
                     notify=False,
                 )
+            event.accept()
+            return
+
+        if self._active_tool == TOOL_ERASER and bool(event.buttons() & Qt.MouseButton.LeftButton):
+            scene_pos = self.mapToScene(event.position().toPoint())
+            self.erase_nodes_near(float(scene_pos.x()), float(scene_pos.y()))
             event.accept()
             return
 
@@ -931,6 +1178,17 @@ class SketcherCanvas(QGraphicsView):
                 )
                 is_closed = end_dist <= 150.0 or len(simplified) >= 6
                 self.sketch_layer.set_nodes(simplified, closed=is_closed, smooth=True)
+                self.undo_stack.push(
+                    _SketchSnapshotCommand(
+                        self.sketch_layer,
+                        self._freehand_before[0],
+                        self._freehand_before[1],
+                        simplified,
+                        is_closed,
+                        smooth=True,
+                        description="Draw Track Loop",
+                    )
+                )
                 self.node_released.emit()
             self._freehand_raw.clear()
             event.accept()

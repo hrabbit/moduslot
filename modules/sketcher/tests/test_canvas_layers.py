@@ -115,7 +115,7 @@ def test_backdrop_opacity_calibration_and_persistence_across_regenerations(
     assert view.canvas.sketch_layer.has_boundary_violation is True  # (-292, 292) is outside x=-100
 
 
-def test_moving_sketch_node_triggers_auto_regeneration(qtbot: QtBot) -> None:
+def test_moving_sketch_node_is_passive_until_explicit_snap(qtbot: QtBot) -> None:
     engine = SketcherEngine()
     view = SketcherView(engine=engine)
     qtbot.addWidget(view)
@@ -129,15 +129,17 @@ def test_moving_sketch_node_triggers_auto_regeneration(qtbot: QtBot) -> None:
         (-292.0, 292.0),
     ]
     view.canvas.sketch_layer.set_nodes(nodes, closed=True, smooth=True)
-    res_before = view.regenerate_track()
+    res_before = view.snap_to_modular_track()
     assert res_before is not None
     len_before = res_before.sketch_length_mm
 
-    # Move node 1 further right by 350mm and release
+    # Move node 1 further right by 350mm and release -> passive (no auto-recalculate)
     handle = view.canvas.sketch_layer.handles[1]
     handle.move_programmatically(1050.0, 0.0)
+    assert engine.last_result is res_before
 
-    res_after = engine.last_result
+    # Explicit Snap recalculates with the updated stroke geometry
+    res_after = view.snap_to_modular_track()
     assert res_after is not None
     assert res_after.sketch_length_mm > len_before
     assert len(view.canvas.track_layer.pieces) == len(res_after.pieces)

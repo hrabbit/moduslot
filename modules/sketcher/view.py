@@ -8,12 +8,12 @@ from typing import override
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QFileDialog,
     QHBoxLayout,
     QInputDialog,
     QLabel,
+    QMessageBox,
     QSlider,
     QVBoxLayout,
     QWidget,
@@ -21,7 +21,9 @@ from PySide6.QtWidgets import (
 
 from modules.sketcher.canvas import (
     TOOL_CALIBRATE,
+    TOOL_ERASER,
     TOOL_FREEHAND,
+    TOOL_PEN,
     TOOL_POLYLINE,
     TOOL_SPLINE,
     SketcherCanvas,
@@ -35,7 +37,7 @@ from moduslot.ui.icons import get_icon_manager
 
 
 class SketcherView(BaseView):
-    """Interactive Track Sketcher workspace hosting the 4-layer canvas and toolbar controls."""
+    """Interactive Track Sketcher workspace hosting passive sketching and on-demand snapping."""
 
     open_in_designer_requested = Signal()
 
@@ -71,7 +73,7 @@ class SketcherView(BaseView):
         return self._sketcher_engine
 
     def set_spaces_enabled(self, enabled: bool) -> None:
-        """Enable or disable the Space Underlay dropdown based on soft dependency check."""
+        """Enable or disable the Boundary / Space selector based on soft dependency check."""
         self._spaces_enabled = bool(enabled)
         self.space_combo.setEnabled(self._spaces_enabled)
         if not self._spaces_enabled:
@@ -85,11 +87,11 @@ class SketcherView(BaseView):
     def _build_controls(self) -> None:
         icons = get_icon_manager()
 
-        # Track System Group widgets
+        # Brand / System & Boundary Dropdowns
         self.brand_combo = QComboBox(self)
         self.brand_combo.setObjectName("combo_sketcher_brand")
         self.brand_combo.setToolTip("Select Track Brand")
-        self.brand_combo.setMinimumWidth(110)
+        self.brand_combo.setMinimumWidth(140)
 
         self.system_combo = QComboBox(self)
         self.system_combo.setObjectName("combo_sketcher_system")
@@ -98,12 +100,26 @@ class SketcherView(BaseView):
 
         self.space_combo = QComboBox(self)
         self.space_combo.setObjectName("combo_sketcher_space")
-        self.space_combo.setToolTip("Select Space Boundary Underlay")
-        self.space_combo.setMinimumWidth(140)
+        self.space_combo.setToolTip("Select Table Boundary Preset or Space Underlay")
+        self.space_combo.setMinimumWidth(150)
+        self.boundary_combo = self.space_combo
 
-        # Drafting Tools Group actions
+        # Drawing Tool Group: Pen (P), Eraser (E), Eraser Size, plus Spline/Polyline/Freehand
         self._tool_group = QActionGroup(self)
         self._tool_group.setExclusive(True)
+
+        self.action_pen = QAction(icons.get_icon("tool_draw"), "Pen (P)", self)
+        self.action_pen.setCheckable(True)
+        self.action_pen.setChecked(True)
+        self.action_pen.setShortcut(QKeySequence("P"))
+        self.action_pen.setToolTip("Draw smooth cyan track centerline stroke (P)")
+        self._tool_group.addAction(self.action_pen)
+
+        self.action_eraser = QAction(icons.get_icon("delete"), "Eraser (E)", self)
+        self.action_eraser.setCheckable(True)
+        self.action_eraser.setShortcut(QKeySequence("E"))
+        self.action_eraser.setToolTip("Erase sketch stroke points (E)")
+        self._tool_group.addAction(self.action_eraser)
 
         self.action_freehand = QAction(icons.get_icon("tool_draw"), "Freehand", self)
         self.action_freehand.setCheckable(True)
@@ -112,7 +128,6 @@ class SketcherView(BaseView):
 
         self.action_spline = QAction(icons.get_icon("vector-polygon"), "Spline", self)
         self.action_spline.setCheckable(True)
-        self.action_spline.setChecked(True)
         self.action_spline.setToolTip("Click to place smooth spline anchor nodes")
         self._tool_group.addAction(self.action_spline)
 
@@ -121,8 +136,36 @@ class SketcherView(BaseView):
         self.action_polyline.setToolTip("Click to place straight polyline vertices")
         self._tool_group.addAction(self.action_polyline)
 
-        self.action_clear_sketch = QAction(icons.get_icon("delete"), "Clear Sketch", self)
-        self.action_clear_sketch.setToolTip("Clear sketch strokes and fitted track")
+        self.eraser_size_widget = QWidget(self)
+        er_layout = QHBoxLayout(self.eraser_size_widget)
+        er_layout.setContentsMargins(4, 0, 4, 0)
+        er_layout.setSpacing(4)
+        self.eraser_size_slider = QSlider(Qt.Orientation.Horizontal, self.eraser_size_widget)
+        self.eraser_size_slider.setObjectName("slider_sketcher_eraser_size")
+        self.eraser_size_slider.setRange(20, 200)
+        self.eraser_size_slider.setValue(80)
+        self.eraser_size_slider.setFixedWidth(84)
+        self.eraser_size_slider.setToolTip("Eraser radius (mm)")
+        er_layout.addWidget(QLabel("Eraser Size:", self.eraser_size_widget))
+        er_layout.addWidget(self.eraser_size_slider)
+
+        # Canvas Action Group: + Obstacle, Undo, Redo, Clear (Ctrl+L)
+        self.action_add_obstacle = QAction(icons.get_icon("vector-polygon"), "+ Obstacle", self)
+        self.action_add_obstacle.setToolTip("Add rectangular keep-out obstacle boundary")
+
+        self.action_undo = QAction("Undo", self)
+        self.action_undo.setShortcut(QKeySequence.StandardKey.Undo)
+        self.action_undo.setToolTip("Undo last sketch edit (Ctrl+Z)")
+        self.action_undo.setEnabled(False)
+
+        self.action_redo = QAction("Redo", self)
+        self.action_redo.setShortcut(QKeySequence.StandardKey.Redo)
+        self.action_redo.setToolTip("Redo sketch edit (Ctrl+Shift+Z)")
+        self.action_redo.setEnabled(False)
+
+        self.action_clear_sketch = QAction(icons.get_icon("delete"), "Clear (Ctrl+L)", self)
+        self.action_clear_sketch.setShortcut(QKeySequence("Ctrl+L"))
+        self.action_clear_sketch.setToolTip("Clear the current sketch stroke (Ctrl+L)")
 
         # Reference Image Group actions & widgets
         self.action_import_image = QAction(icons.get_icon("file_open"), "Import Image...", self)
@@ -150,44 +193,57 @@ class SketcherView(BaseView):
         self.action_calibrate_scale.setCheckable(True)
         self.action_calibrate_scale.setToolTip("Click two points and enter real-world mm")
 
-        # Solve & Export Group actions & widgets
-        self.action_regenerate = QAction(icons.get_icon("refresh"), "Regenerate Track", self)
-        self.action_regenerate.setShortcut(QKeySequence("Ctrl+R"))
-        self.action_regenerate.setToolTip("Re-solve discrete catalog track pieces (Ctrl+R)")
-
-        self.auto_regenerate_checkbox = QCheckBox("Auto-regenerate", self)
-        self.auto_regenerate_checkbox.setObjectName("chk_sketcher_auto_regen")
-        self.auto_regenerate_checkbox.setChecked(True)
-        self.auto_regenerate_checkbox.setToolTip("Auto-regenerate track on node release")
+        # Explicit Snap & Export actions (no Auto-Regenerate)
+        self.action_snap = QAction(icons.get_icon("refresh"), "⚡ Snap to Modular Track", self)
+        self.action_snap.setShortcut(QKeySequence("Ctrl+R"))
+        self.action_snap.setToolTip("Snap drawn loop to discrete catalog track pieces (Ctrl+R)")
+        self.action_regenerate = self.action_snap
 
         self.action_open_in_designer = QAction(
             icons.get_icon("track_designer"),
-            "Open in Track Designer",
+            "Send to Track Designer",
             self,
         )
         self.action_open_in_designer.setShortcut(QKeySequence("Ctrl+Return"))
-        self.action_open_in_designer.setToolTip("Export layout to Track Designer (Ctrl+Return)")
+        self.action_open_in_designer.setToolTip("Send snapped layout to Track Designer as seed")
 
     def _connect_signals(self) -> None:
         self.brand_combo.currentIndexChanged.connect(self._on_brand_changed)
         self.system_combo.currentIndexChanged.connect(self._on_system_changed)
         self.space_combo.currentIndexChanged.connect(self._on_space_changed)
 
+        self.action_pen.triggered.connect(lambda: self.canvas.set_active_tool(TOOL_PEN))
+        self.action_eraser.triggered.connect(lambda: self.canvas.set_active_tool(TOOL_ERASER))
         self.action_freehand.triggered.connect(lambda: self.canvas.set_active_tool(TOOL_FREEHAND))
         self.action_spline.triggered.connect(lambda: self.canvas.set_active_tool(TOOL_SPLINE))
         self.action_polyline.triggered.connect(lambda: self.canvas.set_active_tool(TOOL_POLYLINE))
-        self.action_clear_sketch.triggered.connect(self.clear_sketch)
+        self.eraser_size_slider.valueChanged.connect(self._on_eraser_size_changed)
+
+        self.action_add_obstacle.triggered.connect(self.add_obstacle)
+        self.action_undo.triggered.connect(self.canvas.undo_stack.undo)
+        self.action_redo.triggered.connect(self.canvas.undo_stack.redo)
+        self.canvas.undo_stack.canUndoChanged.connect(self.action_undo.setEnabled)
+        self.canvas.undo_stack.canRedoChanged.connect(self.action_redo.setEnabled)
+        self.action_clear_sketch.triggered.connect(self.clear_sketch_with_confirmation)
 
         self.action_import_image.triggered.connect(self.import_image_dialog)
         self.action_onion_skin.toggled.connect(self.canvas.set_onion_skin)
         self.opacity_slider.valueChanged.connect(self._on_opacity_changed)
         self.action_calibrate_scale.toggled.connect(self._on_calibrate_toggled)
 
-        self.action_regenerate.triggered.connect(self.regenerate_track)
+        self.action_snap.triggered.connect(self.snap_to_modular_track)
         self.action_open_in_designer.triggered.connect(self.open_in_designer_requested.emit)
 
+        # Right Inspector Dock (Inverse Discretizer) signals
+        self.properties_dock.tolerance_changed.connect(self._on_tolerance_changed)
+        self.properties_dock.snap_requested.connect(self.snap_to_modular_track)
+        self.properties_dock.export_json_requested.connect(self.export_trackset_json)
+        self.properties_dock.send_to_designer_requested.connect(
+            self.open_in_designer_requested.emit
+        )
+
+        # Passive canvas observation ONLY (never auto-solves on sketch edits or node release)
         self.canvas.sketch_modified.connect(self._on_sketch_modified)
-        self.canvas.node_released.connect(self._on_node_released)
         self.canvas.calibration_points_ready.connect(self._on_calibration_points_ready)
 
     def refresh_catalog_selectors(self) -> None:
@@ -226,17 +282,19 @@ class SketcherView(BaseView):
         self.system_combo.blockSignals(False)
 
     def refresh_spaces_selector(self) -> None:
-        """Populate Space Underlay dropdown from saved spaces when available."""
+        """Populate Boundary dropdown with table presets and saved Space files."""
         if not self._spaces_enabled:
             return
         self.space_combo.blockSignals(True)
-        current_path = self.space_combo.currentData()
+        current_data = self.space_combo.currentData()
         self.space_combo.clear()
         self.space_combo.addItem("None", None)
+        for label, w_mm, h_mm in self._sketcher_engine.list_boundary_presets():
+            self.space_combo.addItem(label, ("preset", w_mm, h_mm))
         for space_file in self._sketcher_engine.list_saved_spaces():
             self.space_combo.addItem(space_file.stem, str(space_file))
-        if current_path is not None:
-            idx = self.space_combo.findData(current_path)
+        if current_data is not None:
+            idx = self.space_combo.findData(current_data)
             if idx >= 0:
                 self.space_combo.setCurrentIndex(idx)
         self.space_combo.blockSignals(False)
@@ -249,14 +307,23 @@ class SketcherView(BaseView):
         brand_id = str(self.brand_combo.currentData() or "")
         system_id = str(self.system_combo.currentData() or "")
         self._sketcher_engine.set_track_system(brand_id, system_id)
-        if self.canvas.sketch_layer.nodes:
-            self.regenerate_track()
 
     def _on_space_changed(self, _index: int) -> None:
-        raw_path = self.space_combo.currentData()
-        path = Path(raw_path) if isinstance(raw_path, str) and raw_path else None
+        raw_data = self.space_combo.currentData()
+        if isinstance(raw_data, tuple) and len(raw_data) == 3 and raw_data[0] == "preset":
+            self._sketcher_engine.space_underlay_path = None
+            self.canvas.set_rectangular_boundary(float(raw_data[1]), float(raw_data[2]))
+            return
+        path = Path(raw_data) if isinstance(raw_data, str) and raw_data else None
         self._sketcher_engine.space_underlay_path = str(path) if path is not None else None
         self.canvas.set_space_underlay(path)
+
+    def _on_eraser_size_changed(self, value: int) -> None:
+        self.canvas.set_eraser_radius(float(value))
+
+    def _on_tolerance_changed(self, tolerance: float) -> None:
+        """Update solver tolerance without triggering a calculation."""
+        self._sketcher_engine.set_tolerance(tolerance)
 
     def _on_opacity_changed(self, value: int) -> None:
         self.opacity_label.setText(f"{value}%")
@@ -265,12 +332,16 @@ class SketcherView(BaseView):
     def _on_calibrate_toggled(self, checked: bool) -> None:
         if checked:
             self.canvas.set_active_tool(TOOL_CALIBRATE)
+        elif self.action_eraser.isChecked():
+            self.canvas.set_active_tool(TOOL_ERASER)
         elif self.action_freehand.isChecked():
             self.canvas.set_active_tool(TOOL_FREEHAND)
         elif self.action_polyline.isChecked():
             self.canvas.set_active_tool(TOOL_POLYLINE)
-        else:
+        elif self.action_spline.isChecked():
             self.canvas.set_active_tool(TOOL_SPLINE)
+        else:
+            self.canvas.set_active_tool(TOOL_PEN)
 
     def _on_calibration_points_ready(
         self,
@@ -318,7 +389,7 @@ class SketcherView(BaseView):
         return self.import_image(Path(file_path))
 
     def import_image(self, path: Path | str, scale_mm_per_px: float = 2.0) -> bool:
-        """Load image into Layer 1, extract editable spline into Layer 2, and solve Layer 3."""
+        """Load image into Layer 1 and extract editable spline into Layer 2 (passive)."""
         file_path = Path(path)
         if not file_path.is_file():
             return False
@@ -334,38 +405,97 @@ class SketcherView(BaseView):
                 closed=extraction.is_closed,
                 smooth=True,
             )
-            self.regenerate_track()
         self.canvas.zoom_to_fit()
         return True
 
+    def add_obstacle(self) -> None:
+        """Add a rectangular keep-out obstacle to the active boundary."""
+        self.canvas.add_obstacle()
+
+    def clear_sketch_with_confirmation(self) -> bool:
+        """Prompt user confirmation before clearing the sketch stroke and fitted pieces."""
+        if not self.canvas.sketch_layer.nodes and not self.canvas.track_layer.pieces:
+            return False
+        reply = QMessageBox.question(
+            self,
+            "Clear Sketch",
+            "Clear the current sketch stroke and fitted track?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return False
+        self.clear_sketch()
+        return True
+
     def clear_sketch(self) -> None:
-        """Clear Layer 2 sketch strokes and Layer 3 fitted track pieces."""
+        """Clear Layer 2 sketch strokes, Layer 3 fitted track pieces, and reset dock."""
         self.canvas.clear_sketch()
+        self._sketcher_engine.clear_last_result()
         self.properties_dock.clear_metrics()
+        self.properties_dock.set_snap_enabled(False)
         self._sketcher_engine.set_dirty(False)
 
     def _on_sketch_modified(self) -> None:
-        self._sketcher_engine.set_dirty(bool(self.canvas.sketch_layer.nodes))
+        nodes = self.canvas.sketch_layer.nodes
+        has_nodes = bool(nodes)
+        has_closed_loop = len(nodes) >= 3 and self.canvas.sketch_layer.is_closed
+        self._sketcher_engine.set_dirty(has_nodes)
+        self.properties_dock.set_snap_enabled(has_closed_loop)
 
-    def _on_node_released(self) -> None:
-        if self.auto_regenerate_checkbox.isChecked() and len(self.canvas.sketch_layer.nodes) >= 3:
-            self.regenerate_track()
+    def snap_to_modular_track(self) -> SolverResult | None:
+        """Explicitly run the Inverse Discretizer on Layer 2 and overlay track on Layer 3."""
+        return self.regenerate_track()
 
     def regenerate_track(self) -> SolverResult | None:
-        """Run ``DiscreteTrackSolver`` on Layer 2 spline and update Layer 3 & Properties Dock."""
+        """Run ``DiscreteTrackSolver`` on Layer 2 spline and update Layer 3 & Inspector Dock."""
         curve_pts = self.canvas.sketch_layer.get_evaluated_curve(samples_per_segment=12)
         if len(curve_pts) < 3:
             self.canvas.set_fitted_pieces([])
             self.properties_dock.clear_metrics()
             return None
 
-        result = self._sketcher_engine.solve_spline(
-            spline_points=curve_pts,
-            closed=self.canvas.sketch_layer.is_closed,
+        self.properties_dock.set_calculating(True)
+        try:
+            result = self._sketcher_engine.solve_spline(
+                spline_points=curve_pts,
+                closed=self.canvas.sketch_layer.is_closed,
+                tolerance=self.properties_dock.tolerance,
+                progress_callback=self.properties_dock.set_progress,
+            )
+            self.canvas.set_fitted_pieces(
+                result.pieces,
+                overpasses=result.overpasses,
+            )
+            self.properties_dock.update_metrics(result)
+            return result
+        finally:
+            self.properties_dock.set_calculating(False)
+
+    def export_trackset_json(
+        self,
+        output_path: Path | None = None,
+        name: str = "Sketched Track Layout",
+    ) -> Path | None:
+        """Save the snapped layout as Tier 5 TrackSet JSON to ``~/.moduslot/documents/tracks/``."""
+        saved = self._sketcher_engine.export_track_set_json(
+            output_path=output_path,
+            name=name,
         )
-        self.canvas.set_fitted_pieces(result.pieces)
-        self.properties_dock.update_metrics(result)
-        return result
+        if saved is None:
+            self._event_bus.toast_requested.emit(
+                "Track Sketcher",
+                "Snap a track loop before exporting TrackSet JSON.",
+                "warning",
+            )
+            return None
+        self._event_bus.track_saved.emit(str(saved))
+        self._event_bus.toast_requested.emit(
+            "Track Sketcher",
+            f"Exported TrackSet JSON to {saved.name}",
+            "info",
+        )
+        return saved
 
     @override
     def is_dirty(self) -> bool:

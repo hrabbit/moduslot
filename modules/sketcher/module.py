@@ -174,10 +174,10 @@ class SketcherModule(BaseModule):
         panel = self.properties_widget
         if panel is None:
             return ("", None)
-        return ("Sketcher Metrics", panel)
+        return ("Inverse Discretizer", panel)
 
     def get_ribbon_groups(self) -> list[dict[str, object]]:
-        """Return structured Ribbon groups for Track System, Drafting, Image, and Solve."""
+        """Return structured Ribbon groups for Brand, Drawing, Canvas Actions, and Image."""
         if not isinstance(self._view, SketcherView):
             return []
         return [
@@ -190,11 +190,19 @@ class SketcherModule(BaseModule):
                 ],
             },
             {
-                "title": "Drafting Tools",
+                "title": "Drawing Tools",
                 "actions": [
-                    self._view.action_freehand,
-                    self._view.action_spline,
-                    self._view.action_polyline,
+                    self._view.action_pen,
+                    self._view.action_eraser,
+                    self._view.eraser_size_widget,
+                ],
+            },
+            {
+                "title": "Canvas Actions",
+                "actions": [
+                    self._view.action_add_obstacle,
+                    self._view.action_undo,
+                    self._view.action_redo,
                     self._view.action_clear_sketch,
                 ],
             },
@@ -205,14 +213,6 @@ class SketcherModule(BaseModule):
                     self._view.action_onion_skin,
                     self._view.opacity_widget,
                     self._view.action_calibrate_scale,
-                ],
-            },
-            {
-                "title": "Solve & Export",
-                "actions": [
-                    self._view.action_regenerate,
-                    self._view.auto_regenerate_checkbox,
-                    self._view.action_open_in_designer,
                 ],
             },
         ]
@@ -228,19 +228,19 @@ class SketcherModule(BaseModule):
             self._view.system_combo,
             self._view.space_combo,
             make_toolbar_separator(self._view),
-            self._view.action_freehand,
-            self._view.action_spline,
-            self._view.action_polyline,
+            self._view.action_pen,
+            self._view.action_eraser,
+            self._view.eraser_size_widget,
+            make_toolbar_separator(self._view),
+            self._view.action_add_obstacle,
+            self._view.action_undo,
+            self._view.action_redo,
             self._view.action_clear_sketch,
             make_toolbar_separator(self._view),
             self._view.action_import_image,
             self._view.action_onion_skin,
             self._view.opacity_widget,
             self._view.action_calibrate_scale,
-            make_toolbar_separator(self._view),
-            self._view.action_regenerate,
-            self._view.auto_regenerate_checkbox,
-            self._view.action_open_in_designer,
         ]
 
     @override

@@ -1,15 +1,17 @@
 {
   "module.name": "Track Sketcher",
   "module.description": "Draft, sketch, or import raster track diagrams and convert them into CAD track layouts.",
-  "dock.title": "Sketcher Metrics",
-  "tool.freehand": "Freehand",
-  "tool.spline": "Spline",
-  "tool.polyline": "Polyline",
-  "tool.clear": "Clear Sketch",
+  "dock.title": "Inverse Discretizer",
+  "tool.pen": "Pen (P)",
+  "tool.eraser": "Eraser (E)",
+  "tool.obstacle": "+ Obstacle",
+  "tool.undo": "Undo",
+  "tool.redo": "Redo",
+  "tool.clear": "Clear (Ctrl+L)",
   "image.import": "Import Image...",
   "image.onion_skin": "Onion-Skin",
   "image.calibrate": "Calibrate Scale",
-  "solve.regenerate": "Regenerate Track",
-  "solve.auto_regenerate": "Auto-regenerate on node release",
-  "solve.open_in_designer": "Open in Track Designer"
+  "solve.snap": "⚡ Snap to Modular Track",
+  "solve.export_json": "💾 Export TrackSet JSON",
+  "solve.open_in_designer": "🚀 Send to Track Designer as Seed"
 }

@@ -70,7 +70,7 @@ def test_sketcher_module_import_image_metrics_and_export_to_track_designer(
 
     # Verify ribbon groups, toolbar actions, dock panel, and dashboard card
     title, dock_panel = mod.get_dock_panel()
-    assert title == "Sketcher Metrics"
+    assert title == "Inverse Discretizer"
     assert dock_panel is view.properties_dock
     assert len(mod.get_ribbon_groups()) == 4
     assert len(mod.get_toolbar_actions()) >= 12
@@ -86,6 +86,7 @@ def test_sketcher_module_import_image_metrics_and_export_to_track_designer(
     cv2.imwrite(str(img_path), img)
 
     assert view.import_image(img_path, scale_mm_per_px=4.0) is True
+    assert view.snap_to_modular_track() is not None
     assert view.properties_dock.bom_table.rowCount() >= 1
     assert "Fitted:" in view.properties_dock.length_label.text()
 
@@ -154,10 +155,11 @@ def test_sketcher_module_empty_export_and_brand_system_switching(
     assert mod.open_in_track_designer() is None
     assert any(lvl == "warning" for _, _, lvl in toasts)
 
-    # Space dropdown includes saved garage space and selects it
+    # Space dropdown includes None + 3 presets + saved garage space and selects garage
     view.refresh_spaces_selector()
-    assert view.space_combo.count() == 2
-    view.space_combo.setCurrentIndex(1)
+    garage_idx = view.space_combo.findData(str(space_file))
+    assert garage_idx >= 1
+    view.space_combo.setCurrentIndex(garage_idx)
     assert view.sketcher_engine.space_underlay_path == str(space_file)
 
     # Brand and system combo switching updates engine state
