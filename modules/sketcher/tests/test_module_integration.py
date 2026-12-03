@@ -73,7 +73,7 @@ def test_sketcher_module_import_image_metrics_and_export_to_track_designer(
     assert title == "Inverse Discretizer"
     assert dock_panel is view.properties_dock
     assert len(mod.get_ribbon_groups()) == 3
-    assert len(mod.get_toolbar_actions()) == 9
+    assert len(mod.get_toolbar_actions()) == 10
 
     card = mod.get_dashboard_widget()
     assert isinstance(card, SketcherSummaryCard)

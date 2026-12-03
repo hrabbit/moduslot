@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
     QHBoxLayout,
-    QPushButton,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -109,26 +109,36 @@ class SketcherView(BaseView):
         self._tool_group = QActionGroup(self)
         self._tool_group.setExclusive(True)
 
-        self.action_pen = QAction(icons.get_icon("tool_draw"), "🖊️ Line / Bézier (P)", self)
+        self.action_pen = QAction(icons.get_icon("tool_draw"), "Line / Bézier (P)", self)
+        self.action_pen.setProperty("sf_icon_name", "tool_draw")
         self.action_pen.setCheckable(True)
         self.action_pen.setChecked(True)
         self.action_pen.setShortcut(QKeySequence("P"))
-        self.action_pen.setToolTip("Draw straight or smooth Bézier track strokes (P)")
+        self.action_pen.setToolTip("Draw click-to-point segments and circular bow arcs (P)")
         self._tool_group.addAction(self.action_pen)
 
-        self.action_eraser = QAction(icons.get_icon("delete"), "🧹 Eraser (E)", self)
+        self.action_eraser = QAction(icons.get_icon("delete"), "Eraser (E)", self)
+        self.action_eraser.setProperty("sf_icon_name", "delete")
         self.action_eraser.setCheckable(True)
         self.action_eraser.setShortcut(QKeySequence("E"))
         self.action_eraser.setToolTip("Trim or delete drawn line segments and vertices (E)")
         self._tool_group.addAction(self.action_eraser)
 
-        self.action_pan = QAction(icons.get_icon("tool_select"), "✋ Pan / Select (V)", self)
+        self.action_pan = QAction(icons.get_icon("tool_select"), "Pan / Select (V)", self)
+        self.action_pan.setProperty("sf_icon_name", "tool_select")
         self.action_pan.setCheckable(True)
         self.action_pan.setShortcut(QKeySequence("V"))
         self.action_pan.setToolTip("Pan viewport or select/drag anchor handles (V)")
         self._tool_group.addAction(self.action_pan)
 
-        # Grouped Viewport Navigation: [ ⌖ Center | ⤢ Zoom to Fit ]
+        # Clear Generated Track action (preserves Layer 2 sketch & Layer 0 space)
+        self.action_clear_track = QAction(icons.get_icon("delete"), "Clear Track", self)
+        self.action_clear_track.setProperty("sf_icon_name", "delete")
+        self.action_clear_track.setToolTip(
+            "Clear generated modular track pieces without deleting drawn sketch"
+        )
+
+        # Grouped Viewport Navigation: Icon-Only QToolButtons [ Center | Zoom to Fit ]
         self.viewport_nav_widget = QWidget(self)
         self.viewport_nav_widget.setObjectName("SketcherViewportNavGroup")
         nav_layout = QHBoxLayout(self.viewport_nav_widget)
@@ -138,23 +148,23 @@ class SketcherView(BaseView):
         self.viewport_button_group = QButtonGroup(self.viewport_nav_widget)
         self.viewport_button_group.setExclusive(False)
 
-        self.btn_center = QPushButton("⌖ Center", self.viewport_nav_widget)
+        self.btn_center = QToolButton(self.viewport_nav_widget)
         self.btn_center.setObjectName("btn_sketcher_center")
+        self.btn_center.setText("Center")
+        self.btn_center.setIcon(icons.get_icon("search"))
+        self.btn_center.setProperty("sf_icon_name", "search")
+        self.btn_center.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         self.btn_center.setToolTip("Center viewport on scene origin (0, 0)")
         self.btn_center.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_center.setStyleSheet(
-            "QPushButton { border-top-right-radius: 0px; border-bottom-right-radius: 0px; "
-            "padding: 4px 10px; }"
-        )
 
-        self.btn_zoom_to_fit = QPushButton("⤢ Zoom to Fit", self.viewport_nav_widget)
+        self.btn_zoom_to_fit = QToolButton(self.viewport_nav_widget)
         self.btn_zoom_to_fit.setObjectName("btn_sketcher_zoom_to_fit")
+        self.btn_zoom_to_fit.setText("Zoom to Fit")
+        self.btn_zoom_to_fit.setIcon(icons.get_icon("zoom_fit"))
+        self.btn_zoom_to_fit.setProperty("sf_icon_name", "zoom_fit")
+        self.btn_zoom_to_fit.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         self.btn_zoom_to_fit.setToolTip("Fit space boundary and drawn strokes to viewport")
         self.btn_zoom_to_fit.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_zoom_to_fit.setStyleSheet(
-            "QPushButton { border-top-left-radius: 0px; border-bottom-left-radius: 0px; "
-            "border-left: none; padding: 4px 10px; }"
-        )
 
         self.viewport_button_group.addButton(self.btn_center)
         self.viewport_button_group.addButton(self.btn_zoom_to_fit)
@@ -169,13 +179,16 @@ class SketcherView(BaseView):
         self.action_pen.triggered.connect(lambda: self.canvas.set_active_tool(TOOL_PEN))
         self.action_eraser.triggered.connect(lambda: self.canvas.set_active_tool(TOOL_ERASER))
         self.action_pan.triggered.connect(lambda: self.canvas.set_active_tool(TOOL_PAN))
+        self.action_clear_track.triggered.connect(self.clear_track)
 
         self.btn_center.clicked.connect(self.center_viewport)
         self.btn_zoom_to_fit.clicked.connect(self.zoom_to_fit_viewport)
 
         # Right Inspector Dock (Inverse Discretizer) signals
         self.properties_dock.tolerance_changed.connect(self._on_tolerance_changed)
+        self.properties_dock.track_opacity_changed.connect(self._on_track_opacity_changed)
         self.properties_dock.process_requested.connect(self.process_track_async)
+        self.properties_dock.clear_track_requested.connect(self.clear_track)
         self.properties_dock.export_json_requested.connect(self.export_trackset_json)
         self.properties_dock.send_to_designer_requested.connect(
             self.open_in_designer_requested.emit
@@ -183,6 +196,7 @@ class SketcherView(BaseView):
 
         # Passive canvas observation ONLY (never auto-solves on sketch edits or node release)
         self.canvas.sketch_modified.connect(self._on_sketch_modified)
+        self.canvas.tool_changed.connect(self._on_canvas_tool_changed)
 
     def refresh_catalog_selectors(self) -> None:
         """Populate Brand and Track System dropdowns from ``SketcherEngine``."""
@@ -256,6 +270,25 @@ class SketcherView(BaseView):
         """Update solver tolerance without triggering a calculation."""
         self._sketcher_engine.set_tolerance(tolerance)
 
+    def _on_track_opacity_changed(self, percent: int) -> None:
+        """Adjust Layer 3 placed modular track opacity smoothly in real time."""
+        self.canvas.set_track_opacity(percent / 100.0)
+
+    def _on_canvas_tool_changed(self, tool: str) -> None:
+        """Synchronize toolbar tool actions when canvas exits Draw mode (right-click/Esc)."""
+        if tool == TOOL_PEN:
+            self.action_pen.setChecked(True)
+        elif tool == TOOL_ERASER:
+            self.action_eraser.setChecked(True)
+        elif tool == TOOL_PAN:
+            self.action_pan.setChecked(True)
+
+    def clear_track(self) -> None:
+        """Clear ONLY Layer 3 generated modular track pieces & BOM (keeps sketch & space)."""
+        self.canvas.clear_fitted_track()
+        self._sketcher_engine.clear_last_result()
+        self.properties_dock.clear_metrics()
+
     def center_viewport(self) -> None:
         """Translate viewport to center on scene ``(0, 0)``."""
         self.canvas.center_on_origin()
@@ -314,6 +347,17 @@ class SketcherView(BaseView):
         self._sketcher_engine.set_dirty(has_nodes)
         self.properties_dock.set_snap_enabled(can_process)
 
+    def _active_space_bounds(self) -> tuple[float, float, float, float] | None:
+        """Return ``(min_x, min_y, max_x, max_y)`` of the loaded Space underlay, if any."""
+        data = self.canvas.space_layer.underlay_data
+        if data is None or not data.is_valid:
+            return None
+        xs = [pt[0] for poly in data.outer_polygons for pt in poly]
+        ys = [pt[1] for poly in data.outer_polygons for pt in poly]
+        if not xs or not ys:
+            return None
+        return (min(xs), min(ys), max(xs), max(ys))
+
     def process_track_async(self) -> bool:
         """Launch asynchronous ``SolverWorker(QThread)`` to discretize the current sketch."""
         if self.is_processing:
@@ -336,6 +380,7 @@ class SketcherView(BaseView):
             tolerance=self.properties_dock.tolerance,
             space_underlay_path=self._sketcher_engine.space_underlay_path,
             reference_image_path=self._sketcher_engine.reference_image_path,
+            space_bounds=self._active_space_bounds(),
             parent=self,
         )
         worker.progress_changed.connect(self.properties_dock.set_progress)
@@ -359,6 +404,7 @@ class SketcherView(BaseView):
             is_closed=is_closed,
             open_gap_endpoints=result.open_gap_endpoints,
         )
+        self.properties_dock.set_scale_notice(result.scale_notice)
         self.properties_dock.update_metrics(result)
         self.processing_finished.emit(result)
 
@@ -396,6 +442,7 @@ class SketcherView(BaseView):
                 closed=self.canvas.sketch_layer.is_closed,
                 tolerance=self.properties_dock.tolerance,
                 progress_callback=self.properties_dock.set_progress,
+                space_bounds=self._active_space_bounds(),
             )
             self.canvas.set_fitted_pieces(
                 result.pieces,
@@ -403,6 +450,7 @@ class SketcherView(BaseView):
                 is_closed=result.is_closed,
                 open_gap_endpoints=result.open_gap_endpoints,
             )
+            self.properties_dock.set_scale_notice(result.scale_notice)
             self.properties_dock.update_metrics(result)
             return result
         finally:

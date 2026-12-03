@@ -17,7 +17,8 @@ from moduslot.core.logger import get_logger
 _logger = get_logger("core.config")
 
 DEFAULT_RIBBON_STYLE = "icon_text"
-VALID_RIBBON_STYLES: tuple[str, ...] = ("icon_text", "icon_only", "text_only")
+DEFAULT_TOOLBAR_BUTTON_STYLE = "icon_only"
+VALID_RIBBON_STYLES: tuple[str, ...] = ("icon_text", "icon_only", "text_only", "text_under")
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "general": {
@@ -30,6 +31,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "ui": {
         "ribbon_style": DEFAULT_RIBBON_STYLE,
+        "toolbar_button_style": DEFAULT_TOOLBAR_BUTTON_STYLE,
         "toolbar_visible": True,
         "dock_visible": True,
     },

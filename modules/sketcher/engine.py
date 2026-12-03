@@ -41,6 +41,7 @@ class SolverWorker(QThread):
         tolerance: float | None = None,
         space_underlay_path: str | None = None,
         reference_image_path: str | None = None,
+        space_bounds: tuple[float, float, float, float] | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -52,6 +53,7 @@ class SolverWorker(QThread):
         self._tolerance = tolerance
         self._space_underlay_path = space_underlay_path
         self._reference_image_path = reference_image_path
+        self._space_bounds = space_bounds
 
     def run(self) -> None:
         """Execute discrete track fitting and emit progress + final solution signals."""
@@ -63,6 +65,7 @@ class SolverWorker(QThread):
                 parts_engine=self._parts_engine,
                 tolerance=self._tolerance,
                 progress_callback=lambda pct, msg: self.progress_changed.emit(pct, msg),
+                space_bounds=self._space_bounds,
             )
             track_set = result.to_track_set_dict(
                 name="Sketched Track Layout",
@@ -289,6 +292,7 @@ class SketcherEngine(BaseEngine):
         system_id: str | None = None,
         tolerance: float | None = None,
         progress_callback: Callable[[int, str], None] | None = None,
+        space_bounds: tuple[float, float, float, float] | None = None,
     ) -> SolverResult:
         """Solve discrete catalog track pieces for ``spline_points`` and emit ``solution_ready``."""
         target_sys = system_id if system_id else self._system_id
@@ -305,6 +309,7 @@ class SketcherEngine(BaseEngine):
             parts_engine=self._parts_engine,
             tolerance=tolerance,
             progress_callback=_forward_progress,
+            space_bounds=space_bounds,
         )
         self._last_result = result
         self.solution_ready.emit(result)

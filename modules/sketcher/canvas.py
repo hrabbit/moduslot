@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
@@ -83,6 +84,113 @@ TOOL_CALIBRATE = "calibrate"
 
 SKETCH_STROKE_WIDTH_PX = 3.5
 ENDPOINT_SNAP_THRESHOLD_PX = 15.0
+BOW_STRAIGHT_EPS_MM = 1.0
+
+
+@dataclass(frozen=True)
+class BowSegmentSpec:
+    """Analytical representation of a straight or circular-arc bowed sketch segment."""
+
+    start: tuple[float, float]
+    end: tuple[float, float]
+    bow_offset_mm: float
+    kind: str  # "straight" or "curve"
+    length_mm: float
+    radius_mm: float | None
+    sweep_deg: float
+    direction: int  # +1 CCW, -1 CW, 0 straight
+
+
+def _chord_normal(
+    a: tuple[float, float],
+    b: tuple[float, float],
+) -> tuple[float, float, float]:
+    """Return ``(nx, ny, chord_len)`` unit normal perpendicular to ``a -> b``."""
+    dx = b[0] - a[0]
+    dy = b[1] - a[1]
+    chord = math.hypot(dx, dy)
+    if chord <= 1e-6:
+        return (0.0, 0.0, 0.0)
+    return (-dy / chord, dx / chord, chord)
+
+
+def compute_bow_segment_spec(
+    a: tuple[float, float],
+    b: tuple[float, float],
+    bow_mm: float,
+) -> BowSegmentSpec:
+    """Compute exact analytical straight or circular arc parameters for a bowed segment."""
+    _nx, _ny, chord = _chord_normal(a, b)
+    if chord <= 1e-6 or abs(bow_mm) <= BOW_STRAIGHT_EPS_MM:
+        return BowSegmentSpec(
+            start=a,
+            end=b,
+            bow_offset_mm=0.0,
+            kind="straight",
+            length_mm=chord,
+            radius_mm=None,
+            sweep_deg=0.0,
+            direction=0,
+        )
+    h = abs(bow_mm)
+    radius = (chord * chord) / (8.0 * h) + (h * 0.5)
+    half_chord_ratio = max(-1.0, min(1.0, (chord * 0.5) / max(radius, 1e-6)))
+    half_sweep = math.asin(half_chord_ratio)
+    sweep_rad = 2.0 * (math.pi - half_sweep) if h > radius else 2.0 * half_sweep
+    arc_len = radius * sweep_rad
+    # Positive bow along left normal (-dy, dx) bows outward left => CW (-1) in screen coords
+    direction = -1 if bow_mm > 0.0 else 1
+    return BowSegmentSpec(
+        start=a,
+        end=b,
+        bow_offset_mm=float(bow_mm),
+        kind="curve",
+        length_mm=arc_len,
+        radius_mm=radius,
+        sweep_deg=math.degrees(sweep_rad),
+        direction=direction,
+    )
+
+
+def sample_bow_segment(
+    a: tuple[float, float],
+    b: tuple[float, float],
+    bow_mm: float,
+    steps: int = 20,
+) -> list[tuple[float, float]]:
+    """Sample points along a straight segment or circular bow arc from ``a`` to ``b``."""
+    nx, ny, chord = _chord_normal(a, b)
+    if chord <= 1e-6 or abs(bow_mm) <= BOW_STRAIGHT_EPS_MM:
+        return [a, b]
+
+    h = abs(bow_mm)
+    sign = 1.0 if bow_mm > 0.0 else -1.0
+    mx = 0.5 * (a[0] + b[0])
+    my = 0.5 * (a[1] + b[1])
+    radius = (chord * chord) / (8.0 * h) + (h * 0.5)
+    center_offset = sign * (h - radius)
+    cx = mx + nx * center_offset
+    cy = my + ny * center_offset
+
+    ang_a = math.atan2(a[1] - cy, a[0] - cx)
+    ang_b = math.atan2(b[1] - cy, b[0] - cx)
+    apex_x = mx + nx * bow_mm
+    apex_y = my + ny * bow_mm
+    ang_mid = math.atan2(apex_y - cy, apex_x - cx)
+
+    # Determine signed sweep from ang_a to ang_b that passes through ang_mid
+    ccw_total = (ang_b - ang_a) % (2.0 * math.pi)
+    ccw_mid = (ang_mid - ang_a) % (2.0 * math.pi)
+    sweep = ccw_total if ccw_mid <= ccw_total + 1e-6 else ccw_total - 2.0 * math.pi
+
+    n_steps = max(4, int(steps))
+    pts: list[tuple[float, float]] = []
+    for k in range(n_steps + 1):
+        ang = ang_a + sweep * (k / n_steps)
+        pts.append((cx + radius * math.cos(ang), cy + radius * math.sin(ang)))
+    pts[0] = a
+    pts[-1] = b
+    return pts
 
 
 class SpaceUnderlayItem(QGraphicsItemGroup):
@@ -359,8 +467,96 @@ class SketchNodeHandle(QGraphicsEllipseItem):
         self._on_released(self.node_index)
 
 
+class MidpointBowHandle(QGraphicsEllipseItem):
+    """Interactive midpoint bow handle constrained perpendicularly to its segment chord."""
+
+    HANDLE_RADIUS = 7.0
+
+    def __init__(
+        self,
+        segment_index: int,
+        point_a: tuple[float, float],
+        point_b: tuple[float, float],
+        bow_offset_mm: float,
+        on_bow_changed: Callable[[int, float], None],
+        on_released: Callable[[int], None],
+        parent: QGraphicsItem | None = None,
+    ) -> None:
+        r = self.HANDLE_RADIUS
+        super().__init__(-r, -r, 2.0 * r, 2.0 * r, parent)
+        self.segment_index = segment_index
+        self._a = point_a
+        self._b = point_b
+        self._bow_offset_mm = float(bow_offset_mm)
+        self._on_bow_changed = on_bow_changed
+        self._on_released = on_released
+        self._suppress_notify = False
+
+        self.setZValue(Z_LAYER_SKETCH + 0.25)
+        self.setBrush(QBrush(QColor("#0F172A")))
+        pen = QPen(QColor(COLOR_SKETCH_STROKE), 2.0)
+        pen.setCosmetic(True)
+        self.setPen(pen)
+
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, True)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, False)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges, True)
+        self.setCursor(Qt.CursorShape.CrossCursor)
+        self._sync_pos_from_bow()
+
+    @property
+    def bow_offset_mm(self) -> float:
+        """Return the current signed perpendicular bow offset in millimeters."""
+        return self._bow_offset_mm
+
+    def _sync_pos_from_bow(self) -> None:
+        nx, ny, _chord = _chord_normal(self._a, self._b)
+        mx = 0.5 * (self._a[0] + self._b[0])
+        my = 0.5 * (self._a[1] + self._b[1])
+        self._suppress_notify = True
+        try:
+            self.setPos(mx + nx * self._bow_offset_mm, my + ny * self._bow_offset_mm)
+        finally:
+            self._suppress_notify = False
+
+    def set_bow_programmatically(self, bow_mm: float) -> None:
+        """Update bow offset programmatically and notify the parent sketch item."""
+        self._bow_offset_mm = float(bow_mm)
+        self._sync_pos_from_bow()
+        self._on_bow_changed(self.segment_index, self._bow_offset_mm)
+        self._on_released(self.segment_index)
+
+    def itemChange(
+        self,
+        change: QGraphicsItem.GraphicsItemChange,
+        value: object,
+    ) -> object:
+        if (
+            change == QGraphicsItem.GraphicsItemChange.ItemPositionChange
+            and not self._suppress_notify
+            and isinstance(value, QPointF)
+        ):
+            nx, ny, chord = _chord_normal(self._a, self._b)
+            mx = 0.5 * (self._a[0] + self._b[0])
+            my = 0.5 * (self._a[1] + self._b[1])
+            if chord > 1e-6:
+                proj = (float(value.x()) - mx) * nx + (float(value.y()) - my) * ny
+                self._bow_offset_mm = proj
+                return QPointF(mx + nx * proj, my + ny * proj)
+        elif (
+            change == QGraphicsItem.GraphicsItemChange.ItemPositionHasChanged
+            and not self._suppress_notify
+        ):
+            self._on_bow_changed(self.segment_index, self._bow_offset_mm)
+        return super().itemChange(change, value)
+
+    def mouseReleaseEvent(self, event: QGraphicsSceneMouseEvent) -> None:
+        super().mouseReleaseEvent(event)
+        self._on_released(self.segment_index)
+
+
 class VectorSketchItem(QGraphicsPathItem):
-    """Layer 2: Editable vector spline stroke with anchor nodes and tangent indicators."""
+    """Layer 2: Editable Spaces-style vector stroke with anchor nodes and midpoint bow handles."""
 
     def __init__(
         self,
@@ -372,9 +568,11 @@ class VectorSketchItem(QGraphicsPathItem):
         super().__init__(parent)
         self.setZValue(Z_LAYER_SKETCH)
         self._nodes: list[tuple[float, float]] = []
+        self._bow_offsets: list[float] = []
         self._closed: bool = True
-        self._smooth: bool = True
+        self._smooth: bool = False
         self._handles: list[SketchNodeHandle] = []
+        self._bow_handles: list[MidpointBowHandle] = []
         self._tangent_lines: list[QGraphicsLineItem] = []
         self._warning_path_item = QGraphicsPathItem(self)
         self._warning_path_item.setZValue(Z_LAYER_SKETCH + 0.05)
@@ -410,6 +608,16 @@ class VectorSketchItem(QGraphicsPathItem):
         return list(self._handles)
 
     @property
+    def bow_offsets(self) -> list[float]:
+        """Return a copy of per-segment perpendicular bow offsets in millimeters."""
+        return list(self._bow_offsets)
+
+    @property
+    def bow_handles(self) -> list[MidpointBowHandle]:
+        """Return the active ``MidpointBowHandle`` items."""
+        return list(self._bow_handles)
+
+    @property
     def is_closed(self) -> bool:
         """Return True if the vector sketch forms a closed loop."""
         return self._closed
@@ -419,9 +627,50 @@ class VectorSketchItem(QGraphicsPathItem):
         """Return True if any portion of the sketch exceeds the active Space boundary."""
         return self._has_boundary_violation
 
+    def _expected_edge_count(self) -> int:
+        n = len(self._nodes)
+        if n < 2:
+            return 0
+        return n if self._closed else n - 1
+
+    def _sync_bow_length(self) -> None:
+        expected = self._expected_edge_count()
+        if len(self._bow_offsets) < expected:
+            self._bow_offsets.extend([0.0] * (expected - len(self._bow_offsets)))
+        elif len(self._bow_offsets) > expected:
+            self._bow_offsets = self._bow_offsets[:expected]
+
+    def set_segment_bow(self, segment_index: int, bow_mm: float) -> bool:
+        """Set the perpendicular bow offset for ``segment_index`` and repaint."""
+        self._sync_bow_length()
+        if not (0 <= segment_index < len(self._bow_offsets)):
+            return False
+        self._bow_offsets[segment_index] = float(bow_mm)
+        self._smooth = False
+        self._rebuild_handles()
+        self._rebuild_path()
+        if self._on_changed is not None:
+            self._on_changed()
+        return True
+
+    def get_analytical_segments(self) -> list[BowSegmentSpec]:
+        """Return analytical straight/arc ``BowSegmentSpec`` entries for all segments."""
+        n = len(self._nodes)
+        edge_count = self._expected_edge_count()
+        if edge_count == 0:
+            return []
+        self._sync_bow_length()
+        specs: list[BowSegmentSpec] = []
+        for i in range(edge_count):
+            a = self._nodes[i]
+            b = self._nodes[(i + 1) % n]
+            specs.append(compute_bow_segment_spec(a, b, self._bow_offsets[i]))
+        return specs
+
     def clear_sketch(self) -> None:
-        """Remove all sketch nodes, handles, and paths."""
+        """Remove all sketch nodes, bow offsets, handles, and paths."""
         self._nodes.clear()
+        self._bow_offsets.clear()
         self._rebuild_handles()
         self.setPath(QPainterPath())
         self._warning_path_item.setPath(QPainterPath())
@@ -435,11 +684,17 @@ class VectorSketchItem(QGraphicsPathItem):
         closed: bool = True,
         smooth: bool = True,
         notify: bool = True,
+        bow_offsets: Sequence[float] | None = None,
     ) -> None:
-        """Replace anchor nodes, rebuild interactive handles, and repaint spline."""
+        """Replace anchor nodes, rebuild interactive handles, and repaint."""
         self._nodes = [(float(x), float(y)) for x, y in nodes]
         self._closed = bool(closed)
         self._smooth = bool(smooth)
+        if bow_offsets is not None:
+            self._bow_offsets = [float(b) for b in bow_offsets]
+        else:
+            self._bow_offsets = [0.0] * self._expected_edge_count()
+        self._sync_bow_length()
         self._rebuild_handles()
         self._rebuild_path()
         if notify and self._on_changed is not None:
@@ -448,6 +703,7 @@ class VectorSketchItem(QGraphicsPathItem):
     def append_node(self, x: float, y: float) -> int:
         """Append a new anchor node and return its index."""
         self._nodes.append((float(x), float(y)))
+        self._sync_bow_length()
         self._rebuild_handles()
         self._rebuild_path()
         if self._on_changed is not None:
@@ -455,43 +711,98 @@ class VectorSketchItem(QGraphicsPathItem):
         return len(self._nodes) - 1
 
     def insert_node_on_nearest_edge(self, x: float, y: float) -> int | None:
-        """Insert a new anchor node on the edge nearest to ``(x, y)``."""
+        """Insert a new anchor node on the edge nearest to ``(x, y)`` (splits segment)."""
         n = len(self._nodes)
         if n < 2:
             return self.append_node(x, y)
 
-        best_idx = 0
+        self._sync_bow_length()
+        best_edge = 0
         best_dist = float("inf")
-        edge_count = n if self._closed else n - 1
+        edge_count = self._expected_edge_count()
         for i in range(edge_count):
-            ax, ay = self._nodes[i]
-            bx, by = self._nodes[(i + 1) % n]
-            dx, dy = bx - ax, by - ay
-            len_sq = dx * dx + dy * dy
-            if len_sq <= 1e-9:
-                t = 0.0
-            else:
-                t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / len_sq))
-            px, py = ax + t * dx, ay + t * dy
-            d = math.hypot(x - px, y - py)
-            if d < best_dist:
-                best_dist = d
-                best_idx = i + 1
+            a = self._nodes[i]
+            b = self._nodes[(i + 1) % n]
+            seg_pts = sample_bow_segment(a, b, self._bow_offsets[i], steps=16)
+            for j in range(len(seg_pts) - 1):
+                ax, ay = seg_pts[j]
+                bx, by = seg_pts[j + 1]
+                dx, dy = bx - ax, by - ay
+                len_sq = dx * dx + dy * dy
+                t = (
+                    0.0
+                    if len_sq <= 1e-9
+                    else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / len_sq))
+                )
+                px, py = ax + t * dx, ay + t * dy
+                d = math.hypot(x - px, y - py)
+                if d < best_dist:
+                    best_dist = d
+                    best_edge = i
 
-        self._nodes.insert(best_idx, (float(x), float(y)))
+        insert_idx = best_edge + 1
+        self._nodes.insert(insert_idx, (float(x), float(y)))
+        # Split bowed edge into two clean segments with independent midpoint bow handles
+        self._bow_offsets[best_edge : best_edge + 1] = [0.0, 0.0]
+        self._sync_bow_length()
         self._rebuild_handles()
         self._rebuild_path()
         if self._on_changed is not None:
             self._on_changed()
         if self._on_node_released is not None:
             self._on_node_released()
-        return best_idx
+        return insert_idx
 
-    def remove_node(self, index: int) -> bool:
-        """Delete anchor node at ``index`` if valid."""
-        if not (0 <= index < len(self._nodes)):
+    def node_degree(self, index: int) -> int:
+        """Return topological degree (0, 1, or 2) of node ``index``."""
+        n = len(self._nodes)
+        if not (0 <= index < n) or n < 2:
+            return 0
+        if self._closed:
+            return 2
+        if index == 0 or index == n - 1:
+            return 1
+        return 2
+
+    def delete_node(self, index: int, *, hard_delete: bool = False) -> bool:
+        """Degree-aware node deletion: dissolve (Delete) vs hard-delete (Shift+Delete)."""
+        n = len(self._nodes)
+        if not (0 <= index < n):
             return False
-        self._nodes.pop(index)
+
+        deg = self.node_degree(index)
+        self._sync_bow_length()
+
+        if deg <= 1:
+            # Endpoint node (Degree 1): remove node and its attached segment
+            self._nodes.pop(index)
+            if self._bow_offsets:
+                self._bow_offsets.pop(0 if index == 0 else -1)
+            if len(self._nodes) < 3:
+                self._closed = False
+        elif not hard_delete:
+            # Degree 2 dissolve: remove node and collapse adjacent nodes into one segment
+            self._nodes.pop(index)
+            if len(self._nodes) < 3:
+                self._closed = False
+            self._bow_offsets = [0.0] * self._expected_edge_count()
+        elif self._closed:
+            # Degree 2 hard-delete on closed loop: remove node & attached segments -> opens loop
+            remaining = self._nodes[index + 1 :] + self._nodes[:index]
+            self._nodes = remaining
+            self._closed = False
+            self._bow_offsets = [0.0] * self._expected_edge_count()
+        else:
+            # Degree 2 hard-delete on open chain: remove node & both attached segments
+            left = self._nodes[:index]
+            right = self._nodes[index + 1 :]
+            self._nodes = left if len(left) >= len(right) else right
+            if len(self._nodes) < 2:
+                self._nodes = []
+            self._closed = False
+            self._bow_offsets = [0.0] * self._expected_edge_count()
+
+        self._sync_bow_length()
         self._rebuild_handles()
         self._rebuild_path()
         if self._on_changed is not None:
@@ -500,30 +811,46 @@ class VectorSketchItem(QGraphicsPathItem):
             self._on_node_released()
         return True
 
-    def remove_selected_nodes(self) -> int:
-        """Delete all currently selected anchor nodes and return the count removed."""
+    def remove_node(self, index: int) -> bool:
+        """Dissolve/remove anchor node at ``index`` if valid."""
+        return self.delete_node(index, hard_delete=False)
+
+    def remove_selected_nodes(self, *, hard_delete: bool = False) -> int:
+        """Delete all currently selected anchor nodes using degree-aware rules."""
         selected_indices = sorted(
             (h.node_index for h in self._handles if h.isSelected()),
             reverse=True,
         )
         if not selected_indices:
             return 0
+        removed = 0
         for idx in selected_indices:
-            if 0 <= idx < len(self._nodes):
-                self._nodes.pop(idx)
-        self._rebuild_handles()
-        self._rebuild_path()
-        if self._on_changed is not None:
-            self._on_changed()
-        if self._on_node_released is not None:
-            self._on_node_released()
-        return len(selected_indices)
+            if self.delete_node(idx, hard_delete=hard_delete):
+                removed += 1
+        return removed
 
     def get_evaluated_curve(self, samples_per_segment: int = 12) -> list[tuple[float, float]]:
-        """Return dense ``(x, y)`` curve samples along the current spline or polyline."""
-        if len(self._nodes) < 2:
+        """Return dense ``(x, y)`` curve samples along bowed arcs, spline, or polyline."""
+        n = len(self._nodes)
+        if n < 2:
             return list(self._nodes)
-        if self._smooth and len(self._nodes) >= 3:
+        self._sync_bow_length()
+        has_bows = any(abs(b) > BOW_STRAIGHT_EPS_MM for b in self._bow_offsets)
+        if has_bows or not self._smooth:
+            edge_count = self._expected_edge_count()
+            pts: list[tuple[float, float]] = []
+            for i in range(edge_count):
+                a = self._nodes[i]
+                b = self._nodes[(i + 1) % n]
+                seg = sample_bow_segment(a, b, self._bow_offsets[i], steps=samples_per_segment)
+                if pts:
+                    pts.extend(seg[1:])
+                else:
+                    pts.extend(seg)
+            if self._closed and len(pts) > 1:
+                pts.pop()  # Avoid duplicating closing point
+            return pts
+        if self._smooth and n >= 3:
             return evaluate_catmull_rom_spline(
                 self._nodes,
                 closed=self._closed,
@@ -539,10 +866,30 @@ class VectorSketchItem(QGraphicsPathItem):
     def _handle_moved(self, index: int, x: float, y: float) -> None:
         if 0 <= index < len(self._nodes):
             self._nodes[index] = (x, y)
+            self._sync_bow_handles_positions()
             self._rebuild_path()
             self._rebuild_tangents()
             if self._on_changed is not None:
                 self._on_changed()
+
+    def _bow_handle_moved(self, segment_index: int, bow_mm: float) -> None:
+        self._sync_bow_length()
+        if 0 <= segment_index < len(self._bow_offsets):
+            self._bow_offsets[segment_index] = float(bow_mm)
+            self._smooth = False
+            self._rebuild_path()
+            if self._on_changed is not None:
+                self._on_changed()
+
+    def _sync_bow_handles_positions(self) -> None:
+        n = len(self._nodes)
+        edge_count = self._expected_edge_count()
+        if len(self._bow_handles) != edge_count:
+            return
+        for i, bh in enumerate(self._bow_handles):
+            bh._a = self._nodes[i]
+            bh._b = self._nodes[(i + 1) % n]
+            bh._sync_pos_from_bow()
 
     def _handle_released(self, _index: int) -> None:
         if self._on_node_released is not None:
@@ -555,6 +902,11 @@ class VectorSketchItem(QGraphicsPathItem):
                 scene.removeItem(h)
         self._handles.clear()
 
+        for bh in self._bow_handles:
+            if scene is not None:
+                scene.removeItem(bh)
+        self._bow_handles.clear()
+
         for idx, (x, y) in enumerate(self._nodes):
             handle = SketchNodeHandle(
                 node_index=idx,
@@ -565,6 +917,24 @@ class VectorSketchItem(QGraphicsPathItem):
                 parent=self,
             )
             self._handles.append(handle)
+
+        n = len(self._nodes)
+        edge_count = self._expected_edge_count()
+        self._sync_bow_length()
+        for seg_idx in range(edge_count):
+            a = self._nodes[seg_idx]
+            b = self._nodes[(seg_idx + 1) % n]
+            bh = MidpointBowHandle(
+                segment_index=seg_idx,
+                point_a=a,
+                point_b=b,
+                bow_offset_mm=self._bow_offsets[seg_idx],
+                on_bow_changed=self._bow_handle_moved,
+                on_released=self._handle_released,
+                parent=self,
+            )
+            self._bow_handles.append(bh)
+
         self._rebuild_tangents()
 
     def _rebuild_tangents(self) -> None:
@@ -900,6 +1270,7 @@ class SketcherCanvas(QGraphicsView):
     node_released = Signal()
     calibration_points_ready = Signal(tuple, tuple)
     space_violation_changed = Signal(bool)
+    tool_changed = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -939,9 +1310,20 @@ class SketcherCanvas(QGraphicsView):
         self._snap_indicator.setVisible(False)
         self._scene.addItem(self._snap_indicator)
 
+        # Live rubberband guide line for click-to-point drafting
+        self._rubberband_line = QGraphicsLineItem()
+        rb_pen = QPen(QColor(COLOR_SKETCH_STROKE), 2.0, Qt.PenStyle.DashLine)
+        rb_pen.setCosmetic(True)
+        self._rubberband_line.setPen(rb_pen)
+        self._rubberband_line.setZValue(Z_LAYER_SKETCH + 0.35)
+        self._rubberband_line.setVisible(False)
+        self._scene.addItem(self._rubberband_line)
+
         self.setMouseTracking(True)
         self._active_tool: str = TOOL_PEN
         self._eraser_radius_mm: float = 80.0
+        self._drawing_active: bool = False
+        self._draw_from_start: bool = False
         self._freehand_active: bool = False
         self._freehand_raw: list[tuple[float, float]] = []
         self._freehand_before: tuple[list[tuple[float, float]], bool] = ([], False)
@@ -951,6 +1333,7 @@ class SketcherCanvas(QGraphicsView):
         self._panning: bool = False
         self._pan_start: QPointF = QPointF()
         self.undo_stack = QUndoStack(self)
+        self.track_layer.setOpacity(0.85)
 
         # Fit reasonable initial view (approx 3.0m x 1.5m)
         self.fitInView(QRectF(-200.0, -200.0, 3400.0, 1900.0), Qt.AspectRatioMode.KeepAspectRatio)
@@ -971,9 +1354,13 @@ class SketcherCanvas(QGraphicsView):
 
     def set_active_tool(self, tool: str) -> None:
         """Switch active drafting tool (pen, eraser, pan, freehand, spline, polyline, calibrate)."""
+        prev = self._active_tool
         self._active_tool = tool
         self._calibration_points.clear()
         self._snap_indicator.setVisible(False)
+        if tool != TOOL_PEN:
+            self._drawing_active = False
+            self._rubberband_line.setVisible(False)
         if tool in {
             TOOL_CALIBRATE,
             TOOL_PEN,
@@ -987,6 +1374,17 @@ class SketcherCanvas(QGraphicsView):
             self.setCursor(Qt.CursorShape.OpenHandCursor)
         else:
             self.setCursor(Qt.CursorShape.ArrowCursor)
+        if prev != tool:
+            self.tool_changed.emit(tool)
+
+    def set_track_opacity(self, opacity: float) -> None:
+        """Adjust opacity (``0.0..1.0``) of all Layer 3 placed modular track pieces."""
+        clamped = max(0.0, min(1.0, float(opacity)))
+        self.track_layer.setOpacity(clamped)
+
+    def clear_fitted_track(self) -> None:
+        """Purge only Z-Layer 3 fitted track pieces without altering sketch or space layers."""
+        self.track_layer.clear_pieces()
 
     def find_snap_endpoint(
         self,
@@ -1238,9 +1636,24 @@ class SketcherCanvas(QGraphicsView):
         event.accept()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
+        # Right-click exits Draw mode cleanly to Pointer / Select mode (V)
+        if event.button() == Qt.MouseButton.RightButton and self._active_tool == TOOL_PEN:
+            self._drawing_active = False
+            self._rubberband_line.setVisible(False)
+            self.set_active_tool(TOOL_PAN)
+            event.accept()
+            return
+
         if event.button() == Qt.MouseButton.MiddleButton or (
             event.button() == Qt.MouseButton.LeftButton and self._active_tool == TOOL_PAN
         ):
+            # Allow direct manipulation of handles in Pointer / Pan mode
+            hit_item = self.itemAt(event.position().toPoint())
+            if event.button() == Qt.MouseButton.LeftButton and isinstance(
+                hit_item, (SketchNodeHandle, MidpointBowHandle)
+            ):
+                super().mousePressEvent(event)
+                return
             self._panning = True
             self._pan_start = event.position()
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
@@ -1258,23 +1671,104 @@ class SketcherCanvas(QGraphicsView):
             event.accept()
             return
 
-        # Endpoint snapping takes priority in Pen mode when extending/closing an open stroke
+        # Let midpoint bow handles capture left-clicks for direct arc dragging
+        hit_item = self.itemAt(event.position().toPoint())
+        if isinstance(hit_item, MidpointBowHandle) and self._active_tool != TOOL_ERASER:
+            super().mousePressEvent(event)
+            return
+
+        # Spaces-style click-to-point drafting in Draw Mode (TOOL_PEN)
         if event.button() == Qt.MouseButton.LeftButton and self._active_tool == TOOL_PEN:
-            snap = self.find_snap_endpoint((float(scene_pos.x()), float(scene_pos.y())))
-            if snap is not None:
-                snap_idx, snap_pt = snap
-                existing = self.sketch_layer.nodes
-                self._freehand_active = True
-                self._freehand_before = (existing, self.sketch_layer.is_closed)
-                self._extending_existing = True
-                self._extending_from_start = snap_idx == 0
-                self._freehand_raw = [snap_pt]
-                self._snap_indicator.setVisible(False)
+            px, py = float(scene_pos.x()), float(scene_pos.y())
+            before_nodes = self.sketch_layer.nodes
+            before_closed = self.sketch_layer.is_closed
+            snap = self.find_snap_endpoint((px, py))
+
+            if not self._drawing_active:
+                # Continuing from an open endpoint handle?
+                if snap is not None and not before_closed:
+                    snap_idx, snap_pt = snap
+                    self._drawing_active = True
+                    self._draw_from_start = snap_idx == 0
+                    self._rubberband_line.setLine(snap_pt[0], snap_pt[1], px, py)
+                    self._rubberband_line.setVisible(True)
+                    event.accept()
+                    return
+                # Starting a fresh stroke (or placing P0)
+                nodes = (
+                    [(px, py)] if before_closed or not before_nodes else [*before_nodes, (px, py)]
+                )
+                self.sketch_layer.set_nodes(nodes, closed=False, smooth=False)
+                self.undo_stack.push(
+                    _SketchSnapshotCommand(
+                        self.sketch_layer,
+                        before_nodes,
+                        before_closed,
+                        nodes,
+                        False,
+                        smooth=False,
+                        description="Place Anchor Node",
+                    )
+                )
+                self._drawing_active = True
+                self._draw_from_start = False
+                self._rubberband_line.setLine(px, py, px, py)
+                self._rubberband_line.setVisible(True)
+                self.node_released.emit()
                 event.accept()
                 return
 
+            # Active drawing sequence: check if clicking back onto closing endpoint
+            if snap is not None and len(before_nodes) >= 3 and not before_closed:
+                snap_idx, _ = snap
+                closes_loop = (snap_idx == 0 and not self._draw_from_start) or (
+                    snap_idx == len(before_nodes) - 1 and self._draw_from_start
+                )
+                if closes_loop:
+                    self.sketch_layer.set_nodes(before_nodes, closed=True, smooth=False)
+                    self.undo_stack.push(
+                        _SketchSnapshotCommand(
+                            self.sketch_layer,
+                            before_nodes,
+                            before_closed,
+                            before_nodes,
+                            True,
+                            smooth=False,
+                            description="Close Track Loop",
+                        )
+                    )
+                    self._drawing_active = False
+                    self._rubberband_line.setVisible(False)
+                    self._snap_indicator.setVisible(False)
+                    self.node_released.emit()
+                    event.accept()
+                    return
+
+            # Append or prepend next straight segment vertex
+            nodes = list(before_nodes)
+            if self._draw_from_start:
+                nodes.insert(0, (px, py))
+            else:
+                nodes.append((px, py))
+            self.sketch_layer.set_nodes(nodes, closed=False, smooth=False)
+            self.undo_stack.push(
+                _SketchSnapshotCommand(
+                    self.sketch_layer,
+                    before_nodes,
+                    before_closed,
+                    nodes,
+                    False,
+                    smooth=False,
+                    description="Add Track Segment",
+                )
+            )
+            self._rubberband_line.setLine(px, py, px, py)
+            self._rubberband_line.setVisible(True)
+            self.node_released.emit()
+            event.accept()
+            return
+
         # Let existing anchor handles capture left-clicks for direct manipulation
-        hit_item = self.itemAt(event.position().toPoint())
         if isinstance(hit_item, SketchNodeHandle) and self._active_tool != TOOL_ERASER:
             super().mousePressEvent(event)
             return
@@ -1285,7 +1779,7 @@ class SketcherCanvas(QGraphicsView):
                 event.accept()
                 return
 
-            if self._active_tool in {TOOL_FREEHAND, TOOL_PEN}:
+            if self._active_tool == TOOL_FREEHAND:
                 self._freehand_active = True
                 self._extending_existing = False
                 self._extending_from_start = False
@@ -1328,7 +1822,7 @@ class SketcherCanvas(QGraphicsView):
             event.accept()
             return
 
-        if self._freehand_active and self._active_tool in {TOOL_FREEHAND, TOOL_PEN}:
+        if self._freehand_active and self._active_tool == TOOL_FREEHAND:
             scene_pos = self.mapToScene(event.position().toPoint())
             pt = (float(scene_pos.x()), float(scene_pos.y()))
             if (
@@ -1350,15 +1844,26 @@ class SketcherCanvas(QGraphicsView):
             event.accept()
             return
 
-        if self._active_tool == TOOL_PEN and not self._freehand_active:
+        if self._active_tool == TOOL_PEN:
             scene_pos = self.mapToScene(event.position().toPoint())
-            snap = self.find_snap_endpoint((float(scene_pos.x()), float(scene_pos.y())))
+            px, py = float(scene_pos.x()), float(scene_pos.y())
+            snap = self.find_snap_endpoint((px, py))
             if snap is not None:
                 _, (sx, sy) = snap
                 self._snap_indicator.setPos(sx, sy)
                 self._snap_indicator.setVisible(True)
+                target_x, target_y = sx, sy
             else:
                 self._snap_indicator.setVisible(False)
+                target_x, target_y = px, py
+            if self._drawing_active and self.sketch_layer.nodes:
+                anchor = (
+                    self.sketch_layer.nodes[0]
+                    if self._draw_from_start
+                    else self.sketch_layer.nodes[-1]
+                )
+                self._rubberband_line.setLine(anchor[0], anchor[1], target_x, target_y)
+                self._rubberband_line.setVisible(True)
 
         if self._active_tool == TOOL_ERASER and bool(event.buttons() & Qt.MouseButton.LeftButton):
             scene_pos = self.mapToScene(event.position().toPoint())
@@ -1477,8 +1982,15 @@ class SketcherCanvas(QGraphicsView):
         super().mouseDoubleClickEvent(event)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() == Qt.Key.Key_Escape and self._active_tool == TOOL_PEN:
+            self._drawing_active = False
+            self._rubberband_line.setVisible(False)
+            self.set_active_tool(TOOL_PAN)
+            event.accept()
+            return
         if event.key() in {Qt.Key.Key_Delete, Qt.Key.Key_Backspace}:
-            removed = self.sketch_layer.remove_selected_nodes()
+            hard_delete = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+            removed = self.sketch_layer.remove_selected_nodes(hard_delete=hard_delete)
             if removed > 0:
                 event.accept()
                 return

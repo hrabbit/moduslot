@@ -6,25 +6,38 @@ from collections.abc import Sequence
 from typing import Any, override
 
 import shiboken6
-from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QToolBar, QToolButton, QWidget
+from PySide6.QtCore import QPoint, QSize, Qt, Signal, Slot
+from PySide6.QtGui import QAction, QActionGroup
+from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QMenu, QToolBar, QToolButton, QWidget
 
-from moduslot.core.config import DEFAULT_RIBBON_STYLE
+from moduslot.core.config import (
+    DEFAULT_RIBBON_STYLE,
+    ConfigManager,
+    get_config_manager,
+)
+from moduslot.services.event_bus import EventBus, get_event_bus
 from moduslot.ui.icons import IconManager, get_icon_manager
 
 BUTTON_BAR_HEIGHT_PX = 38
 BUTTON_BAR_ICON_SIZE = QSize(18, 18)
 
 TOOLBAR_BUTTON_STYLES: dict[str, Qt.ToolButtonStyle] = {
-    "icon_text": Qt.ToolButtonStyle.ToolButtonTextBesideIcon,
     "icon_only": Qt.ToolButtonStyle.ToolButtonIconOnly,
     "text_only": Qt.ToolButtonStyle.ToolButtonTextOnly,
+    "icon_text": Qt.ToolButtonStyle.ToolButtonTextBesideIcon,
+    "text_under": Qt.ToolButtonStyle.ToolButtonTextUnderIcon,
 }
+
+TOOLBAR_STYLE_MENU_ITEMS: tuple[tuple[str, str, Qt.ToolButtonStyle], ...] = (
+    ("icon_only", "Icons Only", Qt.ToolButtonStyle.ToolButtonIconOnly),
+    ("text_only", "Text Only", Qt.ToolButtonStyle.ToolButtonTextOnly),
+    ("icon_text", "Text Beside Icons", Qt.ToolButtonStyle.ToolButtonTextBesideIcon),
+    ("text_under", "Text Below Icons", Qt.ToolButtonStyle.ToolButtonTextUnderIcon),
+)
 
 _QT_STYLE_TO_MODE: dict[Qt.ToolButtonStyle, str] = {
     Qt.ToolButtonStyle.ToolButtonTextBesideIcon: "icon_text",
-    Qt.ToolButtonStyle.ToolButtonTextUnderIcon: "icon_text",
+    Qt.ToolButtonStyle.ToolButtonTextUnderIcon: "text_under",
     Qt.ToolButtonStyle.ToolButtonIconOnly: "icon_only",
     Qt.ToolButtonStyle.ToolButtonTextOnly: "text_only",
 }
@@ -195,6 +208,8 @@ class SFButtonBar(QToolBar):
         self,
         parent: QWidget | None = None,
         icon_manager: IconManager | None = None,
+        config_manager: ConfigManager | None = None,
+        event_bus: EventBus | None = None,
     ) -> None:
         super().__init__("Action Toolbar", parent)
         self.setObjectName("SFButtonBar")
@@ -203,10 +218,13 @@ class SFButtonBar(QToolBar):
         self.setFloatable(False)
         self.setFixedHeight(BUTTON_BAR_HEIGHT_PX)
         self.setIconSize(BUTTON_BAR_ICON_SIZE)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
 
         self._icon_manager: IconManager = (
             icon_manager if icon_manager is not None else get_icon_manager()
         )
+        self._config_manager: ConfigManager | None = config_manager
+        self._event_bus: EventBus = event_bus if event_bus is not None else get_event_bus()
         self._button_style_mode: str = DEFAULT_RIBBON_STYLE
         self._qt_button_style: Qt.ToolButtonStyle = TOOLBAR_BUTTON_STYLES[DEFAULT_RIBBON_STYLE]
         self.setToolButtonStyle(self._qt_button_style)
@@ -216,6 +234,46 @@ class SFButtonBar(QToolBar):
         self._action_count: int = 0
 
         self._icon_manager.icons_updated.connect(self.refresh_icons)
+        self._event_bus.toolbar_style_changed.connect(self._on_external_toolbar_style_changed)
+        self.customContextMenuRequested.connect(self._on_context_menu_requested)
+
+    @Slot(str)
+    def _on_external_toolbar_style_changed(self, style_mode: str) -> None:
+        if shiboken6.isValid(self):
+            self.set_button_style(style_mode)
+
+    def build_style_context_menu(self) -> QMenu:
+        """Build the right-click context menu offering all 4 toolbar button display modes."""
+        menu = QMenu(self)
+        menu.setObjectName("ToolbarStyleContextMenu")
+        group = QActionGroup(menu)
+        group.setExclusive(True)
+        for mode_key, label, _qt_style in TOOLBAR_STYLE_MENU_ITEMS:
+            action = QAction(label, menu)
+            action.setCheckable(True)
+            action.setChecked(self._button_style_mode == mode_key)
+            action.setData(mode_key)
+            action.triggered.connect(lambda _checked=False, m=mode_key: self.select_button_style(m))
+            group.addAction(action)
+            menu.addAction(action)
+        return menu
+
+    def select_button_style(self, style_mode: str) -> None:
+        """Apply ``style_mode``, persist to ``config.json``, and broadcast via ``EventBus``."""
+        normalized = style_mode.strip().lower()
+        if normalized not in TOOLBAR_BUTTON_STYLES:
+            normalized = DEFAULT_RIBBON_STYLE
+        self.set_button_style(normalized)
+        cfg = self._config_manager if self._config_manager is not None else get_config_manager()
+        cfg.set("ui", "toolbar_button_style", normalized)
+        cfg.set("ui", "ribbon_style", normalized)
+        cfg.save_config(cfg.get_all())
+        self._event_bus.toolbar_style_changed.emit(normalized)
+        self._event_bus.ribbon_style_changed.emit(normalized)
+
+    def _on_context_menu_requested(self, pos: QPoint) -> None:
+        menu = self.build_style_context_menu()
+        menu.exec(self.mapToGlobal(pos))
 
     @override
     def sizeHint(self) -> QSize:
@@ -380,3 +438,4 @@ class SFButtonBar(QToolBar):
 
 
 ActionButtonBar = SFButtonBar
+ModuSlotToolBar = SFButtonBar

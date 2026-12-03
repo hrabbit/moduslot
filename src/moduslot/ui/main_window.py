@@ -238,7 +238,12 @@ class MainWindow(QMainWindow):
 
     def _setup_button_bar(self) -> None:
         """Mount the native single-row ``SFButtonBar`` directly below ``QMenuBar``."""
-        self.button_bar = SFButtonBar(parent=self, icon_manager=self._icon_manager)
+        self.button_bar = SFButtonBar(
+            parent=self,
+            icon_manager=self._icon_manager,
+            config_manager=self._config_manager,
+            event_bus=self._event_bus,
+        )
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.button_bar)
 
     def _apply_configured_toolbar_style(self) -> None:

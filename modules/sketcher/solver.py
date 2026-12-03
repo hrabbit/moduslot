@@ -16,10 +16,15 @@ from modules.track_designer.models import (
 )
 
 SAMPLE_INTERVAL_MM = 10.0
+SMOOTH_RESAMPLE_INTERVAL_MM = 50.0
 STRAIGHT_KAPPA_THRESHOLD = 0.0012  # |kappa| < 0.0012 rad/mm => R > ~833 mm treated as straight
 CLOSURE_GAP_TOLERANCE_MM = 15.0
 CLOSURE_ANGLE_TOLERANCE_DEG = 5.0
 DEFAULT_TRACING_TOLERANCE = 0.40
+SPACE_CONFORMANCE_NOTICE = (
+    "⚠️ Drawn circuit exceeds table boundaries or contains turns tighter than "
+    "R1 minimum radius. Adjusting scale to fit space."
+)
 
 
 def _wrap_angle_rad(angle: float) -> float:
@@ -168,6 +173,7 @@ class SolverResult:
     segments: list[ClassifiedSegment] = field(default_factory=list)
     overpasses: list[OverpassInfo] = field(default_factory=list)
     open_gap_endpoints: tuple[tuple[float, float], tuple[float, float]] | None = None
+    scale_notice: str | None = None
 
     def to_track_set_dict(
         self,
@@ -596,6 +602,15 @@ def _bbox_center(points: Sequence[tuple[float, float]]) -> tuple[float, float]:
     return (0.5 * (min(xs) + max(xs)), 0.5 * (min(ys) + max(ys)))
 
 
+def _bbox_extents(points: Sequence[tuple[float, float]]) -> tuple[float, float, float, float]:
+    """Return ``(min_x, min_y, max_x, max_y)`` bounding box of ``points``."""
+    if not points:
+        return (0.0, 0.0, 0.0, 0.0)
+    xs = [p[0] for p in points]
+    ys = [p[1] for p in points]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
 class DiscreteTrackSolver:
     """Maps continuous sketched splines to rigid, connected catalog track pieces."""
 
@@ -766,13 +781,23 @@ class DiscreteTrackSolver:
         # Merge tiny noisy runs (< 3 samples) into preceding run
         merged: list[tuple[str, int, list[int]]] = []
         for run in runs:
-            if len(run[2]) < 3 and merged:
+            if merged and (
+                len(run[2]) < 3 or (merged[-1][0] == run[0] and merged[-1][1] == run[1])
+            ):
                 merged[-1][2].extend(run[2])
             else:
                 merged.append(run)
         if len(merged) > 1 and len(merged[0][2]) < 3:
             merged[-1][2].extend(merged[0][2])
             merged.pop(0)
+        if (
+            closed
+            and len(merged) > 1
+            and merged[0][0] == merged[-1][0]
+            and merged[0][1] == merged[-1][1]
+        ):
+            merged[0] = (merged[0][0], merged[0][1], merged[-1][2] + merged[0][2])
+            merged.pop()
 
         segments: list[ClassifiedSegment] = []
         for kind, direction, indices in merged:
@@ -1398,6 +1423,36 @@ class DiscreteTrackSolver:
                 found.append(OverpassInfo(position=pos, angle_deg=ang, piece_indices=(i, j)))
         return found
 
+    @staticmethod
+    def check_space_conformance(
+        sketch_points: Sequence[tuple[float, float]],
+        space_bounds: tuple[float, float, float, float] | None,
+        min_catalog_radius_mm: float = 136.0,
+        segments: Sequence[ClassifiedSegment] = (),
+    ) -> str | None:
+        """Return an informative pre-solve notice if sketch violates space or R1 minimum radius."""
+        if not sketch_points:
+            return None
+        s_min_x, s_min_y, s_max_x, s_max_y = _bbox_extents(sketch_points)
+        exceeds_space = False
+        if space_bounds is not None:
+            b_min_x, b_min_y, b_max_x, b_max_y = space_bounds
+            exceeds_space = (
+                s_min_x < b_min_x - 1.0
+                or s_min_y < b_min_y - 1.0
+                or s_max_x > b_max_x + 1.0
+                or s_max_y > b_max_y + 1.0
+            )
+        too_tight = any(
+            seg.kind == "curve"
+            and seg.mean_radius_mm is not None
+            and seg.mean_radius_mm < min_catalog_radius_mm * 0.85
+            for seg in segments
+        )
+        if exceeds_space or too_tight:
+            return SPACE_CONFORMANCE_NOTICE
+        return None
+
     def snap(
         self,
         spline_points: Sequence[tuple[float, float]],
@@ -1407,6 +1462,7 @@ class DiscreteTrackSolver:
         raw_parts: Sequence[dict[str, Any]] | None = None,
         tolerance: float | None = None,
         progress_callback: Callable[[int, str], None] | None = None,
+        space_bounds: tuple[float, float, float, float] | None = None,
     ) -> SolverResult:
         """Explicit on-demand entry point to snap a sketched curve to modular track."""
         return self.solve_layout(
@@ -1417,6 +1473,7 @@ class DiscreteTrackSolver:
             raw_parts=raw_parts,
             tolerance=tolerance,
             progress_callback=progress_callback,
+            space_bounds=space_bounds,
         )
 
     def solve_layout(
@@ -1428,6 +1485,7 @@ class DiscreteTrackSolver:
         raw_parts: Sequence[dict[str, Any]] | None = None,
         tolerance: float | None = None,
         progress_callback: Callable[[int, str], None] | None = None,
+        space_bounds: tuple[float, float, float, float] | None = None,
     ) -> SolverResult:
         """Fit discrete catalog track pieces along ``spline_points``."""
         if tolerance is not None:
@@ -1495,6 +1553,50 @@ class DiscreteTrackSolver:
             )
 
         available_radii = sorted({round(c.radius_mm, 2) for c in curves if c.radius_mm is not None})
+        min_catalog_r = available_radii[0] if available_radii else 136.0
+        scale_notice = self.check_space_conformance(
+            spline_points,
+            space_bounds=space_bounds,
+            min_catalog_radius_mm=min_catalog_r,
+            segments=segments,
+        )
+
+        # Constrain target sketch extents and max curve radius if space_bounds is active
+        fit_points = list(resampled)
+        max_allowed_radius: float | None = None
+        if space_bounds is not None:
+            b_min_x, b_min_y, b_max_x, b_max_y = space_bounds
+            s_min_x, s_min_y, s_max_x, s_max_y = _bbox_extents(fit_points)
+            sw = max(1.0, s_max_x - s_min_x)
+            sh = max(1.0, s_max_y - s_min_y)
+            bw = max(100.0, (b_max_x - b_min_x) - 160.0)
+            bh = max(100.0, (b_max_y - b_min_y) - 160.0)
+            max_allowed_radius = 0.5 * min(bw, bh)
+            if sw > bw or sh > bh:
+                scale_factor = min(bw / sw, bh / sh)
+                bcx = 0.5 * (b_min_x + b_max_x)
+                bcy = 0.5 * (b_min_y + b_max_y)
+                scx = 0.5 * (s_min_x + s_max_x)
+                scy = 0.5 * (s_min_y + s_max_y)
+                fit_points = self.resample_spline(
+                    [
+                        (bcx + (x - scx) * scale_factor, bcy + (y - scy) * scale_factor)
+                        for x, y in fit_points
+                    ],
+                    closed=closed,
+                    interval_mm=SMOOTH_RESAMPLE_INTERVAL_MM,
+                )
+                samples = self.compute_curvature_profile(fit_points, closed=closed)
+                segments = self.classify_segments(
+                    samples,
+                    closed=closed,
+                    straight_kappa_threshold=eff_straight_thresh,
+                )
+
+        if max_allowed_radius is not None and available_radii:
+            fitting_radii = [r for r in available_radii if r <= max_allowed_radius]
+            if fitting_radii:
+                available_radii = fitting_radii
 
         # Build initial segment plans
         segment_plans: list[tuple[str, list[tuple[CatalogPartSpec, bool]]]] = []
@@ -1591,7 +1693,7 @@ class DiscreteTrackSolver:
         )
 
         _report(88, "Phase 3: Aligning track in-place & detecting overpasses...")
-        self._align_pieces_to_sketch(fitted_pieces, resampled)
+        self._align_pieces_to_sketch(fitted_pieces, fit_points)
         overpasses = self.detect_overpasses(fitted_pieces, closed=closed)
 
         is_closed_loop = (
@@ -1638,4 +1740,5 @@ class DiscreteTrackSolver:
             segments=segments,
             overpasses=overpasses,
             open_gap_endpoints=open_gap_endpoints,
+            scale_notice=scale_notice,
         )

@@ -195,6 +195,7 @@ class SketcherModule(BaseModule):
                     self._view.action_pen,
                     self._view.action_eraser,
                     self._view.action_pan,
+                    self._view.action_clear_track,
                 ],
             },
             {
@@ -219,6 +220,7 @@ class SketcherModule(BaseModule):
             self._view.action_pen,
             self._view.action_eraser,
             self._view.action_pan,
+            self._view.action_clear_track,
             make_toolbar_separator(self._view),
             self._view.viewport_nav_widget,
         ]

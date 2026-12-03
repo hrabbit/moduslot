@@ -39,8 +39,10 @@ class SketcherPropertiesDock(QWidget):
     """280px Inverse Discretizer panel with tolerance slider, Process action, warnings, and BOM."""
 
     tolerance_changed = Signal(float)
+    track_opacity_changed = Signal(int)
     snap_requested = Signal()
     process_requested = Signal()
+    clear_track_requested = Signal()
     export_json_requested = Signal()
     send_to_designer_requested = Signal()
 
@@ -99,6 +101,22 @@ class SketcherPropertiesDock(QWidget):
         bounds_row.addStretch(1)
         bounds_row.addWidget(self.loose_label)
         layout.addLayout(bounds_row)
+
+        # Track Opacity Control (0%..100%, default 85%)
+        self.track_opacity_label = QLabel("Track Opacity: 85%", self)
+        self.track_opacity_label.setObjectName("lbl_track_opacity")
+        self.track_opacity_label.setStyleSheet("font-weight: 600; font-size: 12px;")
+        layout.addWidget(self.track_opacity_label)
+
+        self.track_opacity_slider = QSlider(Qt.Orientation.Horizontal, self)
+        self.track_opacity_slider.setObjectName("slider_track_opacity")
+        self.track_opacity_slider.setRange(0, 100)
+        self.track_opacity_slider.setValue(85)
+        self.track_opacity_slider.setToolTip(
+            "Adjust placed modular track opacity (0–100%) to inspect against underlying sketch"
+        )
+        self.track_opacity_slider.valueChanged.connect(self._on_track_opacity_slider_changed)
+        layout.addWidget(self.track_opacity_slider)
 
         # Action Button: ⚡ Process
         self.btn_process = QPushButton(PROCESS_BUTTON_TEXT, self)
@@ -160,6 +178,18 @@ class SketcherPropertiesDock(QWidget):
         )
         layout.addWidget(self.warning_banner)
 
+        # Pre-solve Scale / Space Conformance Notice
+        self.scale_notice_banner = QLabel("", self)
+        self.scale_notice_banner.setObjectName("lbl_sketcher_scale_notice")
+        self.scale_notice_banner.setWordWrap(True)
+        self.scale_notice_banner.setVisible(False)
+        self.scale_notice_banner.setStyleSheet(
+            "background-color: #1E3A5F; color: #BAE6FD; "
+            "border: 1px solid #38BDF8; border-radius: 4px; "
+            "padding: 6px 8px; font-weight: 600; font-size: 11px;"
+        )
+        layout.addWidget(self.scale_notice_banner)
+
         # Status & Result Metrics Summary Card
         self.metrics_card = QFrame(self)
         self.metrics_card.setObjectName("SketcherMetricsCard")
@@ -202,6 +232,16 @@ class SketcherPropertiesDock(QWidget):
         layout.addWidget(self.metrics_card)
 
         # Export & Next Step Actions
+        self.btn_clear_track = QPushButton("🗑️ Clear Track", self)
+        self.btn_clear_track.setObjectName("btn_clear_generated_track")
+        self.btn_clear_track.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_clear_track.setEnabled(False)
+        self.btn_clear_track.setToolTip(
+            "Clear generated modular track pieces while keeping drawn sketch and space intact"
+        )
+        self.btn_clear_track.clicked.connect(self.clear_track_requested.emit)
+        layout.addWidget(self.btn_clear_track)
+
         self.btn_export_json = QPushButton("💾 Export TrackSet JSON", self)
         self.btn_export_json.setObjectName("btn_export_trackset_json")
         self.btn_export_json.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -251,6 +291,20 @@ class SketcherPropertiesDock(QWidget):
         self.tolerance_label.setText(f"Tracing Tolerance: {tol:.2f}")
         self.tolerance_changed.emit(tol)
 
+    def _on_track_opacity_slider_changed(self, raw_val: int) -> None:
+        clamped = max(0, min(100, int(raw_val)))
+        self.track_opacity_label.setText(f"Track Opacity: {clamped}%")
+        self.track_opacity_changed.emit(clamped)
+
+    def set_scale_notice(self, message: str | None) -> None:
+        """Display or hide a pre-solve space/scale conformance notice banner."""
+        if message:
+            self.scale_notice_banner.setText(message)
+            self.scale_notice_banner.setVisible(True)
+        else:
+            self.scale_notice_banner.setText("")
+            self.scale_notice_banner.setVisible(False)
+
     def _on_process_clicked(self) -> None:
         self.process_requested.emit()
         self.snap_requested.emit()
@@ -288,10 +342,13 @@ class SketcherPropertiesDock(QWidget):
         self.closure_badge.setText("")
         self.warning_banner.setVisible(False)
         self.warning_banner.setText("")
+        self.scale_notice_banner.setVisible(False)
+        self.scale_notice_banner.setText("")
         self.loop_status_label.setText("No track fitted yet")
         self.length_label.setText("Fitted: 0.00 m  |  Sketch: 0.00 m")
         self.accuracy_label.setText("Accuracy: --")
         self.overpasses_label.setText("Overpasses: 0")
+        self.btn_clear_track.setEnabled(False)
         self.btn_export_json.setEnabled(False)
         self.btn_send_to_designer.setEnabled(False)
         self.bom_table.setRowCount(0)
@@ -351,6 +408,7 @@ class SketcherPropertiesDock(QWidget):
         self.overpasses_label.setText(overpasses_line)
 
         # Next-step actions remain fully enabled even on unclosed best-effort tracks
+        self.btn_clear_track.setEnabled(True)
         self.btn_export_json.setEnabled(True)
         self.btn_send_to_designer.setEnabled(True)
 
