@@ -47,8 +47,8 @@ def _make_unclosable_loop() -> list[tuple[float, float]]:
     ]
 
 
-def test_unclosed_track_still_renders_and_shows_warning_banner(qtbot: QtBot) -> None:
-    """Best-effort discretizer renders unclosed track, amber bridge, and dock warning banner."""
+def test_unclosed_track_blocks_rendering_and_shows_warning_banner(qtbot: QtBot) -> None:
+    """Strict closed-circuit gate blocks unclosed rendering and shows dock warning banner."""
     # Rigid coarse catalog (only 350mm straight + R2 90° curve) makes skewed loop unclosable
     coarse_catalog = [
         _make_default_straight_def("C8205", "Standard Straight 350mm", 350.0),
@@ -59,36 +59,29 @@ def test_unclosed_track_still_renders_and_shows_warning_banner(qtbot: QtBot) -> 
     result = solver.snap(skewed, closed=True, raw_parts=coarse_catalog)
 
     assert result is not None
-    assert len(result.pieces) >= 4
+    assert result.success is False
+    assert result.pieces == []
     assert result.is_closed is False
     assert result.gap_mm > CLOSURE_GAP_TOLERANCE_MM
-    assert result.open_gap_endpoints is not None
+    assert result.track_set is None
 
-    # Render onto canvas and dock
+    # Update dock & canvas: zero pieces rendered, warning banner visible, exports disabled
     engine = SketcherEngine()
     view = SketcherView(engine=engine)
     qtbot.addWidget(view)
     view.show()
 
-    view.canvas.set_fitted_pieces(
-        result.pieces,
-        overpasses=result.overpasses,
-        is_closed=result.is_closed,
-        open_gap_endpoints=result.open_gap_endpoints,
-    )
-    view.properties_dock.update_metrics(result)
+    view._on_worker_solution_ready(result.track_set, result, result.is_closed)
 
-    assert len(view.canvas.track_layer.pieces) == len(result.pieces)
-    assert view.canvas.track_layer.has_gap_bridge is True
-
+    assert len(view.canvas.track_layer.pieces) == 0
     dock = view.properties_dock
     assert dock.warning_banner.isHidden() is False
     assert dock.closure_badge.isHidden() is True
     banner_text = dock.warning_banner.text()
     assert f"Δd = {result.gap_mm:.1f} mm" in banner_text
     assert f"Δθ = {result.angle_deflection_deg:.1f}°" in banner_text
-    assert dock.btn_export_json.isEnabled() is True
-    assert dock.btn_send_to_designer.isEnabled() is True
+    assert dock.btn_export_json.isEnabled() is False
+    assert dock.btn_send_to_designer.isEnabled() is False
 
 
 def test_async_process_button_and_progress_bar_updates(qtbot: QtBot) -> None:

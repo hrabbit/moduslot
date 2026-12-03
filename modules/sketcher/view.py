@@ -431,17 +431,21 @@ class SketcherView(BaseView):
 
     def _on_worker_solution_ready(
         self,
-        _track_set: dict[str, Any],
+        _track_set: dict[str, Any] | None,
         result: SolverResult,
         is_closed: bool,
     ) -> None:
         self._sketcher_engine.set_last_result(result)
-        self.canvas.set_fitted_pieces(
-            result.pieces,
-            overpasses=result.overpasses,
-            is_closed=is_closed,
-            open_gap_endpoints=result.open_gap_endpoints,
-        )
+        if result.success and is_closed and result.pieces:
+            self.canvas.set_fitted_pieces(
+                result.pieces,
+                overpasses=result.overpasses,
+                is_closed=True,
+                open_gap_endpoints=None,
+            )
+        else:
+            # Strict Closed-Circuit Invariant: never render unclosed or runaway tracks
+            self.canvas.clear_fitted_track()
         self.properties_dock.set_scale_notice(result.scale_notice)
         self.properties_dock.update_metrics(result)
         self.processing_finished.emit(result)
@@ -482,12 +486,16 @@ class SketcherView(BaseView):
                 progress_callback=self.properties_dock.set_progress,
                 space_bounds=self._active_space_bounds(),
             )
-            self.canvas.set_fitted_pieces(
-                result.pieces,
-                overpasses=result.overpasses,
-                is_closed=result.is_closed,
-                open_gap_endpoints=result.open_gap_endpoints,
-            )
+            if result.success and result.is_closed and result.pieces:
+                self.canvas.set_fitted_pieces(
+                    result.pieces,
+                    overpasses=result.overpasses,
+                    is_closed=True,
+                    open_gap_endpoints=None,
+                )
+            else:
+                # Strict Closed-Circuit Invariant: keep Z-Layer 3 completely empty
+                self.canvas.clear_fitted_track()
             self.properties_dock.set_scale_notice(result.scale_notice)
             self.properties_dock.update_metrics(result)
             return result

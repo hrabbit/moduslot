@@ -67,11 +67,16 @@ class SolverWorker(QThread):
                 progress_callback=lambda pct, msg: self.progress_changed.emit(pct, msg),
                 space_bounds=self._space_bounds,
             )
-            track_set = result.to_track_set_dict(
-                name="Sketched Track Layout",
-                space_underlay_path=self._space_underlay_path,
-                reference_image_path=self._reference_image_path,
+            track_set = (
+                result.to_track_set_dict(
+                    name="Sketched Track Layout",
+                    space_underlay_path=self._space_underlay_path,
+                    reference_image_path=self._reference_image_path,
+                )
+                if result.success and result.is_closed and result.pieces
+                else None
             )
+            result.track_set = track_set
             self.solution_ready.emit(track_set, result, result.is_closed)
         except Exception as exc:
             self.failed.emit(str(exc))
@@ -355,8 +360,12 @@ class SketcherEngine(BaseEngine):
         name: str = "Sketched Track Layout",
         include_reference_image: bool = True,
     ) -> dict[str, Any] | None:
-        """Build a Tier 5 ``TrackSet`` / ``TrackCircuitGraph`` JSON payload from the last solve."""
-        if self._last_result is None or not self._last_result.pieces:
+        """Build a Tier 5 ``TrackSet`` / ``TrackCircuitGraph`` JSON payload from a closed solve."""
+        if (
+            self._last_result is None
+            or not self._last_result.pieces
+            or not self._last_result.is_closed
+        ):
             return None
         ref_path = self._reference_image_path if include_reference_image else None
         return self._last_result.to_track_set_dict(

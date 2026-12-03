@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import heapq
 import math
 from collections import Counter
 from collections.abc import Callable, Sequence
@@ -174,6 +175,9 @@ class SolverResult:
     overpasses: list[OverpassInfo] = field(default_factory=list)
     open_gap_endpoints: tuple[tuple[float, float], tuple[float, float]] | None = None
     scale_notice: str | None = None
+    success: bool = False
+    track_set: dict[str, Any] | None = None
+    failure_reason: str | None = None
 
     def to_track_set_dict(
         self,
@@ -1177,8 +1181,9 @@ class DiscreteTrackSolver:
         straights: Sequence[CatalogPartSpec],
         start_pos: tuple[float, float],
         start_heading_rad: float,
+        curves: Sequence[CatalogPartSpec] = (),
     ) -> list[tuple[CatalogPartSpec, bool]]:
-        """Beam-search straight segment adjustments to minimize closed-loop gap."""
+        """A* branch-and-bound reconciliation over straight & curve sectors to close loop."""
         flat = [item for _kind, items in segment_plans for item in items]
         best_gap, best_ang = self._evaluate_chain_closure(flat, start_pos, start_heading_rad)
         if (
@@ -1190,7 +1195,8 @@ class DiscreteTrackSolver:
         straight_indices = [
             i for i, (kind, _items) in enumerate(segment_plans) if kind == "straight"
         ]
-        if not straight_indices or not straights:
+        curve_indices = [i for i, (kind, _items) in enumerate(segment_plans) if kind == "curve"]
+        if not straight_indices and not curve_indices:
             return flat
 
         def _clone_state(
@@ -1198,61 +1204,99 @@ class DiscreteTrackSolver:
         ) -> list[tuple[str, list[tuple[CatalogPartSpec, bool]]]]:
             return [(k, list(its)) for k, its in st]
 
-        # Beam search: adjust straightaway lengths (sync opposite straights or add/remove pieces)
-        beam: list[tuple[float, list[tuple[str, list[tuple[CatalogPartSpec, bool]]]]]] = [
-            (best_gap, _clone_state(segment_plans))
-        ]
-        best_plan = flat
+        def _state_sig(
+            st: list[tuple[str, list[tuple[CatalogPartSpec, bool]]]],
+        ) -> tuple[tuple[str, ...], ...]:
+            return tuple(tuple(f"{sp.part_number}:{int(fl)}" for sp, fl in its) for _k, its in st)
+
         sorted_straights = sorted(straights, key=lambda s: s.length_mm)
+        curves_by_radius: dict[float, list[CatalogPartSpec]] = {}
+        for c in curves:
+            if c.radius_mm is not None:
+                r_key = round(c.radius_mm, 1)
+                curves_by_radius.setdefault(r_key, []).append(c)
 
-        for _depth in range(3):
-            candidates: list[
-                tuple[float, list[tuple[str, list[tuple[CatalogPartSpec, bool]]]]]
-            ] = []
-            for _score, state in beam:
-                for seg_idx in straight_indices:
-                    cur_items = state[seg_idx][1]
-                    # 1. Try adding each straight piece
-                    for st in sorted_straights:
-                        nxt_state = _clone_state(state)
-                        nxt_state[seg_idx] = ("straight", [*cur_items, (st, False)])
-                        nxt_flat = [it for _k, its in nxt_state for it in its]
-                        g, a = self._evaluate_chain_closure(nxt_flat, start_pos, start_heading_rad)
-                        candidates.append((g + 2.0 * a, nxt_state))
-                        if g < best_gap:
-                            best_gap = g
-                            best_plan = nxt_flat
+        best_plan = flat
+        counter = 0
+        open_heap: list[
+            tuple[float, int, int, list[tuple[str, list[tuple[CatalogPartSpec, bool]]]]]
+        ] = [(best_gap + 3.0 * best_ang, 0, counter, _clone_state(segment_plans))]
+        visited: set[tuple[tuple[str, ...], ...]] = {_state_sig(segment_plans)}
 
-                    # 2. Try removing the last straight piece if > 1
-                    if len(cur_items) > 1:
-                        nxt_state = _clone_state(state)
-                        nxt_state[seg_idx] = ("straight", cur_items[:-1])
-                        nxt_flat = [it for _k, its in nxt_state for it in its]
-                        g, a = self._evaluate_chain_closure(nxt_flat, start_pos, start_heading_rad)
-                        candidates.append((g + 2.0 * a, nxt_state))
-                        if g < best_gap:
-                            best_gap = g
-                            best_plan = nxt_flat
+        def _push(
+            nxt_state: list[tuple[str, list[tuple[CatalogPartSpec, bool]]]],
+            depth: int,
+        ) -> None:
+            nonlocal best_gap, best_ang, best_plan, counter
+            sig = _state_sig(nxt_state)
+            if sig in visited:
+                return
+            visited.add(sig)
+            nxt_flat = [it for _k, its in nxt_state for it in its]
+            if not nxt_flat:
+                return
+            g, a = self._evaluate_chain_closure(nxt_flat, start_pos, start_heading_rad)
+            if (g + 3.0 * a) < (best_gap + 3.0 * best_ang):
+                best_gap, best_ang = g, a
+                best_plan = nxt_flat
+            counter += 1
+            f_score = g + 3.0 * a + depth * 2.5
+            heapq.heappush(open_heap, (f_score, depth, counter, nxt_state))
 
-                # 3. Try matching straight lengths across pairs (common in ovals/rectangles)
-                if len(straight_indices) == 2:
-                    i0, i1 = straight_indices[0], straight_indices[1]
+        max_expansions = 36
+        expansions = 0
+        while open_heap and expansions < max_expansions:
+            _f, depth, _cid, state = heapq.heappop(open_heap)
+            if (
+                best_gap <= self.closure_gap_tolerance_mm
+                and best_ang <= self.closure_angle_tolerance_deg
+            ):
+                break
+            if depth >= 3:
+                continue
+            expansions += 1
+
+            # 1. Straight sector adjustments (add / remove / swap)
+            for seg_idx in straight_indices:
+                cur_items = state[seg_idx][1]
+                for st in sorted_straights:
+                    nxt = _clone_state(state)
+                    nxt[seg_idx] = ("straight", [*cur_items, (st, False)])
+                    _push(nxt, depth + 1)
+                if len(cur_items) > 1:
+                    nxt = _clone_state(state)
+                    nxt[seg_idx] = ("straight", cur_items[:-1])
+                    _push(nxt, depth + 1)
+
+            # 2. Opposite straight pair synchronization (ovals, rectangles, dogbones)
+            if len(straight_indices) in {2, 4}:
+                pairs = (
+                    ((straight_indices[0], straight_indices[1]),)
+                    if len(straight_indices) == 2
+                    else (
+                        (straight_indices[0], straight_indices[2]),
+                        (straight_indices[1], straight_indices[3]),
+                    )
+                )
+                for i0, i1 in pairs:
                     for src, dst in ((i0, i1), (i1, i0)):
-                        nxt_state = _clone_state(state)
-                        nxt_state[dst] = ("straight", list(state[src][1]))
-                        nxt_flat = [it for _k, its in nxt_state for it in its]
-                        g, a = self._evaluate_chain_closure(nxt_flat, start_pos, start_heading_rad)
-                        candidates.append((g + 2.0 * a, nxt_state))
-                        if g < best_gap:
-                            best_gap = g
-                            best_plan = nxt_flat
+                        nxt = _clone_state(state)
+                        nxt[dst] = ("straight", list(state[src][1]))
+                        _push(nxt, depth + 1)
 
-            if not candidates:
-                break
-            candidates.sort(key=lambda pair: pair[0])
-            beam = candidates[:6]
-            if best_gap <= self.closure_gap_tolerance_mm:
-                break
+            # 3. Curve radius harmonization on final 2 curve sectors
+            if curves_by_radius and curve_indices:
+                for c_idx in curve_indices[-2:]:
+                    cur_c_items = state[c_idx][1]
+                    if not cur_c_items:
+                        continue
+                    total_sw = sum(sp.sweep_angle_deg or 0.0 for sp, _fl in cur_c_items)
+                    is_fl = cur_c_items[0][1]
+                    for _r_key, r_curves in curves_by_radius.items():
+                        repacked = self._pack_curve_sweep(total_sw, r_curves)
+                        nxt = _clone_state(state)
+                        nxt[c_idx] = ("curve", [(c, is_fl) for c in repacked])
+                        _push(nxt, depth + 1)
 
         return best_plan
 
@@ -1554,6 +1598,41 @@ class DiscreteTrackSolver:
 
         available_radii = sorted({round(c.radius_mm, 2) for c in curves if c.radius_mm is not None})
         min_catalog_r = available_radii[0] if available_radii else 136.0
+        track_w = specs[0].width_mm if specs else 156.0
+
+        # Bounding Box & Scale Protection: reject loops smaller than minimum physical turning radius
+        if closed:
+            sk_min_x, sk_min_y, sk_max_x, sk_max_y = _bbox_extents(spline_points)
+            sk_w = sk_max_x - sk_min_x
+            sk_h = sk_max_y - sk_min_y
+            min_centerline_diam = 2.0 * min_catalog_r
+            if min(sk_w, sk_h) < min_centerline_diam * 0.70:
+                min_outer_h = round(min_centerline_diam + track_w)
+                min_outer_w = round(min_outer_h * 2.0)
+                too_small_msg = (
+                    f"⚠️ Drawn loop is too small for {brand} minimum turning radius "
+                    f"(requires at least {min_outer_w} x {min_outer_h} mm). "
+                    "Please draw a larger circuit or choose a smaller scale (e.g. HO 1:64)."
+                )
+                _report(100, "Circuit too small for minimum radius")
+                return SolverResult(
+                    pieces=[],
+                    is_closed=False,
+                    gap_mm=0.0,
+                    angle_deflection_deg=0.0,
+                    fitted_length_mm=0.0,
+                    sketch_length_mm=sketch_len,
+                    mean_deviation_mm=0.0,
+                    bom=[],
+                    system_id=resolved_system,
+                    brand=brand,
+                    segments=segments,
+                    overpasses=[],
+                    success=False,
+                    track_set=None,
+                    failure_reason=too_small_msg,
+                )
+
         scale_notice = self.check_space_conformance(
             spline_points,
             space_bounds=space_bounds,
@@ -1597,6 +1676,16 @@ class DiscreteTrackSolver:
             fitting_radii = [r for r in available_radii if r <= max_allowed_radius]
             if fitting_radii:
                 available_radii = fitting_radii
+
+        # Anchor assembly from the longest straightaway sector when available
+        if closed and len(segments) > 1:
+            straight_segs = [
+                (idx, seg.length_mm) for idx, seg in enumerate(segments) if seg.kind == "straight"
+            ]
+            if straight_segs:
+                anchor_idx = max(straight_segs, key=lambda pair: pair[1])[0]
+                if anchor_idx > 0:
+                    segments = segments[anchor_idx:] + segments[:anchor_idx]
 
         # Build initial segment plans
         segment_plans: list[tuple[str, list[tuple[CatalogPartSpec, bool]]]] = []
@@ -1680,6 +1769,7 @@ class DiscreteTrackSolver:
                 straights,
                 start_pos,
                 start_heading,
+                curves=curves,
             )
         else:
             final_plan = [item for _kind, items in segment_plans for item in items]
@@ -1692,10 +1782,6 @@ class DiscreteTrackSolver:
             self.closure_angle_tolerance_deg,
         )
 
-        _report(88, "Phase 3: Aligning track in-place & detecting overpasses...")
-        self._align_pieces_to_sketch(fitted_pieces, fit_points)
-        overpasses = self.detect_overpasses(fitted_pieces, closed=closed)
-
         is_closed_loop = (
             closed
             and len(fitted_pieces) >= 2
@@ -1703,11 +1789,39 @@ class DiscreteTrackSolver:
             and angle_deflection_deg <= self.closure_angle_tolerance_deg
         )
 
-        open_gap_endpoints: tuple[tuple[float, float], tuple[float, float]] | None = None
-        if not is_closed_loop and len(fitted_pieces) >= 2:
-            first_entry, _ = self._piece_world_endpoints(fitted_pieces[0])
-            _, last_exit = self._piece_world_endpoints(fitted_pieces[-1])
-            open_gap_endpoints = (last_exit, first_entry)
+        # Strict Closed-Circuit Gate: never output unclosed or runaway tracks for closed loops
+        if closed and not is_closed_loop:
+            failure_msg = (
+                f"⚠️ Could not find a closed circuit matching this sketch "
+                f"(Gap: Δd = {gap_mm:.1f} mm, Δθ = {angle_deflection_deg:.1f}°). "
+                f"The drawn turns may be too tight for {brand} track radii, or the loop "
+                "proportions could not be closed. Try smoothing your corners or adjusting "
+                "the Sketch Adherence slider."
+            )
+            _report(100, "Could not close circuit within tolerance")
+            return SolverResult(
+                pieces=[],
+                is_closed=False,
+                gap_mm=gap_mm,
+                angle_deflection_deg=angle_deflection_deg,
+                fitted_length_mm=0.0,
+                sketch_length_mm=sketch_len,
+                mean_deviation_mm=0.0,
+                bom=[],
+                system_id=resolved_system,
+                brand=brand,
+                segments=segments,
+                overpasses=[],
+                open_gap_endpoints=None,
+                scale_notice=scale_notice,
+                success=False,
+                track_set=None,
+                failure_reason=failure_msg,
+            )
+
+        _report(88, "Phase 3: Aligning track in-place & detecting overpasses...")
+        self._align_pieces_to_sketch(fitted_pieces, fit_points)
+        overpasses = self.detect_overpasses(fitted_pieces, closed=closed)
 
         fitted_len = sum(p.length_mm for p in fitted_pieces)
         mean_dev = self._compute_mean_deviation(fitted_pieces, resampled)
@@ -1725,8 +1839,8 @@ class DiscreteTrackSolver:
             for sku, qty in sorted(counts.items())
         ]
 
-        _report(100, f"Snapped {len(fitted_pieces)} pcs ({fitted_len / 1000.0:.2f}m)")
-        return SolverResult(
+        _report(100, f"Generated {len(fitted_pieces)} pcs ({fitted_len / 1000.0:.2f}m)")
+        result = SolverResult(
             pieces=fitted_pieces,
             is_closed=is_closed_loop,
             gap_mm=gap_mm,
@@ -1739,6 +1853,12 @@ class DiscreteTrackSolver:
             brand=brand,
             segments=segments,
             overpasses=overpasses,
-            open_gap_endpoints=open_gap_endpoints,
+            open_gap_endpoints=None,
             scale_notice=scale_notice,
+            success=is_closed_loop,
+            track_set=None,
+            failure_reason=None,
         )
+        if is_closed_loop:
+            result.track_set = result.to_track_set_dict(name="Sketched Track Layout")
+        return result

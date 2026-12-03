@@ -375,9 +375,39 @@ class SketcherPropertiesDock(QWidget):
         self.bom_table.setRowCount(0)
 
     def update_metrics(self, result: SolverResult | None) -> None:
-        """Populate closure badge or unclosed warning banner, metrics card, actions, and BOM."""
-        if result is None or not result.pieces:
+        """Populate closure badge or failure warning banner, metrics card, actions, and BOM."""
+        if result is None:
             self.clear_metrics()
+            return
+
+        # Strict Closed-Circuit Gate: on unclosed / failed solve, clear BOM & disable exports
+        if not result.is_closed or not result.pieces:
+            failure_text = result.failure_reason or (
+                f"⚠️ Could not find a closed circuit matching this sketch "
+                f"(Gap: Δd = {result.gap_mm:.1f} mm, Δθ = {result.angle_deflection_deg:.1f}°). "
+                f"The drawn turns may be too tight for {result.brand} track radii, or the loop "
+                "proportions could not be closed. Try smoothing your corners or adjusting "
+                "the Sketch Adherence slider."
+            )
+            self.progress_bar.setValue(100)
+            self.progress_bar.setFormat(format_progress_bar_text(100, "No closed loop found"))
+            self.progress_label.setText("0 pieces — No closed circuit generated.")
+            self.closure_badge.setVisible(False)
+            self.closure_badge.setText("")
+            self.warning_banner.setText(failure_text)
+            self.warning_banner.setVisible(True)
+            self.loop_status_label.setText(
+                f"⚠ Open Path (gap {result.gap_mm:.1f} mm, Δθ {result.angle_deflection_deg:.1f}°)"
+            )
+            self.length_label.setText(
+                f"Fitted: 0.00 m  |  Sketch: {result.sketch_length_mm / 1000.0:.2f} m"
+            )
+            self.accuracy_label.setText("Accuracy: --")
+            self.overpasses_label.setText("Overpasses: 0")
+            self.bom_table.setRowCount(0)
+            self.btn_clear_track.setEnabled(False)
+            self.btn_export_json.setEnabled(False)
+            self.btn_send_to_designer.setEnabled(False)
             return
 
         fitted_m = result.fitted_length_mm / 1000.0
@@ -399,29 +429,14 @@ class SketcherPropertiesDock(QWidget):
         self.progress_bar.setFormat(format_progress_bar_text(100, "Complete"))
         self.progress_label.setText("\n".join(summary_lines))
 
-        if result.is_closed:
-            status_text = (
-                f"✅ Closed Circuit (Slop: Δd = {result.gap_mm:.1f}mm, "
-                f"Δθ = {result.angle_deflection_deg:.1f}°)"
-            )
-            self.closure_badge.setText(status_text)
-            self.closure_badge.setVisible(True)
-            self.warning_banner.setVisible(False)
-            self.warning_banner.setText("")
-        else:
-            status_text = (
-                f"⚠ Open Path (gap {result.gap_mm:.1f} mm, Δθ {result.angle_deflection_deg:.1f}°)"
-            )
-            warning_text = (
-                f"⚠️ Circuit could not be fully closed within tolerance "
-                f"(Gap: Δd = {result.gap_mm:.1f} mm, Δθ = {result.angle_deflection_deg:.1f}°). "
-                "You can tweak the drawn stroke, adjust the adherence slider, "
-                "or bridge the gap in Track Designer."
-            )
-            self.closure_badge.setVisible(False)
-            self.closure_badge.setText("")
-            self.warning_banner.setText(warning_text)
-            self.warning_banner.setVisible(True)
+        status_text = (
+            f"✅ Closed Circuit (Slop: Δd = {result.gap_mm:.1f}mm, "
+            f"Δθ = {result.angle_deflection_deg:.1f}°)"
+        )
+        self.closure_badge.setText(status_text)
+        self.closure_badge.setVisible(True)
+        self.warning_banner.setVisible(False)
+        self.warning_banner.setText("")
 
         self.loop_status_label.setText(status_text)
         self.length_label.setText(f"Fitted: {fitted_m:.2f} m  |  Sketch: {sketch_m:.2f} m")
