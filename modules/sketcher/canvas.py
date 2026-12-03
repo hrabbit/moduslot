@@ -72,6 +72,7 @@ COLOR_TRACK_RAIL = "#CBD5E1"
 COLOR_TRACK_SLOT = "#0F172A"
 
 TOOL_SELECT = "select"
+TOOL_PAN = "pan"
 TOOL_PEN = "pen"
 TOOL_ERASER = "eraser"
 TOOL_OBSTACLE = "obstacle"
@@ -79,6 +80,9 @@ TOOL_FREEHAND = "freehand"
 TOOL_SPLINE = "spline"
 TOOL_POLYLINE = "polyline"
 TOOL_CALIBRATE = "calibrate"
+
+SKETCH_STROKE_WIDTH_PX = 3.5
+ENDPOINT_SNAP_THRESHOLD_PX = 15.0
 
 
 class SpaceUnderlayItem(QGraphicsItemGroup):
@@ -380,7 +384,13 @@ class VectorSketchItem(QGraphicsPathItem):
         self._space_checker = space_checker
         self._has_boundary_violation: bool = False
 
-        pen = QPen(QColor(COLOR_SKETCH_STROKE), 3.0)
+        pen = QPen(
+            QColor(COLOR_SKETCH_STROKE),
+            SKETCH_STROKE_WIDTH_PX,
+            Qt.PenStyle.SolidLine,
+            Qt.PenCapStyle.RoundCap,
+            Qt.PenJoinStyle.RoundJoin,
+        )
         pen.setCosmetic(True)
         self.setPen(pen)
         self.setBrush(QBrush(Qt.BrushStyle.NoBrush))
@@ -629,6 +639,7 @@ class FittedTrackOverlayGroup(QGraphicsItemGroup):
         self._ghost_mode: bool = False
         self._pieces: list[FittedPiece] = []
         self._overpasses: list[OverpassInfo] = []
+        self._has_gap_bridge: bool = False
         self._child_items: list[QGraphicsItem] = []
 
     @property
@@ -646,6 +657,11 @@ class FittedTrackOverlayGroup(QGraphicsItemGroup):
         """Return the currently rendered overpass crossover annotations."""
         return list(self._overpasses)
 
+    @property
+    def has_gap_bridge(self) -> bool:
+        """Return True when an unclosed dashed amber gap bridging vector is rendered."""
+        return self._has_gap_bridge
+
     def set_ghost_mode(self, ghost: bool) -> None:
         """Switch between semi-transparent ghost mode and full opaque CAD rendering."""
         self._ghost_mode = bool(ghost)
@@ -661,12 +677,15 @@ class FittedTrackOverlayGroup(QGraphicsItemGroup):
         self._child_items.clear()
         self._pieces.clear()
         self._overpasses.clear()
+        self._has_gap_bridge = False
 
     def set_fitted_pieces(
         self,
         pieces: Sequence[FittedPiece],
         ghost_mode: bool | None = None,
         overpasses: Sequence[OverpassInfo] | None = None,
+        is_closed: bool = True,
+        open_gap_endpoints: tuple[tuple[float, float], tuple[float, float]] | None = None,
     ) -> None:
         """Replace Layer 3 items with rendered graphics for ``pieces`` and ``overpasses``."""
         self.clear_pieces()
@@ -816,6 +835,23 @@ class FittedTrackOverlayGroup(QGraphicsItemGroup):
             self._child_items.append(bg_rect)
             self._child_items.append(text_item)
 
+        # Render subtle dashed amber bridging vector when circuit did not close within tolerance
+        if not is_closed and open_gap_endpoints is not None:
+            p_exit, p_entry = open_gap_endpoints
+            bridge_pen = QPen(
+                QColor(COLOR_TRACK_OVERPASS_BORDER),
+                3.0,
+                Qt.PenStyle.DashLine,
+                Qt.PenCapStyle.RoundCap,
+            )
+            bridge_pen.setCosmetic(True)
+            bridge_line = QGraphicsLineItem(p_exit[0], p_exit[1], p_entry[0], p_entry[1])
+            bridge_line.setPen(bridge_pen)
+            bridge_line.setZValue(Z_LAYER_TRACK + 0.4)
+            self.addToGroup(bridge_line)
+            self._child_items.append(bridge_line)
+            self._has_gap_bridge = True
+
 
 class _SketchSnapshotCommand(QUndoCommand):
     """Reversible undo/redo snapshot of sketch nodes and closed state."""
@@ -891,11 +927,26 @@ class SketcherCanvas(QGraphicsView):
         self._scene.addItem(self.sketch_layer)
         self._scene.addItem(self.track_layer)
 
+        # Glowing endpoint snap indicator ring
+        self._snap_indicator = QGraphicsEllipseItem(-14.0, -14.0, 28.0, 28.0)
+        snap_pen = QPen(QColor("#FACC15"), 2.5)
+        snap_pen.setCosmetic(True)
+        self._snap_indicator.setPen(snap_pen)
+        snap_brush = QColor("#FACC15")
+        snap_brush.setAlpha(64)
+        self._snap_indicator.setBrush(QBrush(snap_brush))
+        self._snap_indicator.setZValue(Z_LAYER_SKETCH + 0.4)
+        self._snap_indicator.setVisible(False)
+        self._scene.addItem(self._snap_indicator)
+
+        self.setMouseTracking(True)
         self._active_tool: str = TOOL_PEN
         self._eraser_radius_mm: float = 80.0
         self._freehand_active: bool = False
         self._freehand_raw: list[tuple[float, float]] = []
         self._freehand_before: tuple[list[tuple[float, float]], bool] = ([], False)
+        self._extending_from_start: bool = False
+        self._extending_existing: bool = False
         self._calibration_points: list[tuple[float, float]] = []
         self._panning: bool = False
         self._pan_start: QPointF = QPointF()
@@ -919,9 +970,10 @@ class SketcherCanvas(QGraphicsView):
         self._eraser_radius_mm = max(15.0, float(radius_mm))
 
     def set_active_tool(self, tool: str) -> None:
-        """Switch active drafting tool (pen, eraser, freehand, spline, polyline, calibrate)."""
+        """Switch active drafting tool (pen, eraser, pan, freehand, spline, polyline, calibrate)."""
         self._active_tool = tool
         self._calibration_points.clear()
+        self._snap_indicator.setVisible(False)
         if tool in {
             TOOL_CALIBRATE,
             TOOL_PEN,
@@ -931,8 +983,108 @@ class SketcherCanvas(QGraphicsView):
             TOOL_POLYLINE,
         }:
             self.setCursor(Qt.CursorShape.CrossCursor)
+        elif tool == TOOL_PAN:
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
         else:
             self.setCursor(Qt.CursorShape.ArrowCursor)
+
+    def find_snap_endpoint(
+        self,
+        scene_pos: tuple[float, float],
+        threshold_px: float = ENDPOINT_SNAP_THRESHOLD_PX,
+    ) -> tuple[int, tuple[float, float]] | None:
+        """Return ``(node_idx, (x, y))`` if ``scene_pos`` is within ``threshold_px`` of an end."""
+        nodes = self.sketch_layer.nodes
+        if not nodes or self.sketch_layer.is_closed:
+            return None
+        candidate_indices = [0] if len(nodes) == 1 else [0, len(nodes) - 1]
+        cursor_vp = self.mapFromScene(QPointF(scene_pos[0], scene_pos[1]))
+        best: tuple[int, tuple[float, float]] | None = None
+        best_dist = float(threshold_px) + 1e-6
+        for idx in candidate_indices:
+            nx, ny = nodes[idx]
+            node_vp = self.mapFromScene(QPointF(nx, ny))
+            px_dist = math.hypot(cursor_vp.x() - node_vp.x(), cursor_vp.y() - node_vp.y())
+            if px_dist <= best_dist:
+                best_dist = px_dist
+                best = (idx, (nx, ny))
+        return best
+
+    @staticmethod
+    def _point_to_segment_distance(
+        px: float,
+        py: float,
+        ax: float,
+        ay: float,
+        bx: float,
+        by: float,
+    ) -> float:
+        """Return Euclidean distance from ``(px, py)`` to closed segment ``(a, b)``."""
+        dx, dy = bx - ax, by - ay
+        len_sq = dx * dx + dy * dy
+        if len_sq <= 1e-9:
+            return math.hypot(px - ax, py - ay)
+        t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / len_sq))
+        return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+    def erase_at(self, x: float, y: float) -> bool:
+        """Erase a vertex handle or cut/trim a stroke segment intersecting ``(x, y)``."""
+        if self.erase_nodes_near(x, y) > 0:
+            return True
+
+        before = self.sketch_layer.nodes
+        n = len(before)
+        if n < 2:
+            return False
+        before_closed = self.sketch_layer.is_closed
+        edge_count = n if before_closed else n - 1
+        hit_edge: int | None = None
+        best_dist = self._eraser_radius_mm
+        for i in range(edge_count):
+            ax, ay = before[i]
+            bx, by = before[(i + 1) % n]
+            d = self._point_to_segment_distance(x, y, ax, ay, bx, by)
+            if d <= best_dist:
+                best_dist = d
+                hit_edge = i
+
+        if hit_edge is None:
+            return False
+
+        if before_closed:
+            # Cutting an edge of a closed loop opens the loop cleanly along that edge
+            rotated = before[hit_edge + 1 :] + before[: hit_edge + 1]
+            self.sketch_layer.set_nodes(rotated, closed=False, smooth=True)
+            self.undo_stack.push(
+                _SketchSnapshotCommand(
+                    self.sketch_layer,
+                    before,
+                    before_closed,
+                    rotated,
+                    False,
+                    description="Cut Closed Loop Segment",
+                )
+            )
+            return True
+
+        # Open stroke: trim the shorter side at the cut segment
+        left_part = before[: hit_edge + 1]
+        right_part = before[hit_edge + 1 :]
+        remaining = left_part if len(left_part) >= len(right_part) else right_part
+        if len(remaining) < 2:
+            remaining = []
+        self.sketch_layer.set_nodes(remaining, closed=False, smooth=True)
+        self.undo_stack.push(
+            _SketchSnapshotCommand(
+                self.sketch_layer,
+                before,
+                before_closed,
+                remaining,
+                False,
+                description="Trim Stroke Segment",
+            )
+        )
+        return True
 
     def set_rectangular_boundary(self, width_mm: float, height_mm: float) -> None:
         """Set a rectangular Space boundary preset on Layer 0 and refresh violation checks."""
@@ -1008,21 +1160,50 @@ class SketcherCanvas(QGraphicsView):
         pieces: Sequence[FittedPiece],
         ghost_mode: bool | None = None,
         overpasses: Sequence[OverpassInfo] | None = None,
+        is_closed: bool = True,
+        open_gap_endpoints: tuple[tuple[float, float], tuple[float, float]] | None = None,
     ) -> None:
         """Replace Layer 3 fitted track pieces without altering Layers 0, 1, or 2."""
-        self.track_layer.set_fitted_pieces(pieces, ghost_mode=ghost_mode, overpasses=overpasses)
+        self.track_layer.set_fitted_pieces(
+            pieces,
+            ghost_mode=ghost_mode,
+            overpasses=overpasses,
+            is_closed=is_closed,
+            open_gap_endpoints=open_gap_endpoints,
+        )
 
     def clear_sketch(self) -> None:
         """Clear Layer 2 sketch nodes and Layer 3 fitted pieces (preserves Layers 0 and 1)."""
         self.sketch_layer.clear_sketch()
         self.track_layer.clear_pieces()
 
-    def zoom_to_fit(self) -> None:
-        """Fit all visible layers comfortably within the viewport."""
-        rect = self._scene.itemsBoundingRect()
+    def center_on_origin(self) -> None:
+        """Translate the viewport to center on scene origin ``(0, 0)``."""
+        self.centerOn(0.0, 0.0)
+
+    def zoom_to_fit(self, margin_px: float = 40.0) -> None:
+        """Fit space boundary, drawn strokes, and fitted track into viewport with margin."""
+        rect = QRectF()
+        for layer in (self.space_layer, self.sketch_layer, self.track_layer):
+            br = layer.sceneBoundingRect()
+            if br.isValid() and not br.isEmpty():
+                rect = br if rect.isEmpty() else rect.united(br)
+        if rect.isEmpty() and not self.backdrop_layer.pixmap().isNull():
+            rect = self.backdrop_layer.sceneBoundingRect()
+        if rect.isEmpty():
+            rect = self._scene.itemsBoundingRect()
         if rect.isValid() and not rect.isEmpty():
-            rect.adjust(-120.0, -120.0, 120.0, 120.0)
+            # Convert pixel margin into approximate scene-space padding
+            vp_w = max(1, self.viewport().width())
+            vp_h = max(1, self.viewport().height())
+            pad_x = max(80.0, rect.width() * (margin_px / vp_w))
+            pad_y = max(80.0, rect.height() * (margin_px / vp_h))
+            rect.adjust(-pad_x, -pad_y, pad_x, pad_y)
             self.fitInView(rect, Qt.AspectRatioMode.KeepAspectRatio)
+
+    def center_and_fit_workspace(self) -> None:
+        """Center the combined workspace (space + strokes) and trigger Zoom to Fit."""
+        self.zoom_to_fit(margin_px=40.0)
 
     def _on_sketch_changed(self) -> None:
         self.sketch_modified.emit()
@@ -1057,7 +1238,9 @@ class SketcherCanvas(QGraphicsView):
         event.accept()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
-        if event.button() == Qt.MouseButton.MiddleButton:
+        if event.button() == Qt.MouseButton.MiddleButton or (
+            event.button() == Qt.MouseButton.LeftButton and self._active_tool == TOOL_PAN
+        ):
             self._panning = True
             self._pan_start = event.position()
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
@@ -1075,20 +1258,37 @@ class SketcherCanvas(QGraphicsView):
             event.accept()
             return
 
+        # Endpoint snapping takes priority in Pen mode when extending/closing an open stroke
+        if event.button() == Qt.MouseButton.LeftButton and self._active_tool == TOOL_PEN:
+            snap = self.find_snap_endpoint((float(scene_pos.x()), float(scene_pos.y())))
+            if snap is not None:
+                snap_idx, snap_pt = snap
+                existing = self.sketch_layer.nodes
+                self._freehand_active = True
+                self._freehand_before = (existing, self.sketch_layer.is_closed)
+                self._extending_existing = True
+                self._extending_from_start = snap_idx == 0
+                self._freehand_raw = [snap_pt]
+                self._snap_indicator.setVisible(False)
+                event.accept()
+                return
+
         # Let existing anchor handles capture left-clicks for direct manipulation
         hit_item = self.itemAt(event.position().toPoint())
-        if isinstance(hit_item, SketchNodeHandle):
+        if isinstance(hit_item, SketchNodeHandle) and self._active_tool != TOOL_ERASER:
             super().mousePressEvent(event)
             return
 
         if event.button() == Qt.MouseButton.LeftButton:
             if self._active_tool == TOOL_ERASER:
-                self.erase_nodes_near(float(scene_pos.x()), float(scene_pos.y()))
+                self.erase_at(float(scene_pos.x()), float(scene_pos.y()))
                 event.accept()
                 return
 
             if self._active_tool in {TOOL_FREEHAND, TOOL_PEN}:
                 self._freehand_active = True
+                self._extending_existing = False
+                self._extending_from_start = False
                 self._freehand_before = (self.sketch_layer.nodes, self.sketch_layer.is_closed)
                 self._freehand_raw = [(float(scene_pos.x()), float(scene_pos.y()))]
                 event.accept()
@@ -1140,8 +1340,9 @@ class SketcherCanvas(QGraphicsView):
                 >= 15.0
             ):
                 self._freehand_raw.append(pt)
+                preview_nodes = self._merge_extended_stroke(self._freehand_raw)
                 self.sketch_layer.set_nodes(
-                    self._freehand_raw,
+                    preview_nodes,
                     closed=False,
                     smooth=True,
                     notify=False,
@@ -1149,16 +1350,44 @@ class SketcherCanvas(QGraphicsView):
             event.accept()
             return
 
+        if self._active_tool == TOOL_PEN and not self._freehand_active:
+            scene_pos = self.mapToScene(event.position().toPoint())
+            snap = self.find_snap_endpoint((float(scene_pos.x()), float(scene_pos.y())))
+            if snap is not None:
+                _, (sx, sy) = snap
+                self._snap_indicator.setPos(sx, sy)
+                self._snap_indicator.setVisible(True)
+            else:
+                self._snap_indicator.setVisible(False)
+
         if self._active_tool == TOOL_ERASER and bool(event.buttons() & Qt.MouseButton.LeftButton):
             scene_pos = self.mapToScene(event.position().toPoint())
-            self.erase_nodes_near(float(scene_pos.x()), float(scene_pos.y()))
+            self.erase_at(float(scene_pos.x()), float(scene_pos.y()))
             event.accept()
             return
 
         super().mouseMoveEvent(event)
 
+    def _merge_extended_stroke(
+        self,
+        new_pts: list[tuple[float, float]],
+    ) -> list[tuple[float, float]]:
+        """Merge a newly drawn extension segment onto an existing open stroke."""
+        if not self._extending_existing:
+            return list(new_pts)
+        base = list(self._freehand_before[0])
+        tail = new_pts[1:]
+        if not tail:
+            return base
+        if self._extending_from_start:
+            return list(reversed(tail)) + base
+        return base + tail
+
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        if self._panning and event.button() == Qt.MouseButton.MiddleButton:
+        if self._panning and event.button() in {
+            Qt.MouseButton.MiddleButton,
+            Qt.MouseButton.LeftButton,
+        }:
             self._panning = False
             self.set_active_tool(self._active_tool)
             event.accept()
@@ -1166,7 +1395,29 @@ class SketcherCanvas(QGraphicsView):
 
         if self._freehand_active and event.button() == Qt.MouseButton.LeftButton:
             self._freehand_active = False
-            if len(self._freehand_raw) >= 3:
+            if self._extending_existing:
+                merged = self._merge_extended_stroke(self._freehand_raw)
+                if len(merged) >= 3:
+                    end_dist = math.hypot(
+                        merged[-1][0] - merged[0][0],
+                        merged[-1][1] - merged[0][1],
+                    )
+                    is_closed = end_dist <= 150.0
+                    self.sketch_layer.set_nodes(merged, closed=is_closed, smooth=True)
+                    self.undo_stack.push(
+                        _SketchSnapshotCommand(
+                            self.sketch_layer,
+                            self._freehand_before[0],
+                            self._freehand_before[1],
+                            merged,
+                            is_closed,
+                            smooth=True,
+                            description="Extend Track Stroke",
+                        )
+                    )
+                    self.node_released.emit()
+                self._extending_existing = False
+            elif len(self._freehand_raw) >= 3:
                 # Subsample freehand stroke into clean editable spline nodes
                 stride = max(1, len(self._freehand_raw) // 20)
                 simplified = self._freehand_raw[::stride]
@@ -1187,6 +1438,24 @@ class SketcherCanvas(QGraphicsView):
                         is_closed,
                         smooth=True,
                         description="Draw Track Loop",
+                    )
+                )
+                self.node_released.emit()
+            elif len(self._freehand_raw) == 1 and self._active_tool == TOOL_PEN:
+                # Single click in Pen mode places a linear/Bézier anchor point
+                pt = self._freehand_raw[0]
+                nodes = list(self._freehand_before[0])
+                nodes.append(pt)
+                self.sketch_layer.set_nodes(nodes, closed=False, smooth=True)
+                self.undo_stack.push(
+                    _SketchSnapshotCommand(
+                        self.sketch_layer,
+                        self._freehand_before[0],
+                        self._freehand_before[1],
+                        nodes,
+                        False,
+                        smooth=True,
+                        description="Add Anchor Point",
                     )
                 )
                 self.node_released.emit()

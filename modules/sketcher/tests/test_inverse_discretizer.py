@@ -8,7 +8,6 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
-from PySide6.QtWidgets import QMessageBox
 from pytestqt.qtbot import QtBot
 
 from modules.sketcher.canvas import TOOL_ERASER, TOOL_PEN
@@ -102,8 +101,12 @@ def test_no_auto_calculate(qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> Non
     assert view.properties_dock.progress_bar.value() == 0
     assert view.canvas.track_layer.pieces == []
 
-    # Clicking the explicit Snap button triggers solver.snap() once and reaches 100%
-    view.properties_dock.btn_snap.click()
+    # Clicking the explicit Process button triggers solver.snap() once and reaches 100%
+    finished: list[object] = []
+    view.processing_finished.connect(finished.append)
+    view.properties_dock.btn_process.click()
+    qtbot.waitUntil(lambda: len(finished) == 1, timeout=10000)
+    assert view.wait_for_worker(5000) is True
     assert snap_spy.call_count == 1
     assert view.properties_dock.progress_bar.value() == 100
     assert len(view.canvas.track_layer.pieces) >= 4
@@ -223,33 +226,27 @@ def test_export_trackset(
     assert len(graph.pieces) == len(result.pieces)
 
 
-def test_toolbar_tools_eraser_obstacle_undo_redo_and_clear_confirm(
-    qtbot: QtBot,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Verify Pen, Eraser, Eraser Size, + Obstacle, Undo/Redo, and Clear confirmation."""
+def test_toolbar_tools_eraser_and_canvas_undo_redo(qtbot: QtBot) -> None:
+    """Verify Pen, Eraser, rectangular boundary/obstacles, and canvas QUndoStack Undo/Redo."""
     engine = SketcherEngine()
     view = SketcherView(engine=engine)
     qtbot.addWidget(view)
 
-    # Default tool is Pen (P)
+    # Default tool is Line / Bézier (P)
     assert view.canvas.active_tool == TOOL_PEN
     assert view.action_pen.isChecked() is True
 
-    # Boundary preset selection applies rectangular table boundary
-    assert view.boundary_combo.count() >= 4  # None + 3 presets
-    view.boundary_combo.setCurrentIndex(1)  # 3000 x 1500 mm
+    # Rectangular boundary & obstacle keep-out on canvas
+    view.canvas.set_rectangular_boundary(3000.0, 1500.0)
     assert view.canvas.space_layer.underlay_data is not None
     assert view.canvas.space_layer.contains_point(1500.0, 750.0) is True
-
-    # Add obstacle creates a keep-out hole at the center
-    view.add_obstacle()
+    view.canvas.add_obstacle()
     assert view.canvas.space_layer.contains_point(1500.0, 750.0) is False
 
-    # Eraser tool & slider remove nodes within radius and support Undo/Redo
+    # Eraser tool removes nodes within radius and supports canvas Undo/Redo
     view.action_eraser.trigger()
     assert view.canvas.active_tool == TOOL_ERASER
-    view.eraser_size_slider.setValue(120)
+    view.canvas.set_eraser_radius(120.0)
     assert abs(view.canvas.eraser_radius_mm - 120.0) < 1e-6
 
     view.canvas.sketch_layer.set_nodes(
@@ -261,16 +258,10 @@ def test_toolbar_tools_eraser_obstacle_undo_redo_and_clear_confirm(
     assert len(view.canvas.sketch_layer.nodes) == 3
 
     # Undo restores erased node; Redo erases it again
-    view.action_undo.trigger()
+    view.canvas.undo_stack.undo()
     assert len(view.canvas.sketch_layer.nodes) == 4
-    view.action_redo.trigger()
+    view.canvas.undo_stack.redo()
     assert len(view.canvas.sketch_layer.nodes) == 3
 
-    # Clear confirmation: No cancels, Yes clears
-    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_kw: QMessageBox.StandardButton.No)
-    assert view.clear_sketch_with_confirmation() is False
-    assert len(view.canvas.sketch_layer.nodes) == 3
-
-    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_kw: QMessageBox.StandardButton.Yes)
-    assert view.clear_sketch_with_confirmation() is True
+    view.clear_sketch()
     assert view.canvas.sketch_layer.nodes == []

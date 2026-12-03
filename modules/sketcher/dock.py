@@ -20,16 +20,27 @@ from PySide6.QtWidgets import (
 
 from modules.sketcher.solver import DEFAULT_TRACING_TOLERANCE, SolverResult
 
-IDLE_PROMPT_TEXT = "Draw a closed track loop with Pen (P), then click Snap."
-SNAP_BUTTON_TEXT = "⚡ Snap to Modular Track"
-CALCULATING_BUTTON_TEXT = "Calculating..."
+IDLE_PROMPT_TEXT = "Draw a track loop with Line / Bézier (P), then click Process."
+PROCESS_BUTTON_TEXT = "⚡ Process"
+CALCULATING_BUTTON_TEXT = "Processing..."
+
+
+def format_progress_bar_text(percent: int, stage_text: str = "") -> str:
+    """Format progress bar status as ``'[████████░░] 80% — Stage...'``."""
+    clamped = max(0, min(100, int(percent)))
+    filled = round(clamped / 10)
+    bar = "█" * filled + "░" * (10 - filled)
+    if stage_text:
+        return f"[{bar}] {clamped}% — {stage_text}"
+    return f"[{bar}] {clamped}%"
 
 
 class SketcherPropertiesDock(QWidget):
-    """280px Inverse Discretizer panel with tolerance slider, on-demand snap, metrics, and BOM."""
+    """280px Inverse Discretizer panel with tolerance slider, Process action, warnings, and BOM."""
 
     tolerance_changed = Signal(float)
     snap_requested = Signal()
+    process_requested = Signal()
     export_json_requested = Signal()
     send_to_designer_requested = Signal()
 
@@ -39,7 +50,7 @@ class SketcherPropertiesDock(QWidget):
         self.setMinimumWidth(260)
 
         self._is_calculating: bool = False
-        self._has_closed_loop: bool = False
+        self._has_drawable_stroke: bool = False
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 12, 12, 12)
@@ -89,13 +100,13 @@ class SketcherPropertiesDock(QWidget):
         bounds_row.addWidget(self.loose_label)
         layout.addLayout(bounds_row)
 
-        # Action Button: ⚡ Snap to Modular Track
-        self.btn_snap = QPushButton(SNAP_BUTTON_TEXT, self)
-        self.btn_snap.setObjectName("btn_snap_modular_track")
-        self.btn_snap.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_snap.setEnabled(False)
-        self.btn_snap.setMinimumHeight(38)
-        self.btn_snap.setStyleSheet(
+        # Action Button: ⚡ Process
+        self.btn_process = QPushButton(PROCESS_BUTTON_TEXT, self)
+        self.btn_process.setObjectName("btn_process_modular_track")
+        self.btn_process.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_process.setEnabled(False)
+        self.btn_process.setMinimumHeight(38)
+        self.btn_process.setStyleSheet(
             "QPushButton {"
             "  background-color: #06B6D4;"
             "  color: #0B0F19;"
@@ -111,10 +122,11 @@ class SketcherPropertiesDock(QWidget):
             "  border-color: #374151;"
             "}"
         )
-        self.btn_snap.clicked.connect(self.snap_requested.emit)
-        layout.addWidget(self.btn_snap)
+        self.btn_process.clicked.connect(self._on_process_clicked)
+        self.btn_snap = self.btn_process
+        layout.addWidget(self.btn_process)
 
-        # Progress Indication
+        # Prominent Progress Bar
         self.progress_bar = QProgressBar(self)
         self.progress_bar.setObjectName("bar_sketcher_progress")
         self.progress_bar.setRange(0, 100)
@@ -123,6 +135,30 @@ class SketcherPropertiesDock(QWidget):
         self.progress_bar.setFormat("%p%")
         self.progress_bar.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.progress_bar)
+
+        # Prominent Closure Status Badge (Case A: Closed)
+        self.closure_badge = QLabel("", self)
+        self.closure_badge.setObjectName("lbl_sketcher_closure_badge")
+        self.closure_badge.setWordWrap(True)
+        self.closure_badge.setVisible(False)
+        self.closure_badge.setStyleSheet(
+            "background-color: #064E3B; color: #6EE7B7; "
+            "border: 1px solid #10B981; border-radius: 4px; "
+            "padding: 6px 8px; font-weight: 600; font-size: 11px;"
+        )
+        layout.addWidget(self.closure_badge)
+
+        # Prominent Unclosed Warning Banner (Case B: Unclosed Gap)
+        self.warning_banner = QLabel("", self)
+        self.warning_banner.setObjectName("lbl_sketcher_unclosed_warning")
+        self.warning_banner.setWordWrap(True)
+        self.warning_banner.setVisible(False)
+        self.warning_banner.setStyleSheet(
+            "background-color: #451A03; color: #FDE68A; "
+            "border: 1px solid #F59E0B; border-radius: 4px; "
+            "padding: 8px; font-weight: 600; font-size: 11px;"
+        )
+        layout.addWidget(self.warning_banner)
 
         # Status & Result Metrics Summary Card
         self.metrics_card = QFrame(self)
@@ -215,32 +251,43 @@ class SketcherPropertiesDock(QWidget):
         self.tolerance_label.setText(f"Tracing Tolerance: {tol:.2f}")
         self.tolerance_changed.emit(tol)
 
+    def _on_process_clicked(self) -> None:
+        self.process_requested.emit()
+        self.snap_requested.emit()
+
     def set_snap_enabled(self, enabled: bool) -> None:
-        """Enable ``⚡ Snap to Modular Track`` only when a closed loop sketch is available."""
-        self._has_closed_loop = bool(enabled)
-        self.btn_snap.setEnabled(self._has_closed_loop and not self._is_calculating)
+        """Enable ``⚡ Process`` when a drawable stroke is available."""
+        self._has_drawable_stroke = bool(enabled)
+        self.btn_process.setEnabled(self._has_drawable_stroke and not self._is_calculating)
 
     def set_calculating(self, calculating: bool) -> None:
-        """Toggle calculating visual state on the Snap button."""
+        """Toggle processing visual state on the Process button."""
         self._is_calculating = bool(calculating)
         if self._is_calculating:
-            self.btn_snap.setText(CALCULATING_BUTTON_TEXT)
-            self.btn_snap.setEnabled(False)
+            self.btn_process.setText(CALCULATING_BUTTON_TEXT)
+            self.btn_process.setEnabled(False)
         else:
-            self.btn_snap.setText(SNAP_BUTTON_TEXT)
-            self.btn_snap.setEnabled(self._has_closed_loop)
+            self.btn_process.setText(PROCESS_BUTTON_TEXT)
+            self.btn_process.setEnabled(self._has_drawable_stroke)
 
     def set_progress(self, percent: int, message: str = "") -> None:
-        """Update the progress bar (0..100) and live progress text label."""
+        """Update the progress bar (0..100) and formatted stage text."""
         clamped = max(0, min(100, int(percent)))
         self.progress_bar.setValue(clamped)
+        formatted = format_progress_bar_text(clamped, message)
+        self.progress_bar.setFormat(formatted)
         if message:
-            self.progress_label.setText(message)
+            self.progress_label.setText(formatted)
 
     def clear_metrics(self) -> None:
-        """Reset all metrics labels, progress bar, export buttons, and BOM table."""
+        """Reset all metrics labels, banners, progress bar, export buttons, and BOM table."""
         self.progress_bar.setValue(0)
+        self.progress_bar.setFormat("%p%")
         self.progress_label.setText(IDLE_PROMPT_TEXT)
+        self.closure_badge.setVisible(False)
+        self.closure_badge.setText("")
+        self.warning_banner.setVisible(False)
+        self.warning_banner.setText("")
         self.loop_status_label.setText("No track fitted yet")
         self.length_label.setText("Fitted: 0.00 m  |  Sketch: 0.00 m")
         self.accuracy_label.setText("Accuracy: --")
@@ -250,7 +297,7 @@ class SketcherPropertiesDock(QWidget):
         self.bom_table.setRowCount(0)
 
     def update_metrics(self, result: SolverResult | None) -> None:
-        """Populate metrics summary card, progress bar (100%), export actions, and live BOM."""
+        """Populate closure badge or unclosed warning banner, metrics card, actions, and BOM."""
         if result is None or not result.pieces:
             self.clear_metrics()
             return
@@ -271,21 +318,39 @@ class SketcherPropertiesDock(QWidget):
             overpasses_line,
         ]
         self.progress_bar.setValue(100)
+        self.progress_bar.setFormat(format_progress_bar_text(100, "Complete"))
         self.progress_label.setText("\n".join(summary_lines))
 
         if result.is_closed:
             status_text = (
-                f"✓ Closed Loop (gap {result.gap_mm:.1f} mm, Δθ {result.angle_deflection_deg:.1f}°)"
+                f"✅ Closed Circuit (Slop: Δd = {result.gap_mm:.1f}mm, "
+                f"Δθ = {result.angle_deflection_deg:.1f}°)"
             )
+            self.closure_badge.setText(status_text)
+            self.closure_badge.setVisible(True)
+            self.warning_banner.setVisible(False)
+            self.warning_banner.setText("")
         else:
             status_text = (
                 f"⚠ Open Path (gap {result.gap_mm:.1f} mm, Δθ {result.angle_deflection_deg:.1f}°)"
             )
+            warning_text = (
+                f"⚠️ Circuit could not be fully closed within tolerance "
+                f"(Gap: Δd = {result.gap_mm:.1f} mm, Δθ = {result.angle_deflection_deg:.1f}°). "
+                "You can tweak the drawn stroke, adjust the tolerance slider, "
+                "or bridge the gap in Track Designer."
+            )
+            self.closure_badge.setVisible(False)
+            self.closure_badge.setText("")
+            self.warning_banner.setText(warning_text)
+            self.warning_banner.setVisible(True)
+
         self.loop_status_label.setText(status_text)
         self.length_label.setText(f"Fitted: {fitted_m:.2f} m  |  Sketch: {sketch_m:.2f} m")
         self.accuracy_label.setText(f"Accuracy: ± {result.mean_deviation_mm:.1f} mm")
         self.overpasses_label.setText(overpasses_line)
 
+        # Next-step actions remain fully enabled even on unclosed best-effort tracks
         self.btn_export_json.setEnabled(True)
         self.btn_send_to_designer.setEnabled(True)
 

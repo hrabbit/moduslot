@@ -72,8 +72,8 @@ def test_sketcher_module_import_image_metrics_and_export_to_track_designer(
     title, dock_panel = mod.get_dock_panel()
     assert title == "Inverse Discretizer"
     assert dock_panel is view.properties_dock
-    assert len(mod.get_ribbon_groups()) == 4
-    assert len(mod.get_toolbar_actions()) >= 12
+    assert len(mod.get_ribbon_groups()) == 3
+    assert len(mod.get_toolbar_actions()) == 9
 
     card = mod.get_dashboard_widget()
     assert isinstance(card, SketcherSummaryCard)
@@ -181,22 +181,6 @@ def test_sketcher_module_empty_export_and_brand_system_switching(
     # Invalid engine type raises TypeError
     with pytest.raises(TypeError):
         mod.create_view(MagicMock())
-
-    # Calibration dialog & file dialog hooks (mocked)
-    from PySide6.QtWidgets import QFileDialog, QInputDialog
-
-    monkeypatch.setattr(QInputDialog, "getDouble", lambda *_a, **_kw: (156.0, True))
-    view._on_calibration_points_ready((0.0, 0.0), (78.0, 0.0))
-    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_a, **_kw: ("", ""))
-    assert view.import_image_dialog() is False
-
-    # Calibrate toggle restores active drafting tool
-    view.action_freehand.setChecked(True)
-    view.action_calibrate_scale.setChecked(True)
-    view.action_calibrate_scale.setChecked(False)
-    view.action_polyline.setChecked(True)
-    view.action_calibrate_scale.setChecked(True)
-    view.action_calibrate_scale.setChecked(False)
 
     # Fallback engine queries without spaces dir
     monkeypatch.setattr(paths, "get_documents_dir", lambda: tmp_path / "no_docs")

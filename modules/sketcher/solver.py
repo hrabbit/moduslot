@@ -65,6 +65,7 @@ class CatalogPartSpec:
     entry_normal: tuple[float, float]
     exit_pos: tuple[float, float]
     exit_normal: tuple[float, float]
+    lane_count: int = 2
     raw_def: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
 
@@ -108,6 +109,7 @@ class FittedPiece:
     length_mm: float
     entry_port_id: str
     exit_port_id: str
+    lane_count: int = 2
     part_def: dict[str, Any] = field(default_factory=dict, repr=False)
     connected_ports: dict[str, tuple[str, str]] = field(default_factory=dict)
 
@@ -165,6 +167,7 @@ class SolverResult:
     brand: str
     segments: list[ClassifiedSegment] = field(default_factory=list)
     overpasses: list[OverpassInfo] = field(default_factory=list)
+    open_gap_endpoints: tuple[tuple[float, float], tuple[float, float]] | None = None
 
     def to_track_set_dict(
         self,
@@ -354,8 +357,102 @@ def _make_default_curve_def(
     }
 
 
+def _infer_lane_count(part_def: dict[str, Any]) -> int:
+    """Determine the physical lane count of a track part definition."""
+    explicit = part_def.get("lane_count", part_def.get("lanes"))
+    if isinstance(explicit, int) and explicit > 0:
+        return explicit
+
+    text_blob = f"{part_def.get('name', '')} {part_def.get('description', '')}".lower()
+    if any(tok in text_blob for tok in ("single-lane", "single lane", "1-lane", "1 lane")):
+        return 1
+    if any(tok in text_blob for tok in ("4-lane", "4 lane", "four-lane", "four lane")):
+        return 4
+    if any(tok in text_blob for tok in ("3-lane", "3 lane", "three-lane")):
+        return 3
+
+    ports = part_def.get("ports", [])
+    if isinstance(ports, list):
+        terminal_counts = [
+            len(p["terminals"])
+            for p in ports
+            if isinstance(p, dict) and isinstance(p.get("terminals"), list) and p["terminals"]
+        ]
+        if terminal_counts:
+            return min(terminal_counts)
+
+    slots = part_def.get("slots", [])
+    if isinstance(slots, list) and slots:
+        return len(slots)
+
+    return 2
+
+
+def _build_fallback_parts_for_system(system_id: str) -> list[dict[str, Any]]:
+    """Return canonical 2-lane straight and curve definitions for a given track system."""
+    sid = (system_id or "scalextric_sport_132").strip().lower()
+    if "carrera_go" in sid or "143" in sid:
+        return [
+            _make_default_straight_def(
+                "GO_61602", "Standard Straight 342mm", 342.0, 114.0, "Carrera", system_id
+            ),
+            _make_default_straight_def(
+                "GO_61658", "Short Straight 114mm", 114.0, 114.0, "Carrera", system_id
+            ),
+            _make_default_curve_def(
+                "GO_61603", "R1 Curve 90°", 171.0, 90.0, 114.0, "Carrera", system_id
+            ),
+            _make_default_curve_def(
+                "GO_61612", "R1 Curve 45°", 171.0, 45.0, 114.0, "Carrera", system_id
+            ),
+            _make_default_curve_def(
+                "GO_61616", "R2 Curve 45°", 285.0, 45.0, 114.0, "Carrera", system_id
+            ),
+        ]
+    if "carrera" in sid:
+        return [
+            _make_default_straight_def(
+                "C20509", "Standard Straight 345mm", 345.0, 198.0, "Carrera", system_id
+            ),
+            _make_default_straight_def(
+                "C20612", "Third Straight 115mm", 115.0, 198.0, "Carrera", system_id
+            ),
+            _make_default_curve_def(
+                "C20571", "R1 Curve 60°", 248.0, 60.0, 198.0, "Carrera", system_id
+            ),
+            _make_default_curve_def(
+                "C20572", "R2 Curve 30°", 446.0, 30.0, 198.0, "Carrera", system_id
+            ),
+            _make_default_curve_def(
+                "C20573", "R3 Curve 30°", 644.0, 30.0, 198.0, "Carrera", system_id
+            ),
+        ]
+    if "afx" in sid or "ho" in sid:
+        return [
+            _make_default_straight_def(
+                "AFX_70600", '15" Straight 381mm', 381.0, 76.2, "AFX", system_id
+            ),
+            _make_default_straight_def(
+                "AFX_70601", '9" Straight 228.6mm', 228.6, 76.2, "AFX", system_id
+            ),
+            _make_default_straight_def(
+                "AFX_70602", '6" Straight 152.4mm', 152.4, 76.2, "AFX", system_id
+            ),
+            _make_default_curve_def(
+                "AFX_70608", '9" Radius Curve 45°', 228.6, 45.0, 76.2, "AFX", system_id
+            ),
+            _make_default_curve_def(
+                "AFX_70610", '12" Radius Curve 45°', 304.8, 45.0, 76.2, "AFX", system_id
+            ),
+            _make_default_curve_def(
+                "AFX_70612", '15" Radius Curve 45°', 381.0, 45.0, 76.2, "AFX", system_id
+            ),
+        ]
+    return _build_fallback_scalextric_parts()
+
+
 def _build_fallback_scalextric_parts() -> list[dict[str, Any]]:
-    """Return canonical Scalextric Sport 1:32 straight and curve definitions as fallback."""
+    """Return canonical Scalextric Sport 1:32 2-lane straight and curve definitions as fallback."""
     return [
         _make_default_straight_def("C8205", "Standard Straight 350mm", 350.0),
         _make_default_straight_def("C8207", "Half Straight 175mm", 175.0),
@@ -370,9 +467,16 @@ def _build_fallback_scalextric_parts() -> list[dict[str, Any]]:
 
 
 def _part_def_to_spec(part_def: dict[str, Any]) -> CatalogPartSpec | None:
-    """Convert a catalog part JSON dictionary into a ``CatalogPartSpec`` if eligible."""
-    category = str(part_def.get("category", "")).strip()
-    if category not in {"Straight", "Curve"}:
+    """Convert a catalog part JSON dictionary into a 2-lane ``CatalogPartSpec`` if eligible."""
+    category_raw = str(part_def.get("category", "")).strip()
+    cat_lower = category_raw.lower()
+    if cat_lower not in {"straight", "straights", "curve", "curves"}:
+        return None
+    category = "Straight" if cat_lower in {"straight", "straights"} else "Curve"
+
+    # Universal 2-Lane Invariant: strictly forbid single-lane and multi-lane (3+) parts
+    lane_count = _infer_lane_count(part_def)
+    if lane_count != 2:
         return None
 
     ports = part_def.get("ports", [])
@@ -448,6 +552,7 @@ def _part_def_to_spec(part_def: dict[str, Any]) -> CatalogPartSpec | None:
         entry_normal=entry_normal,
         exit_pos=exit_pos,
         exit_normal=exit_normal,
+        lane_count=lane_count,
         raw_def=copy.deepcopy(part_def),
     )
 
@@ -727,12 +832,12 @@ class DiscreteTrackSolver:
             catalog_dicts = parts_engine.get_catalog({"system_id": system_id})
 
         if not catalog_dicts:
-            catalog_dicts = _build_fallback_scalextric_parts()
+            catalog_dicts = _build_fallback_parts_for_system(system_id)
 
         specs: list[CatalogPartSpec] = []
         for part_def in catalog_dicts:
             spec = _part_def_to_spec(part_def)
-            if spec is not None:
+            if spec is not None and spec.lane_count == 2:
                 specs.append(spec)
         return specs
 
@@ -857,6 +962,7 @@ class DiscreteTrackSolver:
                 length_mm=spec.length_mm,
                 entry_port_id=spec.entry_port_id,
                 exit_port_id=spec.exit_port_id,
+                lane_count=spec.lane_count,
                 part_def=copy.deepcopy(spec.raw_def),
             )
 
@@ -1495,6 +1601,12 @@ class DiscreteTrackSolver:
             and angle_deflection_deg <= self.closure_angle_tolerance_deg
         )
 
+        open_gap_endpoints: tuple[tuple[float, float], tuple[float, float]] | None = None
+        if not is_closed_loop and len(fitted_pieces) >= 2:
+            first_entry, _ = self._piece_world_endpoints(fitted_pieces[0])
+            _, last_exit = self._piece_world_endpoints(fitted_pieces[-1])
+            open_gap_endpoints = (last_exit, first_entry)
+
         fitted_len = sum(p.length_mm for p in fitted_pieces)
         mean_dev = self._compute_mean_deviation(fitted_pieces, resampled)
 
@@ -1525,4 +1637,5 @@ class DiscreteTrackSolver:
             brand=brand,
             segments=segments,
             overpasses=overpasses,
+            open_gap_endpoints=open_gap_endpoints,
         )

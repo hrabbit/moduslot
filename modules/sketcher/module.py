@@ -177,7 +177,7 @@ class SketcherModule(BaseModule):
         return ("Inverse Discretizer", panel)
 
     def get_ribbon_groups(self) -> list[dict[str, object]]:
-        """Return structured Ribbon groups for Brand, Drawing, Canvas Actions, and Image."""
+        """Return structured Ribbon groups for Track System, Drawing Tools, and Viewport."""
         if not isinstance(self._view, SketcherView):
             return []
         return [
@@ -190,36 +190,24 @@ class SketcherModule(BaseModule):
                 ],
             },
             {
-                "title": "Drawing Tools",
+                "title": "Tools",
                 "actions": [
                     self._view.action_pen,
                     self._view.action_eraser,
-                    self._view.eraser_size_widget,
+                    self._view.action_pan,
                 ],
             },
             {
-                "title": "Canvas Actions",
+                "title": "Viewport",
                 "actions": [
-                    self._view.action_add_obstacle,
-                    self._view.action_undo,
-                    self._view.action_redo,
-                    self._view.action_clear_sketch,
-                ],
-            },
-            {
-                "title": "Reference Image",
-                "actions": [
-                    self._view.action_import_image,
-                    self._view.action_onion_skin,
-                    self._view.opacity_widget,
-                    self._view.action_calibrate_scale,
+                    self._view.viewport_nav_widget,
                 ],
             },
         ]
 
     @override
     def get_toolbar_actions(self) -> list[QAction | QWidget]:
-        """Return ordered toolbar actions and widgets for the top button bar."""
+        """Return streamlined toolbar actions and widgets for the top button bar."""
         if not isinstance(self._view, SketcherView):
             return []
         self._view.refresh_spaces_selector()
@@ -230,17 +218,9 @@ class SketcherModule(BaseModule):
             make_toolbar_separator(self._view),
             self._view.action_pen,
             self._view.action_eraser,
-            self._view.eraser_size_widget,
+            self._view.action_pan,
             make_toolbar_separator(self._view),
-            self._view.action_add_obstacle,
-            self._view.action_undo,
-            self._view.action_redo,
-            self._view.action_clear_sketch,
-            make_toolbar_separator(self._view),
-            self._view.action_import_image,
-            self._view.action_onion_skin,
-            self._view.opacity_widget,
-            self._view.action_calibrate_scale,
+            self._view.viewport_nav_widget,
         ]
 
     @override

@@ -7,10 +7,11 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QThread, Signal
 
 from modules.sketcher.solver import DiscreteTrackSolver, SolverResult
 from modules.sketcher.vision import ExtractionResult, TrackImageExtractor
+from modules.track_designer.space_selector import load_space_underlay
 from moduslot.core import paths
 from moduslot.modules.base import BaseEngine
 
@@ -21,6 +22,56 @@ DEFAULT_BOUNDARY_PRESETS: tuple[tuple[str, float, float], ...] = (
     ("4000 x 2000 mm", 4000.0, 2000.0),
     ("2400 x 1200 mm", 2400.0, 1200.0),
 )
+
+
+class SolverWorker(QThread):
+    """Dedicated background worker thread executing ``DiscreteTrackSolver`` asynchronously."""
+
+    progress_changed = Signal(int, str)
+    solution_ready = Signal(object, object, bool)
+    failed = Signal(str)
+
+    def __init__(
+        self,
+        solver: DiscreteTrackSolver,
+        spline_points: Sequence[tuple[float, float]],
+        system_id: str,
+        closed: bool = True,
+        parts_engine: Any = None,
+        tolerance: float | None = None,
+        space_underlay_path: str | None = None,
+        reference_image_path: str | None = None,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._solver = solver
+        self._spline_points = [(float(p[0]), float(p[1])) for p in spline_points]
+        self._system_id = system_id
+        self._closed = bool(closed)
+        self._parts_engine = parts_engine
+        self._tolerance = tolerance
+        self._space_underlay_path = space_underlay_path
+        self._reference_image_path = reference_image_path
+
+    def run(self) -> None:
+        """Execute discrete track fitting and emit progress + final solution signals."""
+        try:
+            result = self._solver.snap(
+                spline_points=self._spline_points,
+                system_id=self._system_id,
+                closed=self._closed,
+                parts_engine=self._parts_engine,
+                tolerance=self._tolerance,
+                progress_callback=lambda pct, msg: self.progress_changed.emit(pct, msg),
+            )
+            track_set = result.to_track_set_dict(
+                name="Sketched Track Layout",
+                space_underlay_path=self._space_underlay_path,
+                reference_image_path=self._reference_image_path,
+            )
+            self.solution_ready.emit(track_set, result, result.is_closed)
+        except Exception as exc:
+            self.failed.emit(str(exc))
 
 
 class SketcherEngine(BaseEngine):
@@ -166,7 +217,12 @@ class SketcherEngine(BaseEngine):
             {
                 "system_id": "carrera_go",
                 "brand_id": "carrera",
-                "name": "Carrera GO!!!",
+                "name": "Carrera GO!!! (1:43)",
+            },
+            {
+                "system_id": "afx_ho_164",
+                "brand_id": "afx",
+                "name": "Tomy AFX Track (HO 1:64)",
             },
         ]
         if brand_id:
@@ -192,6 +248,21 @@ class SketcherEngine(BaseEngine):
             for p in spaces_dir.iterdir()
             if p.is_file() and p.suffix.lower() in supported_suffixes
         )
+
+    @staticmethod
+    def describe_space_file(path: Path) -> str:
+        """Format a saved Space file as ``'Space Name (W x H mm)'``."""
+        data = load_space_underlay(path)
+        if data is None or not data.is_valid:
+            return path.stem
+        xs = [pt[0] for poly in data.outer_polygons for pt in poly]
+        ys = [pt[1] for poly in data.outer_polygons for pt in poly]
+        if not xs or not ys:
+            return data.name or path.stem
+        w_mm = round(max(xs) - min(xs))
+        h_mm = round(max(ys) - min(ys))
+        label = data.name.strip() if data.name and data.name.strip() else path.stem
+        return f"{label} ({w_mm} x {h_mm} mm)"
 
     def extract_image(
         self,
@@ -238,6 +309,12 @@ class SketcherEngine(BaseEngine):
         self._last_result = result
         self.solution_ready.emit(result)
         return result
+
+    def set_last_result(self, result: SolverResult | None) -> None:
+        """Record a ``SolverResult`` produced by an asynchronous ``SolverWorker``."""
+        self._last_result = result
+        if result is not None:
+            self.solution_ready.emit(result)
 
     def clear_last_result(self) -> None:
         """Reset cached ``SolverResult`` when the sketch is cleared."""

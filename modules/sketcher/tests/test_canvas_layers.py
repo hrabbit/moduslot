@@ -87,7 +87,7 @@ def test_backdrop_opacity_calibration_and_persistence_across_regenerations(
     view.canvas.backdrop_layer.set_pixmap_direct(pm, mm_per_pixel=2.0)
     assert view.canvas.backdrop_layer.opacity_percent == 60
 
-    view.opacity_slider.setValue(35)
+    view.canvas.set_backdrop_opacity(35)
     assert view.canvas.backdrop_layer.opacity_percent == 35
 
     # Calibrate: 100 scene units => 200 mm real world (doubles mm_per_pixel from 2.0 to 4.0)
@@ -179,16 +179,20 @@ def test_canvas_tools_clear_and_view_controls(qtbot: QtBot, tmp_path: Path) -> N
     view.resize(600, 400)
     view.show()
 
-    # Tool switches via actions
-    view.action_freehand.trigger()
+    # Tool switches via streamlined actions & canvas setters
+    view.action_eraser.trigger()
+    assert view.canvas.active_tool == "eraser"
+    view.action_pan.trigger()
+    assert view.canvas.active_tool == "pan"
+    view.action_pen.trigger()
+    assert view.canvas.active_tool == "pen"
+    view.canvas.set_active_tool(TOOL_FREEHAND)
     assert view.canvas.active_tool == TOOL_FREEHAND
-    view.action_polyline.trigger()
+    view.canvas.set_active_tool(TOOL_POLYLINE)
     assert view.canvas.active_tool == TOOL_POLYLINE
-    view.action_spline.trigger()
-    assert view.canvas.active_tool == TOOL_SPLINE
-    view.action_calibrate_scale.setChecked(True)
+    view.canvas.set_active_tool(TOOL_CALIBRATE)
     assert view.canvas.active_tool == TOOL_CALIBRATE
-    view.action_calibrate_scale.setChecked(False)
+    view.canvas.set_active_tool(TOOL_SPLINE)
     assert view.canvas.active_tool == TOOL_SPLINE
 
     # Click 3 points with Spline tool to create a loop
