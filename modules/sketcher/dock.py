@@ -421,17 +421,24 @@ class SketcherPropertiesDock(QWidget):
 
         summary_lines = [
             f"Generated {len(result.pieces)} pcs ({fitted_m:.2f}m)",
-            f"Slop: Δd={result.gap_mm:.2f}mm, Δθ={result.angle_deflection_deg:.2f}°",
-            f"Centerline Err: {result.mean_deviation_mm:.1f}mm",
-            overpasses_line,
         ]
+        if result.piece_summary:
+            summary_lines.append(result.piece_summary)
+        summary_lines.extend(
+            [
+                f"Slop: Δd={result.gap_mm:.2f}mm, Δθ={result.angle_deflection_deg:.2f}°",
+                f"Centerline Err: {result.mean_deviation_mm:.1f}mm",
+                overpasses_line,
+            ]
+        )
         self.progress_bar.setValue(100)
         self.progress_bar.setFormat(format_progress_bar_text(100, "Complete"))
         self.progress_label.setText("\n".join(summary_lines))
 
+        topo_suffix = f" — {result.topology_label}" if result.topology_label else ""
         status_text = (
-            f"✅ Closed Circuit (Slop: Δd = {result.gap_mm:.1f}mm, "
-            f"Δθ = {result.angle_deflection_deg:.1f}°)"
+            f"✔ Closed Circuit Generated{topo_suffix} "
+            f"(Slop: Δd = {result.gap_mm:.1f} mm, Δθ = {result.angle_deflection_deg:.1f}°)"
         )
         self.closure_badge.setText(status_text)
         self.closure_badge.setVisible(True)

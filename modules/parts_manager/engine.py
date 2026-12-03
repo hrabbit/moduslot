@@ -536,6 +536,50 @@ class PartsManagerEngine(BaseEngine):
             system = self._systems.get(system_id.strip())
             return system.to_dict() if system is not None else None
 
+    def get_system_min_curve_radius(self, system_id: str) -> float | None:
+        """Return the minimum 2-lane centerline curve radius (mm) for ``system_id``."""
+        parts = self.get_catalog({"system_id": system_id.strip()})
+        radii: list[float] = []
+        for part in parts:
+            cat = str(part.get("category", "")).strip().lower()
+            if cat not in {"curve", "curves"}:
+                continue
+            slots = part.get("slots", [])
+            if not isinstance(slots, list) or len(slots) != 2:
+                continue
+            arc_radii = [
+                float(s["geometry"]["radius"])
+                for s in slots
+                if isinstance(s, dict)
+                and isinstance(s.get("geometry"), dict)
+                and s["geometry"].get("type") == "arc"
+                and float(s["geometry"].get("radius") or 0.0) > 1.0
+            ]
+            if arc_radii:
+                radii.append(sum(arc_radii) / len(arc_radii))
+        return min(radii) if radii else None
+
+    def get_system_roadbed_width(self, system_id: str) -> float | None:
+        """Return the standard 2-lane roadbed width (mm) for ``system_id``."""
+        parts = self.get_catalog({"system_id": system_id.strip()})
+        widths: list[float] = []
+        for part in parts:
+            cat = str(part.get("category", "")).strip().lower()
+            if cat not in {"straight", "straights", "curve", "curves"}:
+                continue
+            slots = part.get("slots", [])
+            if isinstance(slots, list) and len(slots) != 2:
+                continue
+            surface = part.get("surface", {})
+            if isinstance(surface, dict):
+                w = float(surface.get("width_mm") or 0.0)
+                if w > 1.0:
+                    widths.append(w)
+        if not widths:
+            return None
+        widths.sort()
+        return widths[len(widths) // 2]
+
     def get_index_facets(self) -> dict[str, list[str]]:
         """Return sorted unique values for Brand, Scale, System, System IDs, and Category."""
         with self._lock:

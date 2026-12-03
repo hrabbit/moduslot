@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 
 from modules.sketcher.solver import (
-    SPACE_CONFORMANCE_NOTICE,
     DiscreteTrackSolver,
     _bbox_extents,
 )
@@ -65,7 +64,9 @@ def test_oversized_sketch_triggers_space_conformance_notice_and_scales_to_fit() 
 
     result = solver.snap(oversized, closed=True, space_bounds=space_bounds)
     assert len(result.pieces) >= 6
-    assert result.scale_notice == SPACE_CONFORMANCE_NOTICE
+    assert result.scale_notice is not None
+    assert "exceeds table boundaries" in result.scale_notice
+    assert "R1 minimum radius" not in result.scale_notice
 
     # Fitted track centerline stays within the 2400 x 1200 mm table footprint
     track_pts = DiscreteTrackSolver._piece_chain_sample_points(result.pieces)

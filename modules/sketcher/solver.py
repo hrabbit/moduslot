@@ -10,6 +10,22 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from modules.sketcher.geometry import (
+    SystemGeometryProfile,
+    bbox_center,
+    bbox_extents,
+    build_conformance_notice,
+    resolve_system_geometry,
+    stroke_exceeds_space_bounds,
+)
+from modules.sketcher.topology import (
+    TOPOLOGY_FREEFORM,
+    TOPOLOGY_LABELS,
+    TOPOLOGY_OVAL,
+    classify_topology,
+    format_piece_summary,
+    synthesize_symmetric_oval,
+)
 from modules.track_designer.models import (
     compute_mated_transform,
     transform_local_normal,
@@ -22,10 +38,6 @@ STRAIGHT_KAPPA_THRESHOLD = 0.0012  # |kappa| < 0.0012 rad/mm => R > ~833 mm trea
 CLOSURE_GAP_TOLERANCE_MM = 15.0
 CLOSURE_ANGLE_TOLERANCE_DEG = 5.0
 DEFAULT_TRACING_TOLERANCE = 0.40
-SPACE_CONFORMANCE_NOTICE = (
-    "⚠️ Drawn circuit exceeds table boundaries or contains turns tighter than "
-    "R1 minimum radius. Adjusting scale to fit space."
-)
 
 
 def _wrap_angle_rad(angle: float) -> float:
@@ -178,6 +190,9 @@ class SolverResult:
     success: bool = False
     track_set: dict[str, Any] | None = None
     failure_reason: str | None = None
+    topology_type: str = TOPOLOGY_FREEFORM
+    topology_label: str = TOPOLOGY_LABELS[TOPOLOGY_FREEFORM]
+    piece_summary: str = ""
 
     def to_track_set_dict(
         self,
@@ -211,6 +226,7 @@ class SolverResult:
                 "fitted_length_mm": round(self.fitted_length_mm, 2),
                 "sketch_length_mm": round(self.sketch_length_mm, 2),
                 "mean_deviation_mm": round(self.mean_deviation_mm, 2),
+                "topology_type": self.topology_type,
                 "overpasses": [
                     {
                         "position": [round(ov.position[0], 2), round(ov.position[1], 2)],
@@ -440,22 +456,31 @@ def _build_fallback_parts_for_system(system_id: str) -> list[dict[str, Any]]:
     if "afx" in sid or "ho" in sid:
         return [
             _make_default_straight_def(
-                "AFX_70600", '15" Straight 381mm', 381.0, 76.2, "AFX", system_id
+                "AFX-70600", '15" Straight (381.0 mm)', 381.0, 76.2, "Tomy AFX", system_id
             ),
             _make_default_straight_def(
-                "AFX_70601", '9" Straight 228.6mm', 228.6, 76.2, "AFX", system_id
+                "AFX-70601", '9" Straight (228.6 mm)', 228.6, 76.2, "Tomy AFX", system_id
             ),
             _make_default_straight_def(
-                "AFX_70602", '6" Straight 152.4mm', 152.4, 76.2, "AFX", system_id
+                "AFX-70602", '6" Straight (152.4 mm)', 152.4, 76.2, "Tomy AFX", system_id
+            ),
+            _make_default_straight_def(
+                "AFX-70604", '3" Straight (76.2 mm)', 76.2, 76.2, "Tomy AFX", system_id
             ),
             _make_default_curve_def(
-                "AFX_70608", '9" Radius Curve 45°', 228.6, 45.0, 76.2, "AFX", system_id
+                "AFX-70606", '6" Radius Turn 45°', 133.35, 45.0, 76.2, "Tomy AFX", system_id
             ),
             _make_default_curve_def(
-                "AFX_70610", '12" Radius Curve 45°', 304.8, 45.0, 76.2, "AFX", system_id
+                "AFX-70603", '9" Radius Turn 45°', 209.55, 45.0, 76.2, "Tomy AFX", system_id
             ),
             _make_default_curve_def(
-                "AFX_70612", '15" Radius Curve 45°', 381.0, 45.0, 76.2, "AFX", system_id
+                "AFX-70607", '9" Radius Turn 90°', 209.55, 90.0, 76.2, "Tomy AFX", system_id
+            ),
+            _make_default_curve_def(
+                "AFX-70608", '12" Radius Turn 45°', 285.75, 45.0, 76.2, "Tomy AFX", system_id
+            ),
+            _make_default_curve_def(
+                "AFX-70609", '15" Radius Turn 45°', 361.95, 45.0, 76.2, "Tomy AFX", system_id
             ),
         ]
     return _build_fallback_scalextric_parts()
@@ -501,7 +526,9 @@ def _part_def_to_spec(part_def: dict[str, Any]) -> CatalogPartSpec | None:
     if length_mm <= 1.0:
         return None
 
-    width_mm = float(surface.get("width_mm") or 156.0)
+    width_mm = float(surface.get("width_mm") or 0.0)
+    if width_mm <= 1.0:
+        width_mm = float(ports[0].get("width_mm") or 100.0) if isinstance(ports[0], dict) else 100.0
     p0, p1 = ports[0], ports[1]
     if not (isinstance(p0, dict) and isinstance(p1, dict)):
         return None
@@ -599,20 +626,12 @@ def _segment_intersection_and_angle(
 
 def _bbox_center(points: Sequence[tuple[float, float]]) -> tuple[float, float]:
     """Return the bounding-box center ``((min_x+max_x)/2, (min_y+max_y)/2)`` of ``points``."""
-    if not points:
-        return (0.0, 0.0)
-    xs = [p[0] for p in points]
-    ys = [p[1] for p in points]
-    return (0.5 * (min(xs) + max(xs)), 0.5 * (min(ys) + max(ys)))
+    return bbox_center(points)
 
 
 def _bbox_extents(points: Sequence[tuple[float, float]]) -> tuple[float, float, float, float]:
     """Return ``(min_x, min_y, max_x, max_y)`` bounding box of ``points``."""
-    if not points:
-        return (0.0, 0.0, 0.0, 0.0)
-    xs = [p[0] for p in points]
-    ys = [p[1] for p in points]
-    return (min(xs), min(ys), max(xs), max(ys))
+    return bbox_extents(points)
 
 
 class DiscreteTrackSolver:
@@ -831,7 +850,7 @@ class DiscreteTrackSolver:
                 total_rad = sum(abs(smooth_kappa[i]) * step_len for i in indices)
                 sweep_deg = math.degrees(total_rad)
                 mean_k = sum(abs(smooth_kappa[i]) for i in indices) / max(1, len(indices))
-                mean_r = (1.0 / mean_k) if mean_k > 1e-6 else 292.0
+                mean_r = (1.0 / mean_k) if mean_k > 1e-6 else None
                 segments.append(
                     ClassifiedSegment(
                         kind="curve",
@@ -1471,31 +1490,42 @@ class DiscreteTrackSolver:
     def check_space_conformance(
         sketch_points: Sequence[tuple[float, float]],
         space_bounds: tuple[float, float, float, float] | None,
-        min_catalog_radius_mm: float = 136.0,
+        profile: SystemGeometryProfile | None = None,
+        min_catalog_radius_mm: float | None = None,
         segments: Sequence[ClassifiedSegment] = (),
+        suppress_tight_turn_warning: bool = False,
     ) -> str | None:
-        """Return an informative pre-solve notice if sketch violates space or R1 minimum radius."""
+        """Return a dynamic, system-aware notice if sketch exceeds space or min curve radius."""
         if not sketch_points:
             return None
-        s_min_x, s_min_y, s_max_x, s_max_y = _bbox_extents(sketch_points)
-        exceeds_space = False
-        if space_bounds is not None:
-            b_min_x, b_min_y, b_max_x, b_max_y = space_bounds
-            exceeds_space = (
-                s_min_x < b_min_x - 1.0
-                or s_min_y < b_min_y - 1.0
-                or s_max_x > b_max_x + 1.0
-                or s_max_y > b_max_y + 1.0
-            )
-        too_tight = any(
+        exceeds_space = stroke_exceeds_space_bounds(sketch_points, space_bounds)
+        effective_min_r = (
+            profile.min_curve_radius_mm
+            if profile is not None
+            else (min_catalog_radius_mm if min_catalog_radius_mm is not None else 100.0)
+        )
+        too_tight = not suppress_tight_turn_warning and any(
             seg.kind == "curve"
+            and seg.sweep_deg >= 30.0
             and seg.mean_radius_mm is not None
-            and seg.mean_radius_mm < min_catalog_radius_mm * 0.85
+            and seg.mean_radius_mm < effective_min_r * 0.85
             for seg in segments
         )
-        if exceeds_space or too_tight:
-            return SPACE_CONFORMANCE_NOTICE
-        return None
+        if not exceeds_space and not too_tight:
+            return None
+        if profile is None:
+            profile = SystemGeometryProfile(
+                system_id="custom",
+                brand_name="active track system",
+                system_name="active track system",
+                min_curve_radius_mm=effective_min_r,
+                min_curve_label=f"{round(effective_min_r)} mm",
+                roadbed_width_mm=100.0,
+                curve_radii_mm=(effective_min_r,),
+                straight_lengths_mm=(),
+                default_curve_radius_mm=effective_min_r,
+            )
+        return build_conformance_notice(exceeds_space, too_tight, profile)
 
     def snap(
         self,
@@ -1548,8 +1578,9 @@ class DiscreteTrackSolver:
         straights = [s for s in specs if s.is_straight]
         curves = [s for s in specs if not s.is_straight and s.radius_mm is not None]
 
-        brand = specs[0].brand if specs else "Scalextric"
-        resolved_system = specs[0].system_id if specs else system_id
+        profile = resolve_system_geometry(system_id, specs, parts_engine=parts_engine)
+        brand = profile.brand_name
+        resolved_system = profile.system_id
         sketch_len = _polyline_length(spline_points, closed=closed)
 
         if len(spline_points) < 3 or not specs:
@@ -1596,9 +1627,9 @@ class DiscreteTrackSolver:
                 overpasses=[],
             )
 
-        available_radii = sorted({round(c.radius_mm, 2) for c in curves if c.radius_mm is not None})
-        min_catalog_r = available_radii[0] if available_radii else 136.0
-        track_w = specs[0].width_mm if specs else 156.0
+        available_radii = list(profile.curve_radii_mm)
+        min_catalog_r = profile.min_curve_radius_mm
+        track_w = profile.roadbed_width_mm
 
         # Bounding Box & Scale Protection: reject loops smaller than minimum physical turning radius
         if closed:
@@ -1611,7 +1642,8 @@ class DiscreteTrackSolver:
                 min_outer_w = round(min_outer_h * 2.0)
                 too_small_msg = (
                     f"⚠️ Drawn loop is too small for {brand} minimum turning radius "
-                    f"(requires at least {min_outer_w} x {min_outer_h} mm). "
+                    f"({profile.min_curve_label}; requires at least "
+                    f"{min_outer_w} x {min_outer_h} mm). "
                     "Please draw a larger circuit or choose a smaller scale (e.g. HO 1:64)."
                 )
                 _report(100, "Circuit too small for minimum radius")
@@ -1633,25 +1665,36 @@ class DiscreteTrackSolver:
                     failure_reason=too_small_msg,
                 )
 
+        # Classify circuit topology prior to space conformance & discretization
+        raw_topology = classify_topology(resampled, closed=closed)
+        suppress_tight_warn = (
+            raw_topology.topology_type == TOPOLOGY_OVAL
+            and raw_topology.minor_extent_mm >= 2.0 * min_catalog_r * 0.85
+        )
         scale_notice = self.check_space_conformance(
             spline_points,
             space_bounds=space_bounds,
-            min_catalog_radius_mm=min_catalog_r,
+            profile=profile,
             segments=segments,
+            suppress_tight_turn_warning=suppress_tight_warn,
         )
 
-        # Constrain target sketch extents and max curve radius if space_bounds is active
+        # Constrain target sketch extents and max curve radius strictly when exceeding space bounds
         fit_points = list(resampled)
         max_allowed_radius: float | None = None
+        max_space_w: float | None = None
+        max_space_h: float | None = None
         if space_bounds is not None:
             b_min_x, b_min_y, b_max_x, b_max_y = space_bounds
             s_min_x, s_min_y, s_max_x, s_max_y = _bbox_extents(fit_points)
             sw = max(1.0, s_max_x - s_min_x)
             sh = max(1.0, s_max_y - s_min_y)
-            bw = max(100.0, (b_max_x - b_min_x) - 160.0)
-            bh = max(100.0, (b_max_y - b_min_y) - 160.0)
+            bw = max(100.0, (b_max_x - b_min_x) - track_w)
+            bh = max(100.0, (b_max_y - b_min_y) - track_w)
+            max_space_w = bw
+            max_space_h = bh
             max_allowed_radius = 0.5 * min(bw, bh)
-            if sw > bw or sh > bh:
+            if stroke_exceeds_space_bounds(spline_points, space_bounds) or sw > bw or sh > bh:
                 scale_factor = min(bw / sw, bh / sh)
                 bcx = 0.5 * (b_min_x + b_max_x)
                 bcy = 0.5 * (b_min_y + b_max_y)
@@ -1677,110 +1720,155 @@ class DiscreteTrackSolver:
             if fitting_radii:
                 available_radii = fitting_radii
 
-        # Anchor assembly from the longest straightaway sector when available
-        if closed and len(segments) > 1:
-            straight_segs = [
-                (idx, seg.length_mm) for idx, seg in enumerate(segments) if seg.kind == "straight"
-            ]
-            if straight_segs:
-                anchor_idx = max(straight_segs, key=lambda pair: pair[1])[0]
-                if anchor_idx > 0:
-                    segments = segments[anchor_idx:] + segments[:anchor_idx]
+        topology = classify_topology(fit_points, closed=closed)
 
-        # Build initial segment plans
-        segment_plans: list[tuple[str, list[tuple[CatalogPartSpec, bool]]]] = []
-        curve_meta: list[tuple[int, int, float, list[CatalogPartSpec]]] = []
+        # Intent-Recognition Fast Path: Symmetric Loop Harmonization for Oval Topology
+        fitted_pieces: list[FittedPiece] = []
+        gap_mm = 0.0
+        angle_deflection_deg = 0.0
+        used_symmetric_oval = False
 
-        total_segs = max(1, len(segments))
-        for seg_idx, seg in enumerate(segments):
-            _report(
-                25 + int(35 * (seg_idx + 1) / total_segs),
-                f"Phase 1 path tracing step {seg_idx + 1}/{total_segs}...",
+        if closed and topology.topology_type == TOPOLOGY_OVAL:
+            _report(45, "Phase 2: Symmetric Oval topology snapping...")
+            oval_synth = synthesize_symmetric_oval(
+                topology=topology,
+                sketch_points=fit_points,
+                straights=straights,
+                curves=curves,
+                available_radii=available_radii,
+                max_width_mm=max_space_w,
+                max_height_mm=max_space_h,
             )
-            if seg.kind == "straight":
-                packed = self._pack_straight_length(seg.length_mm, straights)
-                segment_plans.append(("straight", [(p, False) for p in packed]))
-            else:
-                target_r = seg.mean_radius_mm if seg.mean_radius_mm is not None else 292.0
-                # Loose creative flow slightly prefers larger, smoother radii
-                adjusted_r = target_r * (1.0 + 0.12 * self._tolerance)
-                binned_r = self.bin_curve_radius(adjusted_r, available_radii)
-                radius_curves = [
-                    c
-                    for c in curves
-                    if c.radius_mm is not None and abs(c.radius_mm - binned_r) < 1.0
+            if oval_synth is not None:
+                oval_plan, oval_start_pos, oval_heading = oval_synth
+                cand_pieces, cand_gap, cand_ang = self._assemble_piece_chain(
+                    oval_plan,
+                    oval_start_pos,
+                    oval_heading,
+                    self.closure_gap_tolerance_mm,
+                    self.closure_angle_tolerance_deg,
+                )
+                if (
+                    len(cand_pieces) >= 2
+                    and cand_gap <= self.closure_gap_tolerance_mm
+                    and cand_ang <= self.closure_angle_tolerance_deg
+                ):
+                    fitted_pieces = cand_pieces
+                    gap_mm = cand_gap
+                    angle_deflection_deg = cand_ang
+                    used_symmetric_oval = True
+
+        if not used_symmetric_oval:
+            # Anchor assembly from the longest straightaway sector when available
+            if closed and len(segments) > 1:
+                straight_segs = [
+                    (idx, seg.length_mm)
+                    for idx, seg in enumerate(segments)
+                    if seg.kind == "straight"
                 ]
-                packed_curves = self._pack_curve_sweep(seg.sweep_deg, radius_curves)
-                # Standard curve parts sweep CCW (+1); flip for CW (-1)
-                is_flipped = seg.direction < 0
-                segment_plans.append(("curve", [(c, is_flipped) for c in packed_curves]))
-                curve_meta.append((seg_idx, seg.direction, seg.sweep_deg, radius_curves))
+                if straight_segs:
+                    anchor_idx = max(straight_segs, key=lambda pair: pair[1])[0]
+                    if anchor_idx > 0:
+                        segments = segments[anchor_idx:] + segments[:anchor_idx]
 
-        # For closed loops, normalize total signed sweep to +/- 360 deg (or 0 deg for figure-8)
-        if closed and curve_meta:
-            total_signed_sweep = sum(
-                (1.0 if not flipped else -1.0) * (spec.sweep_angle_deg or 0.0)
-                for kind, items in segment_plans
-                if kind == "curve"
-                for spec, flipped in items
-            )
-            if abs(total_signed_sweep) < 180.0:
-                target_total = 0.0
-            else:
-                target_total = 360.0 if total_signed_sweep >= 0.0 else -360.0
-            diff = target_total - total_signed_sweep
+            # Build initial segment plans
+            segment_plans: list[tuple[str, list[tuple[CatalogPartSpec, bool]]]] = []
+            curve_meta: list[tuple[int, int, float, list[CatalogPartSpec]]] = []
 
-            # Adjust curve segments using their smallest sweep increment until diff ~ 0
-            for _ in range(16):
-                if abs(diff) < 1.0:
-                    break
-                adjusted = False
-                for seg_idx, direction, _raw_sweep, radius_curves in curve_meta:
-                    if not radius_curves:
-                        continue
-                    smallest = min(radius_curves, key=lambda c: c.sweep_angle_deg or 90.0)
-                    step = smallest.sweep_angle_deg or 22.5
-                    is_flipped = direction < 0
-                    signed_step = step if not is_flipped else -step
-                    if (diff > 0 and signed_step > 0) or (diff < 0 and signed_step < 0):
-                        if abs(diff) >= step * 0.5:
-                            segment_plans[seg_idx][1].append((smallest, is_flipped))
-                            diff -= signed_step
+            total_segs = max(1, len(segments))
+            for seg_idx, seg in enumerate(segments):
+                _report(
+                    25 + int(35 * (seg_idx + 1) / total_segs),
+                    f"Phase 1 path tracing step {seg_idx + 1}/{total_segs}...",
+                )
+                if seg.kind == "straight":
+                    packed = self._pack_straight_length(seg.length_mm, straights)
+                    segment_plans.append(("straight", [(p, False) for p in packed]))
+                else:
+                    target_r = (
+                        seg.mean_radius_mm
+                        if seg.mean_radius_mm is not None
+                        else profile.default_curve_radius_mm
+                    )
+                    # Loose creative flow slightly prefers larger, smoother radii
+                    adjusted_r = target_r * (1.0 + 0.12 * self._tolerance)
+                    binned_r = self.bin_curve_radius(adjusted_r, available_radii)
+                    radius_curves = [
+                        c
+                        for c in curves
+                        if c.radius_mm is not None and abs(c.radius_mm - binned_r) < 1.0
+                    ]
+                    packed_curves = self._pack_curve_sweep(seg.sweep_deg, radius_curves)
+                    # Standard curve parts sweep CCW (+1); flip for CW (-1)
+                    is_flipped = seg.direction < 0
+                    segment_plans.append(("curve", [(c, is_flipped) for c in packed_curves]))
+                    curve_meta.append((seg_idx, seg.direction, seg.sweep_deg, radius_curves))
+
+            # For closed loops, normalize total signed sweep to +/- 360 deg (or 0 deg for figure-8)
+            if closed and curve_meta:
+                total_signed_sweep = sum(
+                    (1.0 if not flipped else -1.0) * (spec.sweep_angle_deg or 0.0)
+                    for kind, items in segment_plans
+                    if kind == "curve"
+                    for spec, flipped in items
+                )
+                if abs(total_signed_sweep) < 180.0:
+                    target_total = 0.0
+                else:
+                    target_total = 360.0 if total_signed_sweep >= 0.0 else -360.0
+                diff = target_total - total_signed_sweep
+
+                # Adjust curve segments using their smallest sweep increment until diff ~ 0
+                for _ in range(16):
+                    if abs(diff) < 1.0:
+                        break
+                    adjusted = False
+                    for seg_idx, direction, _raw_sweep, radius_curves in curve_meta:
+                        if not radius_curves:
+                            continue
+                        smallest = min(radius_curves, key=lambda c: c.sweep_angle_deg or 90.0)
+                        step = smallest.sweep_angle_deg or 22.5
+                        is_flipped = direction < 0
+                        signed_step = step if not is_flipped else -step
+                        if (diff > 0 and signed_step > 0) or (diff < 0 and signed_step < 0):
+                            if abs(diff) >= step * 0.5:
+                                segment_plans[seg_idx][1].append((smallest, is_flipped))
+                                diff -= signed_step
+                                adjusted = True
+                                break
+                        elif len(segment_plans[seg_idx][1]) > 1 and abs(diff) >= step * 0.5:
+                            segment_plans[seg_idx][1].pop()
+                            diff += signed_step
                             adjusted = True
                             break
-                    elif len(segment_plans[seg_idx][1]) > 1 and abs(diff) >= step * 0.5:
-                        segment_plans[seg_idx][1].pop()
-                        diff += signed_step
-                        adjusted = True
+                    if not adjusted:
                         break
-                if not adjusted:
-                    break
 
-        # Determine starting pose from the first segment's first sample
-        first_seg = segments[0]
-        start_sample = samples[first_seg.start_idx]
-        start_pos = (start_sample.x, start_sample.y)
-        start_heading = start_sample.theta_rad
+            # Determine starting pose from the first segment's first sample
+            first_seg = segments[0]
+            start_sample = samples[first_seg.start_idx]
+            start_pos = (start_sample.x, start_sample.y)
+            start_heading = start_sample.theta_rad
 
-        _report(70, "Phase 2: Optimizing loop closure...")
-        if closed:
-            final_plan = self._optimize_loop_closure(
-                segment_plans,
-                straights,
+            _report(70, "Phase 2: Optimizing loop closure...")
+            if closed:
+                final_plan = self._optimize_loop_closure(
+                    segment_plans,
+                    straights,
+                    start_pos,
+                    start_heading,
+                    curves=curves,
+                )
+            else:
+                final_plan = [item for _kind, items in segment_plans for item in items]
+
+            fitted_pieces, gap_mm, angle_deflection_deg = self._assemble_piece_chain(
+                final_plan,
                 start_pos,
                 start_heading,
-                curves=curves,
+                self.closure_gap_tolerance_mm,
+                self.closure_angle_tolerance_deg,
             )
-        else:
-            final_plan = [item for _kind, items in segment_plans for item in items]
-
-        fitted_pieces, gap_mm, angle_deflection_deg = self._assemble_piece_chain(
-            final_plan,
-            start_pos,
-            start_heading,
-            self.closure_gap_tolerance_mm,
-            self.closure_angle_tolerance_deg,
-        )
 
         is_closed_loop = (
             closed
@@ -1839,6 +1927,7 @@ class DiscreteTrackSolver:
             for sku, qty in sorted(counts.items())
         ]
 
+        piece_summary = format_piece_summary(fitted_pieces)
         _report(100, f"Generated {len(fitted_pieces)} pcs ({fitted_len / 1000.0:.2f}m)")
         result = SolverResult(
             pieces=fitted_pieces,
@@ -1858,6 +1947,9 @@ class DiscreteTrackSolver:
             success=is_closed_loop,
             track_set=None,
             failure_reason=None,
+            topology_type=topology.topology_type,
+            topology_label=topology.topology_label,
+            piece_summary=piece_summary,
         )
         if is_closed_loop:
             result.track_set = result.to_track_set_dict(name="Sketched Track Layout")
