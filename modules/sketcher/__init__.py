@@ -1,1 +1,0 @@
-"""ModuSlot Track Sketcher module."""

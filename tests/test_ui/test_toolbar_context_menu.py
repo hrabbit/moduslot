@@ -1,4 +1,4 @@
-"""Tests for global toolbar right-click context menu, style sync, persistence, and icon-only."""
+"""Tests for global toolbar right-click context menu, style sync, and config persistence."""
 
 from __future__ import annotations
 
@@ -7,8 +7,6 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
-from modules.sketcher.engine import SketcherEngine
-from modules.sketcher.view import SketcherView
 from moduslot.core.config import ConfigManager
 from moduslot.services.event_bus import EventBus
 from moduslot.ui.button_bar import ModuSlotToolBar, SFButtonBar
@@ -51,14 +49,33 @@ def test_toolbar_context_menu_switches_all_toolbars_and_persists_config(
     reloaded.load_config()
     assert reloaded.get("ui", "toolbar_button_style") == "text_under"
 
+    # Trigger "Text Only", "Text Beside Icons", and invalid fallback
+    bar_a.select_button_style("text_only")
+    assert bar_a.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextOnly
+    bar_a.select_button_style("text_beside")
+    assert bar_a.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+    bar_a.select_button_style("unknown_mode")
+    assert bar_a.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+    assert bar_a.sizeHint().height() > 0
 
-def test_sketcher_center_and_zoom_to_fit_default_to_icon_only(qtbot: QtBot) -> None:
-    """Center and Zoom to Fit toolbar buttons default strictly to ToolButtonIconOnly."""
-    engine = SketcherEngine()
-    view = SketcherView(engine=engine)
-    qtbot.addWidget(view)
 
-    assert view.btn_center.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
-    assert view.btn_zoom_to_fit.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
-    assert not view.btn_center.icon().isNull()
-    assert not view.btn_zoom_to_fit.icon().isNull()
+def test_segmented_button_group_positions_and_selection(qtbot: QtBot) -> None:
+    """SFSegmentedButtonGroup sets segmentPosition for 1, 2, and 3+ segments cleanly."""
+    from moduslot.ui.button_bar import SFSegmentedButtonGroup
+
+    group = SFSegmentedButtonGroup()
+    qtbot.addWidget(group)
+    b1 = group.add_segment("one", "One")
+    assert b1.property("segmentPosition") == "only"
+
+    b2 = group.add_segment("two", "Two")
+    b3 = group.add_segment("three", "Three")
+    assert b1.property("segmentPosition") == "left"
+    assert b2.property("segmentPosition") == "middle"
+    assert b3.property("segmentPosition") == "right"
+
+    selected: list[str] = []
+    group.selection_changed.connect(selected.append)
+    b2.click()
+    assert selected == ["two"]
+    group.refresh_icons()

@@ -39,7 +39,6 @@ def test_e2e_boot_and_mount_all_reference_modules(
             "inventory",
             "parts_manager",
             "scalextric_arc_pro",
-            "sketcher",
             "spaces",
             "track_designer",
         }
@@ -53,7 +52,6 @@ def test_e2e_boot_and_mount_all_reference_modules(
             "dashboard",
             "inventory",
             "parts_manager",
-            "sketcher",
             "spaces",
             "track_designer",
         }
@@ -189,7 +187,6 @@ def test_e2e_worker_thread_db_and_log_cleanup(
         "inventory",
         "parts_manager",
         "scalextric_arc_pro",
-        "sketcher",
         "spaces",
         "track_designer",
     }
