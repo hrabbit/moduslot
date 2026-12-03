@@ -189,9 +189,9 @@ def test_streamlined_toolbar_viewport_controls_and_space_auto_framing(
     ):
         assert not hasattr(view, removed_attr)
 
-    # Streamlined ribbon (3 groups) & toolbar (brand, system, space, sep, tools, sep, nav)
+    # Streamlined ribbon (3 groups) & toolbar (new, brand/sys/space, tools, clear, nav)
     assert len(mod.get_ribbon_groups()) == 3
-    assert len(mod.get_toolbar_actions()) == 10
+    assert len(mod.get_toolbar_actions()) == 14
 
     # Space dropdown displays name + dimensions
     view.refresh_spaces_selector()

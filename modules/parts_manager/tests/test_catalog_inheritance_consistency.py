@@ -43,6 +43,9 @@ _ALLOWED_WIDTH_OVERRIDES: dict[str, dict[str, float]] = {
         "30356-OUT": 297.0,  # Pit lane exit adapter (3-lane wide)
         "30373-B": 144.0,  # Narrowed hairpin/chicane section
     },
+    "afx_ho_164": {
+        "AFX-70611": 228.6,  # 90-degree intersection footprint
+    },
 }
 
 

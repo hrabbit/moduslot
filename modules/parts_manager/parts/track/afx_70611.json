@@ -3,6 +3,7 @@
   "part_number": "AFX-70611",
   "name": "9\" 90\u00b0 Intersection (228.6 mm)",
   "brand": "Tomy AFX",
+  "system_id": "afx_ho_164",
   "scales": [
     "1:64"
   ],
@@ -64,14 +65,7 @@
     ],
     "width_mm": 228.6,
     "length_mm": 228.6,
-    "thickness_mm": 5.0,
-    "sweep_angle_deg": null,
-    "finish": {
-      "material": "ABS-Polymer",
-      "color_hex": "#1E222A",
-      "texture": "textured_ho_asphalt",
-      "grip_coefficient": 0.86
-    }
+    "sweep_angle_deg": null
   },
   "ports": [
     {
@@ -227,12 +221,6 @@
           "y": 114.3
         }
       },
-      "profile": {
-        "slot_width_mm": 1.6,
-        "slot_depth_mm": 4.0,
-        "rail_inset_mm": 6.35,
-        "rail_width_mm": 0.8
-      },
       "bidirectional": true
     },
     {
@@ -249,12 +237,6 @@
           "x": 19.05,
           "y": 114.3
         }
-      },
-      "profile": {
-        "slot_width_mm": 1.6,
-        "slot_depth_mm": 4.0,
-        "rail_inset_mm": 6.35,
-        "rail_width_mm": 0.8
       },
       "bidirectional": true
     },
@@ -273,12 +255,6 @@
           "y": -19.05
         }
       },
-      "profile": {
-        "slot_width_mm": 1.6,
-        "slot_depth_mm": 4.0,
-        "rail_inset_mm": 6.35,
-        "rail_width_mm": 0.8
-      },
       "bidirectional": true
     },
     {
@@ -295,12 +271,6 @@
           "x": 114.3,
           "y": 19.05
         }
-      },
-      "profile": {
-        "slot_width_mm": 1.6,
-        "slot_depth_mm": 4.0,
-        "rail_inset_mm": 6.35,
-        "rail_width_mm": 0.8
       },
       "bidirectional": true
     }

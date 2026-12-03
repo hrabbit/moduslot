@@ -70,10 +70,10 @@ def test_sketcher_module_import_image_metrics_and_export_to_track_designer(
 
     # Verify ribbon groups, toolbar actions, dock panel, and dashboard card
     title, dock_panel = mod.get_dock_panel()
-    assert title == "Inverse Discretizer"
+    assert title == "Track Generator"
     assert dock_panel is view.properties_dock
     assert len(mod.get_ribbon_groups()) == 3
-    assert len(mod.get_toolbar_actions()) == 10
+    assert len(mod.get_toolbar_actions()) == 14
 
     card = mod.get_dashboard_widget()
     assert isinstance(card, SketcherSummaryCard)

@@ -283,7 +283,7 @@ def test_only_corporate_brands_registered_and_carrera_go_mapped_to_carrera(
     # 1. Only legitimate corporate manufacturers exist as Tier 1 Brand entities
     brands = engine.get_brands()
     brand_ids = {b["brand_id"] for b in brands}
-    assert brand_ids == {"carrera", "scalextric"}
+    assert brand_ids == {"afx", "carrera", "scalextric"}
     assert "carrera_go" not in brand_ids
     assert not (engine.get_bundled_catalog_dir() / "brands" / "carrera_go.json").exists()
 

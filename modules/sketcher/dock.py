@@ -1,4 +1,4 @@
-"""Right-hand Inverse Discretizer inspector dock for Track Sketcher."""
+"""Right-hand Track Generator inspector dock for Track Sketcher."""
 
 from __future__ import annotations
 
@@ -20,9 +20,10 @@ from PySide6.QtWidgets import (
 
 from modules.sketcher.solver import DEFAULT_TRACING_TOLERANCE, SolverResult
 
-IDLE_PROMPT_TEXT = "Draw a track loop with Line / Bézier (P), then click Process."
-PROCESS_BUTTON_TEXT = "⚡ Process"
-CALCULATING_BUTTON_TEXT = "Processing..."
+IDLE_PROMPT_TEXT = "Sketch a track loop with the Pen tool, then click Generate Track."
+GENERATE_BUTTON_TEXT = "⚡ Generate Track"
+PROCESS_BUTTON_TEXT = GENERATE_BUTTON_TEXT
+CALCULATING_BUTTON_TEXT = "Generating..."
 
 
 def format_progress_bar_text(percent: int, stage_text: str = "") -> str:
@@ -36,12 +37,13 @@ def format_progress_bar_text(percent: int, stage_text: str = "") -> str:
 
 
 class SketcherPropertiesDock(QWidget):
-    """280px Inverse Discretizer panel with tolerance slider, Process action, warnings, and BOM."""
+    """280px Track Generator panel with Generation Settings, Diagnostics, BOM, and Next Steps."""
 
     tolerance_changed = Signal(float)
     track_opacity_changed = Signal(int)
     snap_requested = Signal()
     process_requested = Signal()
+    clear_lines_requested = Signal()
     clear_track_requested = Signal()
     export_json_requested = Signal()
     send_to_designer_requested = Signal()
@@ -56,44 +58,46 @@ class SketcherPropertiesDock(QWidget):
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(10)
+        layout.setSpacing(8)
 
-        # Header: INVERSE DISCRETIZER
-        self.header_label = QLabel("INVERSE DISCRETIZER", self)
-        self.header_label.setObjectName("lbl_inverse_discretizer_header")
+        # Header: TRACK GENERATOR
+        self.header_label = QLabel("TRACK GENERATOR", self)
+        self.header_label.setObjectName("lbl_track_generator_header")
         self.header_label.setProperty("role", "section_title")
         self.header_label.setStyleSheet(
-            "color: #00E5FF; font-weight: 700; letter-spacing: 1px; font-size: 12px;"
+            "color: #38BDF8; font-weight: 700; letter-spacing: 1px; font-size: 12px;"
         )
         layout.addWidget(self.header_label)
 
-        # Tracing Tolerance Control
+        # Section 1: Generation Settings
+        settings_hdr = QLabel("Generation Settings", self)
+        settings_hdr.setProperty("role", "section_title")
+        layout.addWidget(settings_hdr)
+
         default_pct = round(DEFAULT_TRACING_TOLERANCE * 100)
         self.tolerance_label = QLabel(
-            f"Tracing Tolerance: {DEFAULT_TRACING_TOLERANCE:.2f}",
+            f"Sketch Adherence: {DEFAULT_TRACING_TOLERANCE:.2f}",
             self,
         )
-        self.tolerance_label.setObjectName("lbl_tracing_tolerance")
+        self.tolerance_label.setObjectName("lbl_sketch_adherence")
         self.tolerance_label.setStyleSheet("font-weight: 600; font-size: 12px;")
         layout.addWidget(self.tolerance_label)
 
         self.tolerance_slider = QSlider(Qt.Orientation.Horizontal, self)
-        self.tolerance_slider.setObjectName("slider_tracing_tolerance")
+        self.tolerance_slider.setObjectName("slider_sketch_adherence")
         self.tolerance_slider.setRange(0, 100)
         self.tolerance_slider.setValue(default_pct)
-        self.tolerance_slider.setToolTip(
-            "0.00 = Strict Tracing (high fidelity)  |  1.00 = Loose Creative Flow (smoother)"
-        )
+        self.tolerance_slider.setToolTip("0.00 = Exact Line Matching  |  1.00 = Smooth & Fast Flow")
         self.tolerance_slider.valueChanged.connect(self._on_tolerance_slider_changed)
         layout.addWidget(self.tolerance_slider)
 
         bounds_row = QHBoxLayout()
         bounds_row.setContentsMargins(0, 0, 0, 0)
         bounds_row.setSpacing(4)
-        self.strict_label = QLabel("Strict Tracing", self)
+        self.strict_label = QLabel("Exact Line Matching", self)
         self.strict_label.setProperty("role", "muted")
         self.strict_label.setStyleSheet("color: #94A3B8; font-size: 10px;")
-        self.loose_label = QLabel("Loose Creative Flow", self)
+        self.loose_label = QLabel("Smooth & Fast Flow", self)
         self.loose_label.setProperty("role", "muted")
         self.loose_label.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.loose_label.setStyleSheet("color: #94A3B8; font-size: 10px;")
@@ -118,33 +122,38 @@ class SketcherPropertiesDock(QWidget):
         self.track_opacity_slider.valueChanged.connect(self._on_track_opacity_slider_changed)
         layout.addWidget(self.track_opacity_slider)
 
-        # Action Button: ⚡ Process
-        self.btn_process = QPushButton(PROCESS_BUTTON_TEXT, self)
-        self.btn_process.setObjectName("btn_process_modular_track")
-        self.btn_process.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_process.setEnabled(False)
-        self.btn_process.setMinimumHeight(38)
-        self.btn_process.setStyleSheet(
+        # Primary Action Button: ⚡ Generate Track
+        self.btn_generate = QPushButton(GENERATE_BUTTON_TEXT, self)
+        self.btn_generate.setObjectName("btn_generate_track")
+        self.btn_generate.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_generate.setEnabled(False)
+        self.btn_generate.setMinimumHeight(38)
+        self.btn_generate.setStyleSheet(
             "QPushButton {"
-            "  background-color: #06B6D4;"
-            "  color: #0B0F19;"
+            "  background-color: #0284C7;"
+            "  color: #F8FAFC;"
             "  font-weight: 700;"
-            "  border: 1px solid #22D3EE;"
+            "  border: 1px solid #38BDF8;"
             "  border-radius: 5px;"
             "  padding: 8px 12px;"
             "}"
-            "QPushButton:hover { background-color: #22D3EE; }"
+            "QPushButton:hover { background-color: #0EA5E9; }"
             "QPushButton:disabled {"
             "  background-color: #1F2937;"
             "  color: #64748B;"
             "  border-color: #374151;"
             "}"
         )
-        self.btn_process.clicked.connect(self._on_process_clicked)
-        self.btn_snap = self.btn_process
-        layout.addWidget(self.btn_process)
+        self.btn_generate.clicked.connect(self._on_process_clicked)
+        self.btn_process = self.btn_generate
+        self.btn_snap = self.btn_generate
+        layout.addWidget(self.btn_generate)
 
-        # Prominent Progress Bar
+        # Section 2: Status & Diagnostics
+        status_hdr = QLabel("Status & Diagnostics", self)
+        status_hdr.setProperty("role", "section_title")
+        layout.addWidget(status_hdr)
+
         self.progress_bar = QProgressBar(self)
         self.progress_bar.setObjectName("bar_sketcher_progress")
         self.progress_bar.setRange(0, 100)
@@ -154,7 +163,6 @@ class SketcherPropertiesDock(QWidget):
         self.progress_bar.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.progress_bar)
 
-        # Prominent Closure Status Badge (Case A: Closed)
         self.closure_badge = QLabel("", self)
         self.closure_badge.setObjectName("lbl_sketcher_closure_badge")
         self.closure_badge.setWordWrap(True)
@@ -166,7 +174,6 @@ class SketcherPropertiesDock(QWidget):
         )
         layout.addWidget(self.closure_badge)
 
-        # Prominent Unclosed Warning Banner (Case B: Unclosed Gap)
         self.warning_banner = QLabel("", self)
         self.warning_banner.setObjectName("lbl_sketcher_unclosed_warning")
         self.warning_banner.setWordWrap(True)
@@ -178,7 +185,6 @@ class SketcherPropertiesDock(QWidget):
         )
         layout.addWidget(self.warning_banner)
 
-        # Pre-solve Scale / Space Conformance Notice
         self.scale_notice_banner = QLabel("", self)
         self.scale_notice_banner.setObjectName("lbl_sketcher_scale_notice")
         self.scale_notice_banner.setWordWrap(True)
@@ -190,7 +196,6 @@ class SketcherPropertiesDock(QWidget):
         )
         layout.addWidget(self.scale_notice_banner)
 
-        # Status & Result Metrics Summary Card
         self.metrics_card = QFrame(self)
         self.metrics_card.setObjectName("SketcherMetricsCard")
         self.metrics_card.setProperty("role", "card")
@@ -231,33 +236,8 @@ class SketcherPropertiesDock(QWidget):
 
         layout.addWidget(self.metrics_card)
 
-        # Export & Next Step Actions
-        self.btn_clear_track = QPushButton("🗑️ Clear Track", self)
-        self.btn_clear_track.setObjectName("btn_clear_generated_track")
-        self.btn_clear_track.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_clear_track.setEnabled(False)
-        self.btn_clear_track.setToolTip(
-            "Clear generated modular track pieces while keeping drawn sketch and space intact"
-        )
-        self.btn_clear_track.clicked.connect(self.clear_track_requested.emit)
-        layout.addWidget(self.btn_clear_track)
-
-        self.btn_export_json = QPushButton("💾 Export TrackSet JSON", self)
-        self.btn_export_json.setObjectName("btn_export_trackset_json")
-        self.btn_export_json.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_export_json.setEnabled(False)
-        self.btn_export_json.clicked.connect(self.export_json_requested.emit)
-        layout.addWidget(self.btn_export_json)
-
-        self.btn_send_to_designer = QPushButton("🚀 Send to Track Designer as Seed", self)
-        self.btn_send_to_designer.setObjectName("btn_send_to_track_designer")
-        self.btn_send_to_designer.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_send_to_designer.setEnabled(False)
-        self.btn_send_to_designer.clicked.connect(self.send_to_designer_requested.emit)
-        layout.addWidget(self.btn_send_to_designer)
-
-        # Live Bill of Materials (BOM)
-        bom_header = QLabel("Bill of Materials (BOM)", self)
+        # Section 3: Parts Required (BOM)
+        bom_header = QLabel("Parts Required (BOM)", self)
         bom_header.setProperty("role", "section_title")
         layout.addWidget(bom_header)
 
@@ -276,19 +256,60 @@ class SketcherPropertiesDock(QWidget):
 
         layout.addWidget(self.bom_table, 1)
 
+        # Section 4: Next Steps
+        next_hdr = QLabel("Next Steps", self)
+        next_hdr.setProperty("role", "section_title")
+        layout.addWidget(next_hdr)
+
+        clear_row = QHBoxLayout()
+        clear_row.setContentsMargins(0, 0, 0, 0)
+        clear_row.setSpacing(6)
+
+        self.btn_clear_lines = QPushButton("🧹 Clear Lines", self)
+        self.btn_clear_lines.setObjectName("btn_clear_drawn_lines")
+        self.btn_clear_lines.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_clear_lines.setToolTip(
+            "Clear hand-drawn sketch lines (keeps generated track pieces and space)"
+        )
+        self.btn_clear_lines.clicked.connect(self.clear_lines_requested.emit)
+        clear_row.addWidget(self.btn_clear_lines)
+
+        self.btn_clear_track = QPushButton("🗑️ Clear Track", self)
+        self.btn_clear_track.setObjectName("btn_clear_generated_track")
+        self.btn_clear_track.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_clear_track.setEnabled(False)
+        self.btn_clear_track.setToolTip("Clear Generated Track Pieces (keeps your sketch lines)")
+        self.btn_clear_track.clicked.connect(self.clear_track_requested.emit)
+        clear_row.addWidget(self.btn_clear_track)
+        layout.addLayout(clear_row)
+
+        self.btn_send_to_designer = QPushButton("🚀 Open in Track Designer", self)
+        self.btn_send_to_designer.setObjectName("btn_send_to_track_designer")
+        self.btn_send_to_designer.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_send_to_designer.setEnabled(False)
+        self.btn_send_to_designer.clicked.connect(self.send_to_designer_requested.emit)
+        layout.addWidget(self.btn_send_to_designer)
+
+        self.btn_export_json = QPushButton("💾 Save Layout", self)
+        self.btn_export_json.setObjectName("btn_export_trackset_json")
+        self.btn_export_json.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_export_json.setEnabled(False)
+        self.btn_export_json.clicked.connect(self.export_json_requested.emit)
+        layout.addWidget(self.btn_export_json)
+
     @property
     def tolerance(self) -> float:
-        """Return the current tracing tolerance in ``[0.00, 1.00]``."""
+        """Return the current sketch adherence / tolerance in ``[0.00, 1.00]``."""
         return self.tolerance_slider.value() / 100.0
 
     def set_tolerance(self, value: float) -> None:
-        """Set the tracing tolerance slider programmatically."""
+        """Set the sketch adherence slider programmatically."""
         clamped = max(0.0, min(1.0, float(value)))
         self.tolerance_slider.setValue(round(clamped * 100))
 
     def _on_tolerance_slider_changed(self, raw_val: int) -> None:
         tol = raw_val / 100.0
-        self.tolerance_label.setText(f"Tracing Tolerance: {tol:.2f}")
+        self.tolerance_label.setText(f"Sketch Adherence: {tol:.2f}")
         self.tolerance_changed.emit(tol)
 
     def _on_track_opacity_slider_changed(self, raw_val: int) -> None:
@@ -310,19 +331,19 @@ class SketcherPropertiesDock(QWidget):
         self.snap_requested.emit()
 
     def set_snap_enabled(self, enabled: bool) -> None:
-        """Enable ``⚡ Process`` when a drawable stroke is available."""
+        """Enable ``⚡ Generate Track`` when a drawable stroke is available."""
         self._has_drawable_stroke = bool(enabled)
-        self.btn_process.setEnabled(self._has_drawable_stroke and not self._is_calculating)
+        self.btn_generate.setEnabled(self._has_drawable_stroke and not self._is_calculating)
 
     def set_calculating(self, calculating: bool) -> None:
-        """Toggle processing visual state on the Process button."""
+        """Toggle generating visual state on the Generate Track button."""
         self._is_calculating = bool(calculating)
         if self._is_calculating:
-            self.btn_process.setText(CALCULATING_BUTTON_TEXT)
-            self.btn_process.setEnabled(False)
+            self.btn_generate.setText(CALCULATING_BUTTON_TEXT)
+            self.btn_generate.setEnabled(False)
         else:
-            self.btn_process.setText(PROCESS_BUTTON_TEXT)
-            self.btn_process.setEnabled(self._has_drawable_stroke)
+            self.btn_generate.setText(GENERATE_BUTTON_TEXT)
+            self.btn_generate.setEnabled(self._has_drawable_stroke)
 
     def set_progress(self, percent: int, message: str = "") -> None:
         """Update the progress bar (0..100) and formatted stage text."""
@@ -369,7 +390,7 @@ class SketcherPropertiesDock(QWidget):
             overpasses_line = "Overpasses: 0"
 
         summary_lines = [
-            f"Snapped {len(result.pieces)} pcs ({fitted_m:.2f}m)",
+            f"Generated {len(result.pieces)} pcs ({fitted_m:.2f}m)",
             f"Slop: Δd={result.gap_mm:.2f}mm, Δθ={result.angle_deflection_deg:.2f}°",
             f"Centerline Err: {result.mean_deviation_mm:.1f}mm",
             overpasses_line,
@@ -394,7 +415,7 @@ class SketcherPropertiesDock(QWidget):
             warning_text = (
                 f"⚠️ Circuit could not be fully closed within tolerance "
                 f"(Gap: Δd = {result.gap_mm:.1f} mm, Δθ = {result.angle_deflection_deg:.1f}°). "
-                "You can tweak the drawn stroke, adjust the tolerance slider, "
+                "You can tweak the drawn stroke, adjust the adherence slider, "
                 "or bridge the gap in Track Designer."
             )
             self.closure_badge.setVisible(False)
@@ -407,7 +428,6 @@ class SketcherPropertiesDock(QWidget):
         self.accuracy_label.setText(f"Accuracy: ± {result.mean_deviation_mm:.1f} mm")
         self.overpasses_label.setText(overpasses_line)
 
-        # Next-step actions remain fully enabled even on unclosed best-effort tracks
         self.btn_clear_track.setEnabled(True)
         self.btn_export_json.setEnabled(True)
         self.btn_send_to_designer.setEnabled(True)

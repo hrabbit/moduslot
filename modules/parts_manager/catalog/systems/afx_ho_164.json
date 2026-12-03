@@ -1,0 +1,43 @@
+{
+  "schema_version": "2.5",
+  "system_id": "afx_ho_164",
+  "brand_id": "afx",
+  "name": "AFX HO (1:64)",
+  "scales": [
+    "1:64"
+  ],
+  "system_types": [
+    "analogue"
+  ],
+  "geometry_defaults": {
+    "track_width_mm": 76.2,
+    "lane_spacing_mm": 38.1,
+    "track_thickness_mm": 5.0,
+    "slot_profile": {
+      "slot_width_mm": 1.6,
+      "slot_depth_mm": 4.0
+    },
+    "conductor_rails": {
+      "rail_width_mm": 0.8,
+      "rail_inset_from_slot_edge_mm": 6.35,
+      "material": "plated_steel"
+    },
+    "latch_mechanism": {
+      "type": "z_bend_hook",
+      "gender_pairing": "both"
+    },
+    "surface_finish": {
+      "material": "ABS-Polymer",
+      "color_hex": "#1E222A",
+      "texture": "textured_ho_asphalt",
+      "friction_coefficient": 0.86
+    }
+  },
+  "electrical_baseline": {
+    "nominal_supply_voltage_v": 18.0,
+    "linear_rail_resistance_ohms_per_m": 0.22,
+    "joint_contact_resistance_ohms": 0.03,
+    "max_recommended_current_a": 1.5,
+    "max_permissible_voltage_drop_v": 2.0
+  }
+}

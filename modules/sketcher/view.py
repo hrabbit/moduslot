@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
     QHBoxLayout,
+    QMessageBox,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -105,16 +106,24 @@ class SketcherView(BaseView):
         self.space_combo.setMinimumWidth(180)
         self.boundary_combo = self.space_combo
 
-        # Tool Mode Button Group: Line/Bézier (P), Eraser (E), Pan/Select (V)
+        # File -> New Sketch (Ctrl+N)
+        self.action_new_sketch = QAction(icons.get_icon("file_new"), "New Sketch", self)
+        self.action_new_sketch.setProperty("sf_icon_name", "file_new")
+        self.action_new_sketch.setShortcut(QKeySequence.StandardKey.New)
+        self.action_new_sketch.setToolTip(
+            "Start a new sketch (clears drawn lines and generated track; keeps space)"
+        )
+
+        # Tool Mode Button Group: Freehand Pen (P), Eraser (E), Pan/Select (V)
         self._tool_group = QActionGroup(self)
         self._tool_group.setExclusive(True)
 
-        self.action_pen = QAction(icons.get_icon("tool_draw"), "Line / Bézier (P)", self)
+        self.action_pen = QAction(icons.get_icon("tool_draw"), "Freehand Pen (P)", self)
         self.action_pen.setProperty("sf_icon_name", "tool_draw")
         self.action_pen.setCheckable(True)
         self.action_pen.setChecked(True)
         self.action_pen.setShortcut(QKeySequence("P"))
-        self.action_pen.setToolTip("Draw click-to-point segments and circular bow arcs (P)")
+        self.action_pen.setToolTip("Draw fluid freehand track strokes with automatic smoothing (P)")
         self._tool_group.addAction(self.action_pen)
 
         self.action_eraser = QAction(icons.get_icon("delete"), "Eraser (E)", self)
@@ -131,12 +140,16 @@ class SketcherView(BaseView):
         self.action_pan.setToolTip("Pan viewport or select/drag anchor handles (V)")
         self._tool_group.addAction(self.action_pan)
 
-        # Clear Generated Track action (preserves Layer 2 sketch & Layer 0 space)
-        self.action_clear_track = QAction(icons.get_icon("delete"), "Clear Track", self)
-        self.action_clear_track.setProperty("sf_icon_name", "delete")
-        self.action_clear_track.setToolTip(
-            "Clear generated modular track pieces without deleting drawn sketch"
+        # Distinct Clear Actions: Clear Drawn Lines vs Clear Generated Track
+        self.action_clear_lines = QAction(icons.get_icon("delete"), "Clear Lines", self)
+        self.action_clear_lines.setProperty("sf_icon_name", "delete")
+        self.action_clear_lines.setToolTip(
+            "Clear Drawn Sketch Lines (keeps generated track pieces and space)"
         )
+
+        self.action_clear_track = QAction(icons.get_icon("clear_track"), "Clear Track", self)
+        self.action_clear_track.setProperty("sf_icon_name", "clear_track")
+        self.action_clear_track.setToolTip("Clear Generated Track Pieces (keeps your sketch lines)")
 
         # Grouped Viewport Navigation: Icon-Only QToolButtons [ Center | Zoom to Fit ]
         self.viewport_nav_widget = QWidget(self)
@@ -176,18 +189,21 @@ class SketcherView(BaseView):
         self.system_combo.currentIndexChanged.connect(self._on_system_changed)
         self.space_combo.currentIndexChanged.connect(self._on_space_changed)
 
+        self.action_new_sketch.triggered.connect(lambda: self.new_sketch(confirm=True))
         self.action_pen.triggered.connect(lambda: self.canvas.set_active_tool(TOOL_PEN))
         self.action_eraser.triggered.connect(lambda: self.canvas.set_active_tool(TOOL_ERASER))
         self.action_pan.triggered.connect(lambda: self.canvas.set_active_tool(TOOL_PAN))
+        self.action_clear_lines.triggered.connect(self.clear_lines)
         self.action_clear_track.triggered.connect(self.clear_track)
 
         self.btn_center.clicked.connect(self.center_viewport)
         self.btn_zoom_to_fit.clicked.connect(self.zoom_to_fit_viewport)
 
-        # Right Inspector Dock (Inverse Discretizer) signals
+        # Right Inspector Dock (Track Generator) signals
         self.properties_dock.tolerance_changed.connect(self._on_tolerance_changed)
         self.properties_dock.track_opacity_changed.connect(self._on_track_opacity_changed)
         self.properties_dock.process_requested.connect(self.process_track_async)
+        self.properties_dock.clear_lines_requested.connect(self.clear_lines)
         self.properties_dock.clear_track_requested.connect(self.clear_track)
         self.properties_dock.export_json_requested.connect(self.export_trackset_json)
         self.properties_dock.send_to_designer_requested.connect(
@@ -282,6 +298,28 @@ class SketcherView(BaseView):
             self.action_eraser.setChecked(True)
         elif tool == TOOL_PAN:
             self.action_pan.setChecked(True)
+
+    def new_sketch(self, *, confirm: bool = True) -> bool:
+        """Start a clean sketch, preserving selected Space boundary and viewport zoom."""
+        has_content = bool(self.canvas.sketch_layer.nodes or self.canvas.track_layer.pieces)
+        if confirm and has_content:
+            reply = QMessageBox.question(
+                self,
+                "New Sketch",
+                "Start a new sketch? Unsaved lines and generated track pieces will be cleared.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return False
+        self.clear_sketch()
+        return True
+
+    def clear_lines(self) -> None:
+        """Clear ONLY Layer 2 hand-drawn strokes (keeps generated track, space, and backdrop)."""
+        self.canvas.clear_drawn_lines()
+        self.properties_dock.set_snap_enabled(False)
+        self._sketcher_engine.set_dirty(False)
 
     def clear_track(self) -> None:
         """Clear ONLY Layer 3 generated modular track pieces & BOM (keeps sketch & space)."""

@@ -8,7 +8,15 @@ from typing import Any, override
 import shiboken6
 from PySide6.QtCore import QPoint, QSize, Qt, Signal, Slot
 from PySide6.QtGui import QAction, QActionGroup
-from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QMenu, QToolBar, QToolButton, QWidget
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QHBoxLayout,
+    QMenu,
+    QSizePolicy,
+    QToolBar,
+    QToolButton,
+    QWidget,
+)
 
 from moduslot.core.config import (
     DEFAULT_RIBBON_STYLE,
@@ -19,6 +27,7 @@ from moduslot.services.event_bus import EventBus, get_event_bus
 from moduslot.ui.icons import IconManager, get_icon_manager
 
 BUTTON_BAR_HEIGHT_PX = 38
+BUTTON_BAR_TEXT_UNDER_HEIGHT_PX = 56
 BUTTON_BAR_ICON_SIZE = QSize(18, 18)
 
 TOOLBAR_BUTTON_STYLES: dict[str, Qt.ToolButtonStyle] = {
@@ -227,6 +236,7 @@ class SFButtonBar(QToolBar):
         self._event_bus: EventBus = event_bus if event_bus is not None else get_event_bus()
         self._button_style_mode: str = DEFAULT_RIBBON_STYLE
         self._qt_button_style: Qt.ToolButtonStyle = TOOLBAR_BUTTON_STYLES[DEFAULT_RIBBON_STYLE]
+        self._current_height_px: int = BUTTON_BAR_HEIGHT_PX
         self.setToolButtonStyle(self._qt_button_style)
 
         self._registered_actions: list[QAction] = []
@@ -277,15 +287,41 @@ class SFButtonBar(QToolBar):
 
     @override
     def sizeHint(self) -> QSize:
-        """Enforce a consistent single-row toolbar height regardless of action count."""
+        """Enforce a consistent toolbar height matching the active button display style."""
         base = super().sizeHint()
-        return QSize(base.width(), BUTTON_BAR_HEIGHT_PX)
+        return QSize(base.width(), self._current_height_px)
 
     @override
     def minimumSizeHint(self) -> QSize:
-        """Enforce the single-row height as the minimum vertical size hint."""
+        """Enforce the active style height as the minimum vertical size hint."""
         base = super().minimumSizeHint()
-        return QSize(base.width(), BUTTON_BAR_HEIGHT_PX)
+        return QSize(base.width(), self._current_height_px)
+
+    def _compute_height_for_style(self, qt_style: Qt.ToolButtonStyle) -> int:
+        if qt_style == Qt.ToolButtonStyle.ToolButtonTextUnderIcon:
+            fm_h = self.fontMetrics().height()
+            return max(BUTTON_BAR_TEXT_UNDER_HEIGHT_PX, BUTTON_BAR_ICON_SIZE.height() + fm_h + 18)
+        return BUTTON_BAR_HEIGHT_PX
+
+    @override
+    def setToolButtonStyle(self, toolButtonStyle: Qt.ToolButtonStyle) -> None:
+        super().setToolButtonStyle(toolButtonStyle)
+        target_h = self._compute_height_for_style(toolButtonStyle)
+        self._current_height_px = target_h
+        self.setMinimumHeight(target_h)
+        self.setFixedHeight(target_h)
+        v_policy = (
+            QSizePolicy.Policy.Expanding
+            if toolButtonStyle == Qt.ToolButtonStyle.ToolButtonTextUnderIcon
+            else QSizePolicy.Policy.Preferred
+        )
+        for btn in self.findChildren(QToolButton):
+            if btn.objectName() == "qt_toolbar_ext_button":
+                continue
+            sp = btn.sizePolicy()
+            sp.setVerticalPolicy(v_policy)
+            btn.setSizePolicy(sp)
+        self.updateGeometry()
 
     @property
     def action_count(self) -> int:

@@ -119,28 +119,28 @@ def test_tolerance_slider(qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> None
     qtbot.addWidget(view)
 
     dock = view.properties_dock
-    assert dock.header_label.text() == "INVERSE DISCRETIZER"
-    assert dock.strict_label.text() == "Strict Tracing"
-    assert dock.loose_label.text() == "Loose Creative Flow"
+    assert dock.header_label.text() == "TRACK GENERATOR"
+    assert dock.strict_label.text() == "Exact Line Matching"
+    assert dock.loose_label.text() == "Smooth & Fast Flow"
     assert abs(dock.tolerance - 0.40) < 1e-6
-    assert dock.tolerance_label.text() == "Tracing Tolerance: 0.40"
+    assert dock.tolerance_label.text() == "Sketch Adherence: 0.40"
 
     snap_spy = MagicMock(wraps=engine.solver.snap)
     monkeypatch.setattr(engine.solver, "snap", snap_spy)
 
     dock.tolerance_slider.setValue(0)
     assert abs(engine.solver.tolerance - 0.00) < 1e-6
-    assert dock.tolerance_label.text() == "Tracing Tolerance: 0.00"
+    assert dock.tolerance_label.text() == "Sketch Adherence: 0.00"
     assert snap_spy.call_count == 0
 
     dock.tolerance_slider.setValue(100)
     assert abs(engine.solver.tolerance - 1.00) < 1e-6
-    assert dock.tolerance_label.text() == "Tracing Tolerance: 1.00"
+    assert dock.tolerance_label.text() == "Sketch Adherence: 1.00"
     assert snap_spy.call_count == 0
 
     dock.set_tolerance(0.65)
     assert abs(engine.solver.tolerance - 0.65) < 1e-6
-    assert dock.tolerance_label.text() == "Tracing Tolerance: 0.65"
+    assert dock.tolerance_label.text() == "Sketch Adherence: 0.65"
     assert snap_spy.call_count == 0
 
 
@@ -184,7 +184,7 @@ def test_overpass_detection(qtbot: QtBot) -> None:
     assert len(view.canvas.track_layer.overpasses) == 1
     view.properties_dock.update_metrics(res)
     assert "Overpasses: 1 (68°)" in view.properties_dock.progress_label.text()
-    assert "Snapped" in view.properties_dock.progress_label.text()
+    assert "Generated" in view.properties_dock.progress_label.text()
     assert "Slop:" in view.properties_dock.progress_label.text()
     assert "Centerline Err:" in view.properties_dock.progress_label.text()
 

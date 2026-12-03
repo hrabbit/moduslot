@@ -55,17 +55,17 @@ Z_LAYER_SKETCH = 2.0
 Z_LAYER_TRACK = 3.0
 Z_LAYER_BACKDROP_OVERLAY = 4.0
 
-# Theme palette tokens
+# Theme palette tokens (high-contrast: slate space vs neon coral sketch vs charcoal track)
 COLOR_CANVAS_BG = "#0B0F19"
 COLOR_GRID_LINE = "#1F2937"
-COLOR_SPACE_STROKE = "#00E5FF"
-COLOR_SPACE_FILL = "#0EA5E9"
-COLOR_SKETCH_STROKE = "#00E5FF"
+COLOR_SPACE_STROKE = "#64748B"
+COLOR_SPACE_FILL = "#64748B"
+COLOR_SKETCH_STROKE = "#FF5722"
 COLOR_SKETCH_WARNING = "#F59E0B"
-COLOR_NODE_FILL = "#00E5FF"
-COLOR_NODE_SELECTED = "#F59E0B"
+COLOR_NODE_FILL = "#FF5722"
+COLOR_NODE_SELECTED = "#FACC15"
 COLOR_TANGENT_LINE = "#94A3B8"
-COLOR_TRACK_ROADBED = "#1F2937"
+COLOR_TRACK_ROADBED = "#1E293B"
 COLOR_TRACK_BORDER = "#64748B"
 COLOR_TRACK_OVERPASS_BORDER = "#F59E0B"
 COLOR_TRACK_OVERPASS_FILL = "#453315"
@@ -84,7 +84,54 @@ TOOL_CALIBRATE = "calibrate"
 
 SKETCH_STROKE_WIDTH_PX = 3.5
 ENDPOINT_SNAP_THRESHOLD_PX = 15.0
+AUTO_CLOSE_SNAP_MM = 25.0
 BOW_STRAIGHT_EPS_MM = 1.0
+
+
+def _deduplicate_points(
+    points: Sequence[tuple[float, float]],
+    min_dist_mm: float = 8.0,
+) -> list[tuple[float, float]]:
+    """Remove consecutive micro-jitter points closer than ``min_dist_mm``."""
+    if not points:
+        return []
+    out: list[tuple[float, float]] = [points[0]]
+    for pt in points[1:]:
+        if math.hypot(pt[0] - out[-1][0], pt[1] - out[-1][1]) >= min_dist_mm:
+            out.append(pt)
+    if len(points) > 1 and out[-1] != points[-1]:
+        out.append(points[-1])
+    return out
+
+
+def _rdp_simplify(
+    points: Sequence[tuple[float, float]],
+    epsilon_mm: float = 14.0,
+) -> list[tuple[float, float]]:
+    """Ramer-Douglas-Peucker polyline simplification preserving organic curve shape."""
+    if len(points) <= 2:
+        return list(points)
+    start = points[0]
+    end = points[-1]
+    dx = end[0] - start[0]
+    dy = end[1] - start[1]
+    seg_len = math.hypot(dx, dy)
+    max_dist = -1.0
+    max_idx = 0
+    for i in range(1, len(points) - 1):
+        px, py = points[i]
+        if seg_len <= 1e-9:
+            d = math.hypot(px - start[0], py - start[1])
+        else:
+            d = abs(dy * px - dx * py + end[0] * start[1] - end[1] * start[0]) / seg_len
+        if d > max_dist:
+            max_dist = d
+            max_idx = i
+    if max_dist > epsilon_mm:
+        left = _rdp_simplify(points[: max_idx + 1], epsilon_mm)
+        right = _rdp_simplify(points[max_idx:], epsilon_mm)
+        return left[:-1] + right
+    return [start, end]
 
 
 @dataclass(frozen=True)
@@ -236,8 +283,8 @@ class SpaceUnderlayItem(QGraphicsItemGroup):
         self._data = data
 
         fill_color = QColor(COLOR_SPACE_FILL)
-        fill_color.setAlpha(28)
-        stroke_pen = QPen(QColor(COLOR_SPACE_STROKE), 3.0)
+        fill_color.setAlpha(20)
+        stroke_pen = QPen(QColor(COLOR_SPACE_STROKE), 1.5, Qt.PenStyle.DashLine)
         stroke_pen.setCosmetic(True)
 
         for poly_pts in data.outer_polygons:
@@ -1386,6 +1433,12 @@ class SketcherCanvas(QGraphicsView):
         """Purge only Z-Layer 3 fitted track pieces without altering sketch or space layers."""
         self.track_layer.clear_pieces()
 
+    def clear_drawn_lines(self) -> None:
+        """Purge only Z-Layer 2 hand-drawn strokes without altering track, space, or backdrop."""
+        self._drawing_active = False
+        self._rubberband_line.setVisible(False)
+        self.sketch_layer.clear_sketch()
+
     def find_snap_endpoint(
         self,
         scene_pos: tuple[float, float],
@@ -1677,94 +1730,15 @@ class SketcherCanvas(QGraphicsView):
             super().mousePressEvent(event)
             return
 
-        # Spaces-style click-to-point drafting in Draw Mode (TOOL_PEN)
+        # Fluid freehand drawing in Draw Mode (TOOL_PEN): press+drag captures continuous stroke;
+        # single click without drag places/closes precision anchor points cleanly.
         if event.button() == Qt.MouseButton.LeftButton and self._active_tool == TOOL_PEN:
             px, py = float(scene_pos.x()), float(scene_pos.y())
-            before_nodes = self.sketch_layer.nodes
-            before_closed = self.sketch_layer.is_closed
-            snap = self.find_snap_endpoint((px, py))
-
-            if not self._drawing_active:
-                # Continuing from an open endpoint handle?
-                if snap is not None and not before_closed:
-                    snap_idx, snap_pt = snap
-                    self._drawing_active = True
-                    self._draw_from_start = snap_idx == 0
-                    self._rubberband_line.setLine(snap_pt[0], snap_pt[1], px, py)
-                    self._rubberband_line.setVisible(True)
-                    event.accept()
-                    return
-                # Starting a fresh stroke (or placing P0)
-                nodes = (
-                    [(px, py)] if before_closed or not before_nodes else [*before_nodes, (px, py)]
-                )
-                self.sketch_layer.set_nodes(nodes, closed=False, smooth=False)
-                self.undo_stack.push(
-                    _SketchSnapshotCommand(
-                        self.sketch_layer,
-                        before_nodes,
-                        before_closed,
-                        nodes,
-                        False,
-                        smooth=False,
-                        description="Place Anchor Node",
-                    )
-                )
-                self._drawing_active = True
-                self._draw_from_start = False
-                self._rubberband_line.setLine(px, py, px, py)
-                self._rubberband_line.setVisible(True)
-                self.node_released.emit()
-                event.accept()
-                return
-
-            # Active drawing sequence: check if clicking back onto closing endpoint
-            if snap is not None and len(before_nodes) >= 3 and not before_closed:
-                snap_idx, _ = snap
-                closes_loop = (snap_idx == 0 and not self._draw_from_start) or (
-                    snap_idx == len(before_nodes) - 1 and self._draw_from_start
-                )
-                if closes_loop:
-                    self.sketch_layer.set_nodes(before_nodes, closed=True, smooth=False)
-                    self.undo_stack.push(
-                        _SketchSnapshotCommand(
-                            self.sketch_layer,
-                            before_nodes,
-                            before_closed,
-                            before_nodes,
-                            True,
-                            smooth=False,
-                            description="Close Track Loop",
-                        )
-                    )
-                    self._drawing_active = False
-                    self._rubberband_line.setVisible(False)
-                    self._snap_indicator.setVisible(False)
-                    self.node_released.emit()
-                    event.accept()
-                    return
-
-            # Append or prepend next straight segment vertex
-            nodes = list(before_nodes)
-            if self._draw_from_start:
-                nodes.insert(0, (px, py))
-            else:
-                nodes.append((px, py))
-            self.sketch_layer.set_nodes(nodes, closed=False, smooth=False)
-            self.undo_stack.push(
-                _SketchSnapshotCommand(
-                    self.sketch_layer,
-                    before_nodes,
-                    before_closed,
-                    nodes,
-                    False,
-                    smooth=False,
-                    description="Add Track Segment",
-                )
-            )
-            self._rubberband_line.setLine(px, py, px, py)
-            self._rubberband_line.setVisible(True)
-            self.node_released.emit()
+            self._freehand_active = True
+            self._extending_existing = False
+            self._extending_from_start = False
+            self._freehand_before = (self.sketch_layer.nodes, self.sketch_layer.is_closed)
+            self._freehand_raw = [(px, py)]
             event.accept()
             return
 
@@ -1822,7 +1796,7 @@ class SketcherCanvas(QGraphicsView):
             event.accept()
             return
 
-        if self._freehand_active and self._active_tool == TOOL_FREEHAND:
+        if self._freehand_active and self._active_tool in {TOOL_FREEHAND, TOOL_PEN}:
             scene_pos = self.mapToScene(event.position().toPoint())
             pt = (float(scene_pos.x()), float(scene_pos.y()))
             if (
@@ -1831,16 +1805,29 @@ class SketcherCanvas(QGraphicsView):
                     pt[0] - self._freehand_raw[-1][0],
                     pt[1] - self._freehand_raw[-1][1],
                 )
-                >= 15.0
+                >= 6.0
             ):
                 self._freehand_raw.append(pt)
                 preview_nodes = self._merge_extended_stroke(self._freehand_raw)
                 self.sketch_layer.set_nodes(
                     preview_nodes,
                     closed=False,
-                    smooth=True,
+                    smooth=False,
                     notify=False,
                 )
+                # Show snap-glow indicator when approaching stroke start point (<= 25 mm)
+                if (
+                    len(self._freehand_raw) >= 4
+                    and math.hypot(
+                        pt[0] - self._freehand_raw[0][0],
+                        pt[1] - self._freehand_raw[0][1],
+                    )
+                    <= AUTO_CLOSE_SNAP_MM
+                ):
+                    self._snap_indicator.setPos(self._freehand_raw[0][0], self._freehand_raw[0][1])
+                    self._snap_indicator.setVisible(True)
+                else:
+                    self._snap_indicator.setVisible(False)
             event.accept()
             return
 
@@ -1923,17 +1910,26 @@ class SketcherCanvas(QGraphicsView):
                     self.node_released.emit()
                 self._extending_existing = False
             elif len(self._freehand_raw) >= 3:
-                # Subsample freehand stroke into clean editable spline nodes
-                stride = max(1, len(self._freehand_raw) // 20)
-                simplified = self._freehand_raw[::stride]
-                if len(simplified) < 3:
-                    simplified = self._freehand_raw
+                # 1. Distance deduplication -> 2. RDP simplification -> 3. Catmull-Rom spline
+                deduped = _deduplicate_points(self._freehand_raw, min_dist_mm=8.0)
                 end_dist = math.hypot(
-                    simplified[-1][0] - simplified[0][0],
-                    simplified[-1][1] - simplified[0][1],
+                    deduped[-1][0] - deduped[0][0],
+                    deduped[-1][1] - deduped[0][1],
                 )
-                is_closed = end_dist <= 150.0 or len(simplified) >= 6
+                is_closed = end_dist <= AUTO_CLOSE_SNAP_MM
+                if is_closed and len(deduped) > 3:
+                    # Drop redundant closing tail vertex before RDP so closed spline is seamless
+                    simplified = _rdp_simplify(deduped[:-1], epsilon_mm=14.0)
+                else:
+                    simplified = _rdp_simplify(deduped, epsilon_mm=14.0)
+                if len(simplified) < 3:
+                    simplified = deduped
                 self.sketch_layer.set_nodes(simplified, closed=is_closed, smooth=True)
+                if is_closed:
+                    self._snap_indicator.setPos(simplified[0][0], simplified[0][1])
+                    self._snap_indicator.setVisible(True)
+                else:
+                    self._snap_indicator.setVisible(False)
                 self.undo_stack.push(
                     _SketchSnapshotCommand(
                         self.sketch_layer,
@@ -1942,27 +1938,46 @@ class SketcherCanvas(QGraphicsView):
                         simplified,
                         is_closed,
                         smooth=True,
-                        description="Draw Track Loop",
+                        description="Draw Freehand Track",
                     )
                 )
                 self.node_released.emit()
             elif len(self._freehand_raw) == 1 and self._active_tool == TOOL_PEN:
-                # Single click in Pen mode places a linear/Bézier anchor point
+                # Single click without drag places/closes precision anchor points cleanly
                 pt = self._freehand_raw[0]
-                nodes = list(self._freehand_before[0])
-                nodes.append(pt)
-                self.sketch_layer.set_nodes(nodes, closed=False, smooth=True)
-                self.undo_stack.push(
-                    _SketchSnapshotCommand(
-                        self.sketch_layer,
-                        self._freehand_before[0],
-                        self._freehand_before[1],
-                        nodes,
-                        False,
-                        smooth=True,
-                        description="Add Anchor Point",
+                before_nodes, before_closed = self._freehand_before
+                snap = self.find_snap_endpoint(pt)
+                if snap is not None and len(before_nodes) >= 3 and not before_closed:
+                    self.sketch_layer.set_nodes(before_nodes, closed=True, smooth=False)
+                    self._drawing_active = False
+                    self._rubberband_line.setVisible(False)
+                    self._snap_indicator.setVisible(False)
+                    self.undo_stack.push(
+                        _SketchSnapshotCommand(
+                            self.sketch_layer,
+                            before_nodes,
+                            before_closed,
+                            before_nodes,
+                            True,
+                            smooth=False,
+                            description="Close Track Loop",
+                        )
                     )
-                )
+                else:
+                    nodes = [pt] if before_closed or not before_nodes else [*before_nodes, pt]
+                    self.sketch_layer.set_nodes(nodes, closed=False, smooth=False)
+                    self._drawing_active = True
+                    self.undo_stack.push(
+                        _SketchSnapshotCommand(
+                            self.sketch_layer,
+                            before_nodes,
+                            before_closed,
+                            nodes,
+                            False,
+                            smooth=False,
+                            description="Add Anchor Point",
+                        )
+                    )
                 self.node_released.emit()
             self._freehand_raw.clear()
             event.accept()

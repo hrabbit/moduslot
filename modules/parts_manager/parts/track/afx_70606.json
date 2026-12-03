@@ -3,6 +3,7 @@
   "part_number": "AFX-70606",
   "name": "6\" Radius Turn 45\u00b0 (1/8 Circle)",
   "brand": "Tomy AFX",
+  "system_id": "afx_ho_164",
   "scales": [
     "1:64"
   ],
@@ -280,14 +281,7 @@
     ],
     "width_mm": 76.2,
     "length_mm": 104.733,
-    "thickness_mm": 5.0,
-    "sweep_angle_deg": 45.0,
-    "finish": {
-      "material": "ABS-Polymer",
-      "color_hex": "#1E222A",
-      "texture": "textured_ho_asphalt",
-      "grip_coefficient": 0.86
-    }
+    "sweep_angle_deg": 45.0
   },
   "ports": [
     {
@@ -374,12 +368,6 @@
         "start_angle_deg": 0.0,
         "sweep_angle_deg": 45.0
       },
-      "profile": {
-        "slot_width_mm": 1.6,
-        "slot_depth_mm": 4.0,
-        "rail_inset_mm": 6.35,
-        "rail_width_mm": 0.8
-      },
       "bidirectional": true
     },
     {
@@ -395,12 +383,6 @@
         "radius": 152.4,
         "start_angle_deg": 0.0,
         "sweep_angle_deg": 45.0
-      },
-      "profile": {
-        "slot_width_mm": 1.6,
-        "slot_depth_mm": 4.0,
-        "rail_inset_mm": 6.35,
-        "rail_width_mm": 0.8
       },
       "bidirectional": true
     }

@@ -35,7 +35,7 @@ def test_catalog_tree_contains_exact_registered_brands_and_nests_carrera_go(
         for i in range(view.catalog_tree.topLevelItemCount())
     ]
     assert top_level_names == registered_brand_names
-    assert top_level_names == ["Carrera", "Scalextric"]
+    assert top_level_names == ["Carrera", "Scalextric", "Tomy AFX"]
     assert "Carrera GO!!!" not in top_level_names
 
     # Verify Carrera root node styling and child Tier 2 systems

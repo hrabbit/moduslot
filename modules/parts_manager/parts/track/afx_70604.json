@@ -3,6 +3,7 @@
   "part_number": "AFX-70604",
   "name": "3\" Straight (76.2 mm)",
   "brand": "Tomy AFX",
+  "system_id": "afx_ho_164",
   "scales": [
     "1:64"
   ],
@@ -32,14 +33,7 @@
     ],
     "width_mm": 76.2,
     "length_mm": 76.2,
-    "thickness_mm": 5.0,
-    "sweep_angle_deg": null,
-    "finish": {
-      "material": "ABS-Polymer",
-      "color_hex": "#1E222A",
-      "texture": "textured_ho_asphalt",
-      "grip_coefficient": 0.86
-    }
+    "sweep_angle_deg": null
   },
   "ports": [
     {
@@ -127,12 +121,6 @@
           "y": 76.2
         }
       },
-      "profile": {
-        "slot_width_mm": 1.6,
-        "slot_depth_mm": 4.0,
-        "rail_inset_mm": 6.35,
-        "rail_width_mm": 0.8
-      },
       "bidirectional": true
     },
     {
@@ -149,12 +137,6 @@
           "x": 57.15,
           "y": 76.2
         }
-      },
-      "profile": {
-        "slot_width_mm": 1.6,
-        "slot_depth_mm": 4.0,
-        "rail_inset_mm": 6.35,
-        "rail_width_mm": 0.8
       },
       "bidirectional": true
     }

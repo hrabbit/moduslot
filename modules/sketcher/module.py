@@ -174,7 +174,14 @@ class SketcherModule(BaseModule):
         panel = self.properties_widget
         if panel is None:
             return ("", None)
-        return ("Inverse Discretizer", panel)
+        return ("Track Generator", panel)
+
+    @override
+    def get_menu_items(self) -> dict[str, list[QAction]]:
+        """Contribute ``File -> New Sketch`` (Ctrl+N) to the main menu bar."""
+        if not isinstance(self._view, SketcherView):
+            return {}
+        return {"File": [self._view.action_new_sketch]}
 
     def get_ribbon_groups(self) -> list[dict[str, object]]:
         """Return structured Ribbon groups for Track System, Drawing Tools, and Viewport."""
@@ -184,6 +191,7 @@ class SketcherModule(BaseModule):
             {
                 "title": "Track System",
                 "actions": [
+                    self._view.action_new_sketch,
                     self._view.brand_combo,
                     self._view.system_combo,
                     self._view.space_combo,
@@ -195,6 +203,7 @@ class SketcherModule(BaseModule):
                     self._view.action_pen,
                     self._view.action_eraser,
                     self._view.action_pan,
+                    self._view.action_clear_lines,
                     self._view.action_clear_track,
                 ],
             },
@@ -213,6 +222,8 @@ class SketcherModule(BaseModule):
             return []
         self._view.refresh_spaces_selector()
         return [
+            self._view.action_new_sketch,
+            make_toolbar_separator(self._view),
             self._view.brand_combo,
             self._view.system_combo,
             self._view.space_combo,
@@ -220,6 +231,8 @@ class SketcherModule(BaseModule):
             self._view.action_pen,
             self._view.action_eraser,
             self._view.action_pan,
+            make_toolbar_separator(self._view),
+            self._view.action_clear_lines,
             self._view.action_clear_track,
             make_toolbar_separator(self._view),
             self._view.viewport_nav_widget,

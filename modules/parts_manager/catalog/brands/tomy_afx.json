@@ -1,0 +1,17 @@
+{
+  "schema_version": "2.5",
+  "brand_id": "afx",
+  "name": "Tomy AFX",
+  "company_name": "Racemasters / TOMY International",
+  "trademarks": [
+    "AFX",
+    "Tomy AFX",
+    "Mega G+"
+  ],
+  "headquarters": "Santa Rosa, California, USA",
+  "website": "https://afxracing.com",
+  "ui_presentation": {
+    "brand_color_primary": "#E11D48",
+    "brand_color_secondary": "#FACC15"
+  }
+}
