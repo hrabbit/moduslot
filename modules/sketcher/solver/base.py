@@ -733,6 +733,24 @@ def build_bom(pieces: Sequence[FittedPiece]) -> list[BomItem]:
     ]
 
 
+def compute_angular_quantum(curves: Sequence[CatalogPartSpec]) -> float:
+    """Return the GCD (degrees) of all available curve sweep angles in ``curves``.
+
+    Examples:
+    - Carrera 124/132 (15°, 30°, 60°) -> 15.0°
+    - Scalextric Sport (22.5°, 45°, 90°) -> 22.5°
+    - Tomy AFX HO (45°, 90°) -> 45.0°
+    """
+    tenths = [
+        round(float(c.sweep_angle_deg) * 10.0)
+        for c in curves
+        if c.sweep_angle_deg is not None and c.sweep_angle_deg >= 1.0
+    ]
+    if not tenths:
+        return 45.0
+    return math.gcd(*tenths) / 10.0
+
+
 class BaseSolver(abc.ABC):
     """Abstract base contract for Sketcher modular track solvers."""
 
@@ -745,6 +763,21 @@ class BaseSolver(abc.ABC):
     ) -> None:
         self.max_gap_mm = max(0.5, float(max_gap_mm))
         self.max_angle_deg = max(0.5, float(max_angle_deg))
+        self.angular_quantum: float = 45.0
+
+    def detect_angular_quantum(
+        self,
+        system_id: str,
+        parts_engine: Any = None,
+        raw_parts: Sequence[dict[str, Any]] | None = None,
+    ) -> float:
+        """Query 2-lane catalog curves for ``system_id`` and store ``self.angular_quantum``."""
+        specs = extract_2lane_catalog_parts(
+            system_id, parts_engine=parts_engine, raw_parts=raw_parts
+        )
+        curves = [s for s in specs if not s.is_straight and s.sweep_angle_deg is not None]
+        self.angular_quantum = compute_angular_quantum(curves)
+        return self.angular_quantum
 
     @abc.abstractmethod
     def solve(
@@ -865,7 +898,7 @@ class SolverWorker(QThread):
         self._space_underlay_path = space_underlay_path
 
     def run(self) -> None:
-        """Execute solver off the GUI thread and emit progress and final ``SolverResult``."""
+        """Execute solver off the GUI thread and enforce terminal closure gate before emitting."""
         try:
             result = self._solver.solve(
                 stroke_points=self._stroke_points,
@@ -873,7 +906,24 @@ class SolverWorker(QThread):
                 parts_engine=self._parts_engine,
                 progress_callback=lambda pct, msg: self.progress_changed.emit(pct, msg),
             )
-            if result.success and result.is_closed:
+            # Terminal Closure Gate: never emit a track with gap > max_gap or angle > max_angle
+            gate_gap = min(DEFAULT_MAX_GAP_MM, self._solver.max_gap_mm)
+            gate_ang = min(DEFAULT_MAX_ANGLE_DEG, self._solver.max_angle_deg)
+            if result.success and (
+                not result.is_closed
+                or result.gap_mm > gate_gap
+                or result.angle_deflection_deg > gate_ang
+            ):
+                result.success = False
+                result.is_closed = False
+                result.pieces = []
+                result.bom = []
+                result.track_set = None
+                result.failure_reason = (
+                    f"⚠️ Terminal closure gate rejected open circuit "
+                    f"(Δd = {result.gap_mm:.1f} mm, Δθ = {result.angle_deflection_deg:.1f}°)."
+                )
+            elif result.success and result.is_closed:
                 result.track_set = result.to_track_set_dict(
                     space_underlay_path=self._space_underlay_path,
                 )

@@ -11,6 +11,7 @@ from modules.sketcher.solver.base import (
     FittedPiece,
     SolverResult,
     SolverWorker,
+    compute_angular_quantum,
     extract_2lane_catalog_parts,
 )
 from modules.sketcher.solver.continuous import ContinuousChainSolver
@@ -42,6 +43,7 @@ __all__ = [
     "SectionalSolver",
     "SolverResult",
     "SolverWorker",
+    "compute_angular_quantum",
     "create_solver",
     "extract_2lane_catalog_parts",
 ]
