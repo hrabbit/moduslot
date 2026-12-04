@@ -1,0 +1,72 @@
+{
+  "entity_type": "track_set",
+  "schema_version": "2026-11-r1-draft.wip.1",
+  "set_number": "AFX-9117",
+  "name": "Big Block Battlers",
+  "brand": "Tomy AFX",
+  "system_id": "afx_ho_164",
+  "scales": [
+    "1:64"
+  ],
+  "system_types": [
+    "analogue"
+  ],
+  "description": "AFX 2005 2-lane 40 running feet (12.19 m) multi-level muscle car raceway with squeeze track and lap counter.",
+  "inventory": [
+    {
+      "part_number": "AFX-8627",
+      "quantity": 1,
+      "description": "15\" Terminal Track"
+    },
+    {
+      "part_number": "AFX-8646",
+      "quantity": 1,
+      "description": "15\" Mechanical Lap Counter"
+    },
+    {
+      "part_number": "AFX-8621",
+      "quantity": 12,
+      "description": "15\" Straight Track"
+    },
+    {
+      "part_number": "AFX-8622",
+      "quantity": 6,
+      "description": "9\" Straight Track"
+    },
+    {
+      "part_number": "AFX-8641",
+      "quantity": 4,
+      "description": "6\" Straight Track"
+    },
+    {
+      "part_number": "AFX-8625",
+      "quantity": 2,
+      "description": "9\" Squeeze Track"
+    },
+    {
+      "part_number": "AFX-8655",
+      "quantity": 2,
+      "description": "9\" Criss-Cross / Crossover Track"
+    },
+    {
+      "part_number": "AFX-8624",
+      "quantity": 8,
+      "description": "9\" 1/8 Curve (45\u00b0)"
+    },
+    {
+      "part_number": "AFX-8642",
+      "quantity": 8,
+      "description": "12\" 1/8 Curve (45\u00b0)"
+    }
+  ],
+  "layouts": [
+    {
+      "name": "Big Block Battlers Multi-Level Circuit",
+      "footprint_length_mm": 2134.0,
+      "footprint_width_mm": 1067.0,
+      "running_length_mm": 12192.0,
+      "description": "2-lane 40 ft multi-level circuit with squeeze passing zone, crossover, and lap counter.",
+      "connections": []
+    }
+  ]
+}

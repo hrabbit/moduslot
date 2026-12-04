@@ -342,9 +342,21 @@ class ContinuousChainSolver(BaseSolver):
             return cur_plan
 
         curves_by_sweep: dict[float, list[CatalogPartSpec]] = {}
+        seen_curve_geom: set[tuple[float, float]] = set()
         for c in curves:
             if c.sweep_angle_deg is not None:
-                curves_by_sweep.setdefault(round(c.sweep_angle_deg, 1), []).append(c)
+                c_key = (round(c.radius_mm or 0.0, 1), round(c.sweep_angle_deg, 1))
+                if c_key not in seen_curve_geom:
+                    seen_curve_geom.add(c_key)
+                    curves_by_sweep.setdefault(round(c.sweep_angle_deg, 1), []).append(c)
+
+        unique_straights: list[CatalogPartSpec] = []
+        seen_straight_len: set[float] = set()
+        for st in straights:
+            st_len = round(st.length_mm, 1)
+            if st_len not in seen_straight_len:
+                seen_straight_len.add(st_len)
+                unique_straights.append(st)
 
         beam_plans: list[tuple[float, list[tuple[CatalogPartSpec, bool]]]] = [(cur_gap, cur_plan)]
         for _round in range(4):
@@ -356,8 +368,9 @@ class ContinuousChainSolver(BaseSolver):
                 for idx, (sp, fl) in enumerate(plan_i):
                     if sp.is_straight or sp.sweep_angle_deg is None:
                         continue
+                    sp_rad = round(sp.radius_mm or 0.0, 1)
                     for alt in curves_by_sweep.get(round(sp.sweep_angle_deg, 1), []):
-                        if alt.part_number == sp.part_number:
+                        if round(alt.radius_mm or 0.0, 1) == sp_rad:
                             continue
                         cand = list(plan_i)
                         cand[idx] = (alt, fl)
@@ -371,8 +384,9 @@ class ContinuousChainSolver(BaseSolver):
                 for idx, (sp, _fl) in enumerate(plan_i):
                     if not sp.is_straight:
                         continue
-                    for alt_st in straights:
-                        if alt_st.part_number == sp.part_number:
+                    sp_len = round(sp.length_mm, 1)
+                    for alt_st in unique_straights:
+                        if round(alt_st.length_mm, 1) == sp_len:
                             continue
                         cand = list(plan_i)
                         cand[idx] = (alt_st, False)
@@ -391,9 +405,18 @@ class ContinuousChainSolver(BaseSolver):
 
             candidates_next.sort(key=lambda item: item[0])
             dedup: list[tuple[float, list[tuple[CatalogPartSpec, bool]]]] = []
-            seen: set[tuple[tuple[str, bool], ...]] = set()
+            seen: set[tuple[tuple[bool, float, float, float, bool], ...]] = set()
             for g, pl in candidates_next:
-                sig = tuple((sp.part_number, fl) for sp, fl in pl)
+                sig = tuple(
+                    (
+                        sp.is_straight,
+                        round(sp.length_mm, 1),
+                        round(sp.radius_mm or 0.0, 1),
+                        round(sp.sweep_angle_deg or 0.0, 1),
+                        fl,
+                    )
+                    for sp, fl in pl
+                )
                 if sig not in seen:
                     seen.add(sig)
                     dedup.append((g, pl))

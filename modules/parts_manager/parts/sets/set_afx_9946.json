@@ -1,0 +1,57 @@
+{
+  "entity_type": "track_set",
+  "schema_version": "2026-11-r1-draft.wip.1",
+  "set_number": "AFX-9946",
+  "name": "Super Coupes",
+  "brand": "Tomy AFX",
+  "system_id": "afx_ho_164",
+  "scales": [
+    "1:64"
+  ],
+  "system_types": [
+    "analogue"
+  ],
+  "description": "AFX 2005 2-lane 12.8 running feet (3.90 m) set featuring parabolic hairpin turns and lap counter.",
+  "inventory": [
+    {
+      "part_number": "AFX-8627",
+      "quantity": 1,
+      "description": "15\" Terminal Track"
+    },
+    {
+      "part_number": "AFX-8646",
+      "quantity": 1,
+      "description": "15\" Mechanical Lap Counter"
+    },
+    {
+      "part_number": "AFX-8621",
+      "quantity": 4,
+      "description": "15\" Straight Track"
+    },
+    {
+      "part_number": "AFX-8622",
+      "quantity": 2,
+      "description": "9\" Straight Track"
+    },
+    {
+      "part_number": "AFX-8992",
+      "quantity": 2,
+      "description": "3\" Hairpin Curve (180\u00b0)"
+    },
+    {
+      "part_number": "AFX-8624",
+      "quantity": 4,
+      "description": "9\" 1/8 Curve (45\u00b0)"
+    }
+  ],
+  "layouts": [
+    {
+      "name": "Super Coupes Hairpin Circuit",
+      "footprint_length_mm": 1524.0,
+      "footprint_width_mm": 762.0,
+      "running_length_mm": 3901.4,
+      "description": "2-lane 12.8 ft circuit with tight 3\" parabolic hairpin turns and mechanical lap counter.",
+      "connections": []
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "entity_type": "track_set",
+  "schema_version": "2026-11-r1-draft.wip.1",
+  "set_number": "AFX-9111",
+  "name": "Infinity",
+  "brand": "Tomy AFX",
+  "system_id": "afx_ho_164",
+  "scales": [
+    "1:64"
+  ],
+  "system_types": [
+    "analogue"
+  ],
+  "description": "AFX 2005 2-lane 8.5 running feet (2.59 m) classic figure-8 overpass bridge starter set.",
+  "inventory": [
+    {
+      "part_number": "AFX-8627",
+      "quantity": 1,
+      "description": "15\" Terminal Track"
+    },
+    {
+      "part_number": "AFX-8621",
+      "quantity": 3,
+      "description": "15\" Straight Track"
+    },
+    {
+      "part_number": "AFX-8623",
+      "quantity": 6,
+      "description": "9\" 1/4 Curve (90\u00b0)"
+    }
+  ],
+  "layouts": [
+    {
+      "name": "Infinity Figure-8 Overpass",
+      "footprint_length_mm": 1372.0,
+      "footprint_width_mm": 610.0,
+      "running_length_mm": 2590.8,
+      "description": "Classic 8.5 ft figure-8 circuit with elevated bridge crossover.",
+      "connections": []
+    }
+  ]
+}

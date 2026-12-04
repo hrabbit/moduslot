@@ -1,0 +1,212 @@
+{
+  "schema_version": "2026-11-r1-draft.wip.1",
+  "part_number": "AFX-8625",
+  "name": "9\" Squeeze Track (228.6 mm)",
+  "brand": "Tomy AFX",
+  "system_id": "afx_ho_164",
+  "scales": [
+    "1:64"
+  ],
+  "system_types": [
+    "analogue"
+  ],
+  "category": "Chicane",
+  "description": "Tomy AFX 2005 catalog 9\" (228.6 mm) squeeze track narrowing lane spacing to force single-file passing.",
+  "surface": {
+    "boundary_polygon": [
+      {
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "x": 76.2,
+        "y": 0.0
+      },
+      {
+        "x": 76.2,
+        "y": 228.6
+      },
+      {
+        "x": 0.0,
+        "y": 228.6
+      }
+    ],
+    "width_mm": 76.2,
+    "length_mm": 228.6,
+    "sweep_angle_deg": null
+  },
+  "ports": [
+    {
+      "port_id": "PORT_A",
+      "position": {
+        "x": 38.1,
+        "y": 0.0
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": -1.0
+      },
+      "width_mm": 76.2,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_A_L0",
+          "lane_index": 0,
+          "position": {
+            "x": 19.05,
+            "y": 0.0
+          },
+          "polarity": "standard"
+        },
+        {
+          "terminal_id": "PORT_A_L1",
+          "lane_index": 1,
+          "position": {
+            "x": 57.15,
+            "y": 0.0
+          },
+          "polarity": "standard"
+        }
+      ]
+    },
+    {
+      "port_id": "PORT_B",
+      "position": {
+        "x": 38.1,
+        "y": 228.6
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": 1.0
+      },
+      "width_mm": 76.2,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_B_L0",
+          "lane_index": 0,
+          "position": {
+            "x": 19.05,
+            "y": 228.6
+          },
+          "polarity": "standard"
+        },
+        {
+          "terminal_id": "PORT_B_L1",
+          "lane_index": 1,
+          "position": {
+            "x": 57.15,
+            "y": 228.6
+          },
+          "polarity": "standard"
+        }
+      ]
+    }
+  ],
+  "slots": [
+    {
+      "slot_id": "SLOT_SQUEEZE_L0",
+      "start_terminal_id": "PORT_A_L0",
+      "end_terminal_id": "PORT_B_L0",
+      "geometry": {
+        "type": "composite",
+        "segments": [
+          {
+            "type": "cubic_bezier",
+            "p0": {
+              "x": 19.05,
+              "y": 0.0
+            },
+            "p1": {
+              "x": 19.05,
+              "y": 57.15
+            },
+            "p2": {
+              "x": 28.575,
+              "y": 57.15
+            },
+            "p3": {
+              "x": 28.575,
+              "y": 114.3
+            }
+          },
+          {
+            "type": "cubic_bezier",
+            "p0": {
+              "x": 28.575,
+              "y": 114.3
+            },
+            "p1": {
+              "x": 28.575,
+              "y": 171.45
+            },
+            "p2": {
+              "x": 19.05,
+              "y": 171.45
+            },
+            "p3": {
+              "x": 19.05,
+              "y": 228.6
+            }
+          }
+        ]
+      },
+      "bidirectional": true
+    },
+    {
+      "slot_id": "SLOT_SQUEEZE_L1",
+      "start_terminal_id": "PORT_A_L1",
+      "end_terminal_id": "PORT_B_L1",
+      "geometry": {
+        "type": "composite",
+        "segments": [
+          {
+            "type": "cubic_bezier",
+            "p0": {
+              "x": 57.15,
+              "y": 0.0
+            },
+            "p1": {
+              "x": 57.15,
+              "y": 57.15
+            },
+            "p2": {
+              "x": 47.625,
+              "y": 57.15
+            },
+            "p3": {
+              "x": 47.625,
+              "y": 114.3
+            }
+          },
+          {
+            "type": "cubic_bezier",
+            "p0": {
+              "x": 47.625,
+              "y": 114.3
+            },
+            "p1": {
+              "x": 47.625,
+              "y": 171.45
+            },
+            "p2": {
+              "x": 57.15,
+              "y": 171.45
+            },
+            "p3": {
+              "x": 57.15,
+              "y": 228.6
+            }
+          }
+        ]
+      },
+      "bidirectional": true
+    }
+  ],
+  "interaction": {
+    "sensors": [],
+    "switches": []
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "entity_type": "track_set",
+  "schema_version": "2026-11-r1-draft.wip.1",
+  "set_number": "AFX-9945",
+  "name": "4-Way Split",
+  "brand": "Tomy AFX",
+  "system_id": "afx_ho_164",
+  "scales": [
+    "1:64"
+  ],
+  "system_types": [
+    "analogue"
+  ],
+  "description": "AFX 2005 4-lane 36 running feet (10.97 m) multi-branch circuit set.",
+  "inventory": [
+    {
+      "part_number": "AFX-8627",
+      "quantity": 2,
+      "description": "15\" Terminal Track"
+    },
+    {
+      "part_number": "AFX-8621",
+      "quantity": 10,
+      "description": "15\" Straight Track"
+    },
+    {
+      "part_number": "AFX-8622",
+      "quantity": 6,
+      "description": "9\" Straight Track"
+    },
+    {
+      "part_number": "AFX-8656",
+      "quantity": 8,
+      "description": "6\" 1/8 Curve (45\u00b0)"
+    },
+    {
+      "part_number": "AFX-8624",
+      "quantity": 8,
+      "description": "9\" 1/8 Curve (45\u00b0)"
+    },
+    {
+      "part_number": "AFX-8642",
+      "quantity": 8,
+      "description": "12\" 1/8 Curve (45\u00b0)"
+    }
+  ],
+  "layouts": [
+    {
+      "name": "4-Way Split 4-Lane Circuit",
+      "footprint_length_mm": 2438.0,
+      "footprint_width_mm": 1219.0,
+      "running_length_mm": 10972.8,
+      "description": "4-lane 36 ft split-corridor raceway.",
+      "connections": []
+    }
+  ]
+}
