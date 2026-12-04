@@ -45,6 +45,7 @@ _ALLOWED_WIDTH_OVERRIDES: dict[str, dict[str, float]] = {
     },
     "afx_ho_164": {
         "AFX-70611": 228.6,  # 90-degree intersection footprint
+        "AFX-70614": 152.4,  # Monolithic dual-roadbed 15" hairpin turnaround (2 x 76.2 mm)
     },
 }
 

@@ -290,6 +290,65 @@ def _polyline_to_path(
     return path
 
 
+def _build_rumble_curb_segments(
+    part: dict[str, Any],
+    *,
+    num_segments: int = 12,
+) -> list[tuple[list[tuple[float, float]], str]]:
+    """Build alternating colored rumble-strip curb quads along an outer perimeter arc."""
+    surface = part.get("surface")
+    if not isinstance(surface, dict):
+        return []
+    curbs = surface.get("integrated_curbs")
+    if not isinstance(curbs, dict) or curbs.get("type") != "rumble_strip":
+        return []
+
+    center_raw = curbs.get("center")
+    if isinstance(center_raw, dict):
+        cx = float(center_raw.get("x", 0.0))
+        cy = float(center_raw.get("y", 0.0))
+    else:
+        cx = 0.0
+        cy = float(surface.get("straight_length_mm", 0.0))
+
+    outer_r = float(curbs.get("outer_radius_mm", surface.get("turn_radius_outer_mm", 0.0)))
+    width_mm = float(curbs.get("width_mm", 0.0))
+    if outer_r <= 0.0 or width_mm <= 0.0:
+        return []
+    inner_r = max(0.0, outer_r - width_mm)
+
+    start_deg = float(curbs.get("start_angle_deg", 0.0))
+    sweep_deg = float(curbs.get("sweep_angle_deg", curbs.get("span_angle_deg", 180.0)))
+    raw_colors = curbs.get("colors")
+    colors = (
+        [str(c) for c in raw_colors if str(c).strip()]
+        if isinstance(raw_colors, list) and raw_colors
+        else ["#EF4444", "#FFFFFF"]
+    )
+
+    segments: list[tuple[list[tuple[float, float]], str]] = []
+    sub_steps = 3
+    for idx in range(num_segments):
+        a0 = math.radians(start_deg + sweep_deg * idx / num_segments)
+        a1 = math.radians(start_deg + sweep_deg * (idx + 1) / num_segments)
+        outer_arc = [
+            (
+                cx + outer_r * math.cos(a0 + (a1 - a0) * k / sub_steps),
+                cy + outer_r * math.sin(a0 + (a1 - a0) * k / sub_steps),
+            )
+            for k in range(sub_steps + 1)
+        ]
+        inner_arc = [
+            (
+                cx + inner_r * math.cos(a1 - (a1 - a0) * k / sub_steps),
+                cy + inner_r * math.sin(a1 - (a1 - a0) * k / sub_steps),
+            )
+            for k in range(sub_steps + 1)
+        ]
+        segments.append((outer_arc + inner_arc, colors[idx % len(colors)]))
+    return segments
+
+
 class Blueprint2DCanvas(QWidget):
     """2D Technical CAD Schematic canvas matching Fig 1 of the Technical Blueprint."""
 
@@ -446,6 +505,9 @@ class Blueprint2DCanvas(QWidget):
         painter.setPen(QPen(pal.hull_outline, 2.0))
         painter.drawPolygon(qpoly)
 
+        # Layer 1b: Optional integrated safety rumble curbs along outer turnaround arc
+        self._draw_integrated_curbs_2d(painter, to_screen)
+
         # Layer 3: Conductor rails & dashed slot centerlines
         # Clear brush before stroking open paths so curved/Bézier paths never chord-fill.
         painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -564,6 +626,20 @@ class Blueprint2DCanvas(QWidget):
             "FIG 1. TOP-DOWN 2D TECHNICAL CAD SCHEMATIC (MM)",
         )
         painter.end()
+
+    def _draw_integrated_curbs_2d(
+        self,
+        painter: QPainter,
+        to_screen: Callable[[float, float], QPointF],
+    ) -> None:
+        """Render optional Layer 1 integrated rumble-strip curbs along an outer perimeter arc."""
+        if self._part is None:
+            return
+        for quad_xy, hex_color in _build_rumble_curb_segments(self._part):
+            qpoly = QPolygonF([to_screen(x, y) for x, y in quad_xy])
+            painter.setBrush(QBrush(QColor(hex_color)))
+            painter.setPen(QPen(self._palette.hull_outline, 0.8))
+            painter.drawPolygon(qpoly)
 
     def _draw_grid_and_axes(
         self,
@@ -880,6 +956,15 @@ class Blueprint3DCanvas(QWidget):
         painter.setBrush(QBrush(pal.roadbed_top_3d))
         painter.setPen(QPen(pal.hull_outline, 1.6))
         painter.drawPolygon(top_poly)
+
+        # 3b. Optional integrated safety rumble curbs on top face (Z = z_visual)
+        for quad_xy, hex_color in _build_rumble_curb_segments(self._part):
+            curb_poly = QPolygonF([project_pt(x, y, z_visual) for x, y in quad_xy])
+            curb_color = QColor(hex_color)
+            curb_color.setAlpha(220)
+            painter.setBrush(QBrush(curb_color))
+            painter.setPen(QPen(pal.hull_outline, 0.6))
+            painter.drawPolygon(curb_poly)
 
         # 4. Recessed slot depth floors, surface groove & extruded metallic rails
         # Clear brush before stroking open 3D paths so curved/Bézier slots never wash out.

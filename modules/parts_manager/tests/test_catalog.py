@@ -25,7 +25,7 @@ AFX_2005_PART_NUMBERS: tuple[str, ...] = (
     "AFX-8623",
     "AFX-8642",
     "AFX-8663",
-    "AFX-8992",
+    "AFX-70614",
     "AFX-8993",
     "AFX-8625",
     "AFX-8655",
@@ -65,7 +65,8 @@ def test_afx_2005_track_parts_load_and_pass_four_layer_validation(tmp_path: Path
         assert part["system_id"] == "afx_ho_164"
         assert part["scales"] == ["1:64"]
         assert part["system_types"] == ["analogue"]
-        assert pytest.approx(part["surface"]["width_mm"], abs=0.05) == 76.2
+        expected_width = 152.4 if part_number == "AFX-70614" else 76.2
+        assert pytest.approx(part["surface"]["width_mm"], abs=0.05) == expected_width
         assert isinstance(part.get("resolved_system"), dict)
         assert part["resolved_system"]["system_id"] == "afx_ho_164"
 
@@ -105,10 +106,11 @@ def test_afx_2005_geometry_and_specialty_features(tmp_path: Path) -> None:
         centerline_radius = sum(slot_radii) / len(slot_radii)
         assert pytest.approx(centerline_radius, abs=0.05) == radius_mm
 
-    # Hairpin 180 deg
-    hairpin = by_part_number["AFX-8992"]
+    # Hairpin 180 deg (monolithic dual-roadbed turnaround)
+    hairpin = by_part_number["AFX-70614"]
     assert hairpin["category"] == "Hairpin"
     assert pytest.approx(hairpin["surface"]["sweep_angle_deg"], abs=0.05) == 180.0
+    assert "8992" in hairpin.get("aliases", [])
 
     # Banked curves
     for pn in ("AFX-8628", "AFX-8991"):

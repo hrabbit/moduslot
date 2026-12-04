@@ -134,6 +134,9 @@ def _matches_filter(item: dict[str, Any], criteria: dict[str, Any]) -> bool:
             resolved_sys = item.get("resolved_system")
             if isinstance(resolved_sys, dict):
                 parts.append(str(resolved_sys.get("name", "")))
+            raw_aliases = item.get("aliases")
+            if isinstance(raw_aliases, list):
+                parts.extend(str(alias) for alias in raw_aliases if alias is not None)
             parts.extend(_item_scales(item))
             parts.extend(_item_systems(item))
             haystack = " ".join(parts).lower()
@@ -608,12 +611,15 @@ class PartsManagerEngine(BaseEngine):
             return [copy.deepcopy(part) for part in parts]
 
     def get_part(self, part_id: str) -> dict[str, Any] | None:
-        """Return a deep copy of the part definition for ``part_id``, or ``None``."""
+        """Return a deep copy of the part definition for ``part_id`` or alias, or ``None``."""
         with self._lock:
             if part_id in self._parts:
                 return copy.deepcopy(self._parts[part_id])
             for part in self._parts.values():
                 if part.get("part_number") == part_id or part.get("qualified_id") == part_id:
+                    return copy.deepcopy(part)
+                aliases = part.get("aliases")
+                if isinstance(aliases, list) and part_id in aliases:
                     return copy.deepcopy(part)
             return None
 

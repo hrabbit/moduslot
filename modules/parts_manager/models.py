@@ -412,6 +412,7 @@ class TrackPart:
     system_id: str | None = None
     is_assembly: bool = False
     description: str = ""
+    aliases: list[str] = field(default_factory=list)
     catalog_sku: str | None = None
     qualified_id: str | None = None
     surface: dict[str, Any] = field(default_factory=dict)
@@ -424,6 +425,20 @@ class TrackPart:
     def sku(self) -> str:
         """Return ``catalog_sku`` if set, otherwise ``part_number``."""
         return self.catalog_sku or self.part_number
+
+    def get_port_distance(self, port_a_id: str, port_b_id: str) -> float:
+        """Return Euclidean distance in mm between two Layer 2 port origins."""
+        by_id: dict[str, dict[str, Any]] = {
+            str(p.get("port_id", "")): p for p in self.ports if isinstance(p, dict)
+        }
+        if port_a_id not in by_id or port_b_id not in by_id:
+            msg = f"Unknown port_id in ({port_a_id!r}, {port_b_id!r}) for part {self.part_number!r}"
+            raise KeyError(msg)
+        pos_a = by_id[port_a_id].get("position", {})
+        pos_b = by_id[port_b_id].get("position", {})
+        dx = float(pos_a.get("x", 0.0)) - float(pos_b.get("x", 0.0))
+        dy = float(pos_a.get("y", 0.0)) - float(pos_b.get("y", 0.0))
+        return float((dx * dx + dy * dy) ** 0.5)
 
     @classmethod
     def from_dict(
@@ -505,6 +520,11 @@ class TrackPart:
             system_id=system_id,
             is_assembly=bool(data.get("is_assembly", False)),
             description=str(data.get("description", "")),
+            aliases=_dedupe_strings(
+                [str(a).strip() for a in data.get("aliases", []) if str(a).strip()]
+            )
+            if isinstance(data.get("aliases"), list)
+            else [],
             catalog_sku=(str(data["catalog_sku"]) if data.get("catalog_sku") is not None else None),
             qualified_id=(
                 str(data["qualified_id"]) if data.get("qualified_id") is not None else None
