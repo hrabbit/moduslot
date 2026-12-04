@@ -38,10 +38,10 @@ def test_afx_70614_port_distance_and_zero_void_geometry(tmp_path: Path) -> None:
     assert ports_by_id["PORT_A"]["width_mm"] == pytest.approx(76.2)
     assert ports_by_id["PORT_B"]["width_mm"] == pytest.approx(76.2)
 
-    # Monolithic body dimensions: 152.4 mm width (2 x 3" roadbeds), 457.2 mm length (15" + 3" cap)
+    # Monolithic body dimensions: 152.4 mm width (2 x 3" roadbeds), 228.6 mm length (6" + 3" cap)
     assert raw["surface"]["width_mm"] == pytest.approx(152.4)
-    assert raw["surface"]["length_mm"] == pytest.approx(457.2)
-    assert raw["surface"]["straight_length_mm"] == pytest.approx(381.0)
+    assert raw["surface"]["length_mm"] == pytest.approx(228.6)
+    assert raw["surface"]["straight_length_mm"] == pytest.approx(152.4)
     assert raw["surface"]["turn_radius_outer_mm"] == pytest.approx(76.2)
 
     # Missing port raises KeyError cleanly
@@ -50,7 +50,7 @@ def test_afx_70614_port_distance_and_zero_void_geometry(tmp_path: Path) -> None:
 
 
 def test_afx_70614_outer_and_inner_slot_turn_radii(tmp_path: Path) -> None:
-    """Outer slot loops at R=57.15 mm (2.25\") and inner slot loops at R=19.05 mm (0.75\")."""
+    """Outer slot loops at R=57.15 mm (2.25\") and inner slot loops at R=38.10 mm (1.5\")."""
     engine = _make_engine(tmp_path)
     raw = engine.get_part("AFX-70614")
     assert raw is not None
@@ -60,16 +60,16 @@ def test_afx_70614_outer_and_inner_slot_turn_radii(tmp_path: Path) -> None:
     inner_segs = slots_by_id["SLOT_INNER"]["geometry"]["segments"]
 
     assert len(outer_segs) == 3
-    assert len(inner_segs) == 3
+    assert len(inner_segs) == 5
 
     outer_arc = outer_segs[1]
-    inner_arc = inner_segs[1]
+    inner_arc = inner_segs[2]
     assert outer_arc["type"] == "arc"
     assert inner_arc["type"] == "arc"
-    assert outer_arc["center"] == {"x": 0.0, "y": 381.0}
-    assert inner_arc["center"] == {"x": 0.0, "y": 381.0}
+    assert outer_arc["center"] == {"x": 0.0, "y": 152.4}
+    assert inner_arc["center"] == {"x": 0.0, "y": 152.4}
     assert outer_arc["radius"] == pytest.approx(57.15, abs=1e-6)
-    assert inner_arc["radius"] == pytest.approx(19.05, abs=1e-6)
+    assert inner_arc["radius"] == pytest.approx(38.10, abs=1e-6)
 
 
 def test_afx_70614_catalog_search_and_alias_lookup(tmp_path: Path) -> None:
