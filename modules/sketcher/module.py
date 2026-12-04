@@ -187,10 +187,11 @@ class SketcherModule(BaseModule):
         return self.get_menu_items()
 
     @override
-    def get_dock_widget(self) -> QWidget | None:
-        if isinstance(self._view, SketcherView):
-            return self._view.get_dock_widget()
-        return None
+    def get_dock_panel(self) -> tuple[str, QWidget | None]:
+        """Return ``(panel_title, panel_widget)`` for the shell's shared right-hand dock."""
+        if isinstance(self._view, SketcherView) and shiboken6.isValid(self._view.properties_dock):
+            return ("Track Generator", self._view.properties_dock)
+        return ("", None)
 
     @override
     def get_preferences_widget(

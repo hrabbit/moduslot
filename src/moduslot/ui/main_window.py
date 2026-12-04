@@ -562,7 +562,7 @@ class MainWindow(QMainWindow):
         try:
             self._detach_custom_dock()
 
-            if custom_spec is not None:
+            if isinstance(custom_spec, tuple) and len(custom_spec) == 3:
                 previous = self.module_dock.widget()
                 if previous is not None:
                     previous.hide()
@@ -585,8 +585,20 @@ class MainWindow(QMainWindow):
                 custom_dock.setVisible(self._dock_visible)
                 return
 
-            if module is not None:
-                title, panel_widget = module.get_dock_panel()
+            if isinstance(custom_spec, QWidget):
+                title = custom_spec.windowTitle().strip() or "Properties"
+                panel_widget: QWidget | None = custom_spec
+            elif module is not None:
+                dock_info: object = (
+                    module.get_dock_panel() if hasattr(module, "get_dock_panel") else ("", None)
+                )
+                if isinstance(dock_info, tuple) and len(dock_info) == 2:
+                    title, panel_widget = dock_info
+                elif isinstance(dock_info, QWidget):
+                    title = dock_info.windowTitle().strip() or "Properties"
+                    panel_widget = dock_info
+                else:
+                    title, panel_widget = "", None
             else:
                 legacy_widget = view.get_dock_widget()
                 title, panel_widget = (

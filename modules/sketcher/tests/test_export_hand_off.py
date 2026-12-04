@@ -135,7 +135,10 @@ def test_sketcher_module_lifecycle_and_preferences_widget(
     assert mod.get_toolbar_actions() == actions_first  # cached path
     menus = mod.get_menu_actions()
     assert "File" in menus
-    assert mod.get_dock_widget() is not None
+    assert mod.get_dock_widget() is None
+    dock_title, dock_panel = mod.get_dock_panel()
+    assert dock_title == "Track Generator"
+    assert dock_panel is not None
     assert mod.get_dashboard_widget() is not None
     assert mod.get_preferences_widget(config_manager=cfg) is not None
     assert mod.get_default_config()["grid_spacing_mm"] == 100
