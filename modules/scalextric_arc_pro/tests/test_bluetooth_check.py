@@ -56,9 +56,14 @@ def test_preferences_widget_degrades_when_bluetooth_absent(
     config_manager = ConfigManager(config_path=tmp_path / "config.json")
     event_bus = EventBus()
     checker = BluetoothAdapterChecker(probe_fn=lambda: (False, "No Bluetooth adapter"))
+    from moduslot.services.mqtt_service import MqttService
+
+    mqtt_service = MqttService()
+    mqtt_service._set_status("connected")
     engine = ArcProEngine(
         db_manager=db_manager,
         config_manager=config_manager,
+        mqtt_service=mqtt_service,
         adapter_checker=checker,
     )
     engine.repository.add_device("d1", "Garage Track", "AA:BB:CC:DD:EE:01", "2.1.0")
@@ -214,9 +219,14 @@ def test_engine_autostart_and_driver_apis(
     db_manager = DatabaseManager()
     config_manager = ConfigManager(config_path=tmp_path / "config.json")
     checker = BluetoothAdapterChecker(probe_fn=lambda: (True, ""))
+    from moduslot.services.mqtt_service import MqttService
+
+    mqtt_service = MqttService()
+    mqtt_service._set_status("connected")
     engine = ArcProEngine(
         db_manager=db_manager,
         config_manager=config_manager,
+        mqtt_service=mqtt_service,
         adapter_checker=checker,
     )
     engine.repository.add_device("pb-1", "Main Base", "AA:BB:CC:DD:EE:01", "1.0")

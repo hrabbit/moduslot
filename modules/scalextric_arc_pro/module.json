@@ -6,6 +6,9 @@
   "description": "Hardware bridge for Scalextric ARC PRO powerbase units via Bluetooth Low Energy (BLE).",
   "entry_point": "modules.scalextric_arc_pro.module:ScalextricArcProModule",
   "dependencies": [],
+  "service_dependencies": [
+    "mqtt"
+  ],
   "python_dependencies": [
     "bleak>=0.21.0"
   ],

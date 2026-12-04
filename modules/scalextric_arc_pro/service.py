@@ -236,6 +236,8 @@ class ArcProService(QThread):
     def _publish_mqtt(self, topic: str, payload: dict[str, Any]) -> None:
         if self._mqtt_service is None:
             return
+        if getattr(self._mqtt_service, "is_connected", None) is False:
+            return
         try:
             self._mqtt_service.publish(topic, json.dumps(payload))
         except Exception as exc:

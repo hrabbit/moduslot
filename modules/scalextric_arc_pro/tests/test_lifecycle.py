@@ -18,6 +18,7 @@ from moduslot.modules.base import ModuleMetadata, ModuleState
 from moduslot.modules.loader import ModuleManager
 from moduslot.services.db import DatabaseManager
 from moduslot.services.event_bus import EventBus
+from moduslot.services.mqtt_service import MqttService
 
 _MODULE_DIR = Path(__file__).resolve().parents[1]
 
@@ -74,10 +75,13 @@ def test_teardown_stops_ble_service_disconnects_devices_and_hides_status_widget(
             created_clients.append(client)
             return client
 
+        mqtt_service = MqttService(event_bus=event_bus)
+        mqtt_service._set_status("connected")
         ble_service = ArcProService(client_factory=_client_factory)
         return ArcProEngine(
             db_manager=db_manager,
             config_manager=config_manager,
+            mqtt_service=mqtt_service,
             adapter_checker=checker,
             ble_service=ble_service,
         )
@@ -147,9 +151,12 @@ def test_deactivate_and_reinitialize_clean_restart(
             created_clients.append(client)
             return client
 
+        mqtt_service = MqttService(event_bus=event_bus)
+        mqtt_service._set_status("connected")
         return ArcProEngine(
             db_manager=db_manager,
             config_manager=config_manager,
+            mqtt_service=mqtt_service,
             adapter_checker=checker,
             ble_service=ArcProService(client_factory=_client_factory),
         )

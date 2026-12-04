@@ -29,6 +29,7 @@ from moduslot.core.config import ConfigManager
 from moduslot.modules.base import ModuleMetadata
 from moduslot.services.db import DatabaseManager
 from moduslot.services.event_bus import EventBus
+from moduslot.services.mqtt_service import MqttService
 
 
 class _StubArcProModule:
@@ -272,9 +273,12 @@ def test_module_service_state_machine_and_preferences_sync(
     assert ArcProModule is ScalextricArcProModule
     module = ScalextricArcProModule(metadata)
     # Inject deterministic engine with mock BLE client factory
+    mqtt_service = MqttService(event_bus=event_bus)
+    mqtt_service._set_status("connected")
     custom_engine = ArcProEngine(
         db_manager=db_manager,
         config_manager=config_manager,
+        mqtt_service=mqtt_service,
         adapter_checker=checker,
         ble_service=ble_service,
     )

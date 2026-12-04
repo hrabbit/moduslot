@@ -151,6 +151,16 @@ class MqttService(QObject):
         with self._lock:
             return self._status
 
+    def get_status(self) -> str:
+        """Return the current MQTT connection state string."""
+        return self.status
+
+    @property
+    def is_connected(self) -> bool:
+        """Return True when the MQTT client is connected to the broker."""
+        with self._lock:
+            return self._status == "connected"
+
     @property
     def config(self) -> MqttConfig:
         """Return the active MQTT configuration."""

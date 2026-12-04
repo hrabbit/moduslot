@@ -100,6 +100,15 @@ class ArcProEngine(BaseEngine):
             "service_running": self.is_ble_service_running(),
         }
 
+    @property
+    def mqtt_service(self) -> MqttService:
+        """Return the ``MqttService`` bound to this engine."""
+        return self._mqtt_service
+
+    def is_mqtt_connected(self) -> bool:
+        """Return True when the bound ``MqttService`` is connected."""
+        return bool(getattr(self._mqtt_service, "is_connected", False))
+
     def is_ble_service_running(self) -> bool:
         """Return True while the background BLE worker thread is active."""
         return bool(self.ble_service.isRunning())
@@ -111,10 +120,10 @@ class ArcProEngine(BaseEngine):
         return result
 
     def start(self) -> None:
-        """Start the engine and auto-connect configured devices when autostart is enabled."""
+        """Start the engine and auto-connect devices only when autostart and MQTT are ready."""
         super().start()
         available, _err = self.adapter_checker.check_adapter()
-        if available and self.is_autostart_enabled():
+        if available and self.is_autostart_enabled() and self.is_mqtt_connected():
             self.start_ble_service(auto_connect=True)
         self._emit_summary()
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 
 import shiboken6
@@ -10,9 +11,13 @@ from PySide6.QtWidgets import QWidget
 from modules.scalextric_arc_pro.engine import DEFAULT_ARC_PRO_CONFIG, ArcProEngine
 from modules.scalextric_arc_pro.preferences_widget import ArcProPreferencesWidget
 from modules.scalextric_arc_pro.status_bar_widget import ArcProStatusBarWidget
+from moduslot.core.logger import get_logger
 from moduslot.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata
 from moduslot.services.db import DatabaseManager, get_db_manager
 from moduslot.services.event_bus import EventBus, get_event_bus
+from moduslot.services.mqtt_service import MqttService, get_mqtt_service
+
+_logger = get_logger("modules.scalextric_arc_pro")
 
 
 class ScalextricArcProModule(BaseModule):
@@ -21,6 +26,9 @@ class ScalextricArcProModule(BaseModule):
     def __init__(self, metadata: ModuleMetadata) -> None:
         super().__init__(metadata)
         self.status_bar_widget: ArcProStatusBarWidget | None = None
+        self._enabled: bool = False
+        self._mqtt_connected_signal_bound: bool = False
+        self._mqtt_service_override: MqttService | None = None
 
     def create_engine(self) -> ArcProEngine:
         """Instantiate the decoupled ``ArcProEngine``."""
@@ -51,8 +59,12 @@ class ScalextricArcProModule(BaseModule):
         )
 
     def initialize(self, event_bus: EventBus, db_manager: DatabaseManager) -> None:
-        """Initialize the headless engine and global status bar telemetry widget."""
+        """Initialize the headless engine, MQTT lifecycle hook, and status bar widget."""
         super().initialize(event_bus=event_bus, db_manager=db_manager)
+        self._enabled = True
+        if not self._mqtt_connected_signal_bound:
+            event_bus.mqtt_status_changed.connect(self._on_mqtt_status_changed)
+            self._mqtt_connected_signal_bound = True
         if self.status_bar_widget is None or not shiboken6.isValid(self.status_bar_widget):
             self.status_bar_widget = ArcProStatusBarWidget(module=self, event_bus=event_bus)
         else:
@@ -60,6 +72,43 @@ class ScalextricArcProModule(BaseModule):
         if isinstance(self._engine, ArcProEngine):
             self._engine.summary_changed.connect(self.status_bar_widget.update_status)
             self.status_bar_widget.update_status(self._engine.get_status_summary())
+            if (
+                self._is_mqtt_connected()
+                and self._should_autostart()
+                and not self.is_service_running()
+            ):
+                self.start_service()
+
+    def _get_mqtt_service(self) -> MqttService:
+        """Return the active ``MqttService`` used for lifecycle readiness checks."""
+        if self._mqtt_service_override is not None:
+            return self._mqtt_service_override
+        if isinstance(self._engine, ArcProEngine):
+            return self._engine.mqtt_service
+        return get_mqtt_service()
+
+    def _is_mqtt_connected(self) -> bool:
+        """Return True when the bound ``MqttService`` is currently connected."""
+        return bool(getattr(self._get_mqtt_service(), "is_connected", False))
+
+    def _should_autostart(self) -> bool:
+        """Return True if autostart is enabled and a Bluetooth adapter is available."""
+        if not isinstance(self._engine, ArcProEngine):
+            return False
+        if not self._engine.is_autostart_enabled():
+            return False
+        available, _err = self._engine.adapter_checker.check_adapter()
+        return available
+
+    def _on_mqtt_status_changed(self, state: str) -> None:
+        """React to runtime MQTT service transitions."""
+        if not self._enabled:
+            return
+        if state == "connected":
+            if self._should_autostart() and not self.is_service_running():
+                self.start_service()
+        elif state in ("disconnected", "error") and self.is_service_running():
+            self.stop_service()
 
     @property
     def service_state_changed(self) -> Any:
@@ -74,10 +123,19 @@ class ScalextricArcProModule(BaseModule):
             return self._engine.is_ble_service_running()
         return False
 
-    def start_service(self) -> None:
-        """Start the background BLE worker thread and connect to configured powerbases."""
+    def start_service(self, *, manual: bool = False) -> None:
+        """Start the background BLE worker thread when MQTT is connected."""
         if not isinstance(self._engine, ArcProEngine):
             self.init()
+        if not self._is_mqtt_connected():
+            _logger.info("Cannot start ARC PRO: MQTT service is offline.")
+            if manual and self._event_bus is not None:
+                self._event_bus.toast_requested.emit(
+                    "Scalextric ARC PRO",
+                    "Cannot start ARC PRO: MQTT service is offline.",
+                    "warning",
+                )
+            return
         if isinstance(self._engine, ArcProEngine):
             self._engine.start_ble_service(auto_connect=True)
 
@@ -91,8 +149,8 @@ class ScalextricArcProModule(BaseModule):
         if self.is_service_running():
             self.stop_service()
             return False
-        self.start_service()
-        return True
+        self.start_service(manual=True)
+        return self.is_service_running()
 
     def create_preferences_widget(self, parent: QWidget | None = None) -> QWidget:
         """Instantiate a fresh ``ArcProPreferencesWidget`` for Preferences -> Module Settings."""
@@ -127,14 +185,20 @@ class ScalextricArcProModule(BaseModule):
         self.teardown()
 
     def teardown(self) -> None:
-        """Gracefully shut down all background BLE services and release hardware resources."""
+        """Gracefully shut down all background BLE services and unsubscribe from MQTT."""
+        self._enabled = False
+        if self._mqtt_connected_signal_bound and self._event_bus is not None:
+            with contextlib.suppress(RuntimeError, TypeError):
+                self._event_bus.mqtt_status_changed.disconnect(self._on_mqtt_status_changed)
+            self._mqtt_connected_signal_bound = False
         if hasattr(self, "_service") and self._service is not None:
             stop_fn = getattr(self._service, "stop", None) or getattr(
                 self._service, "stop_service", None
             )
             if callable(stop_fn):
                 stop_fn()
-        self.stop_service()
+        if self.is_service_running():
+            self.stop_service()
         if self.status_bar_widget is not None and shiboken6.isValid(self.status_bar_widget):
             self.status_bar_widget.set_offline()
             self.status_bar_widget.hide()
