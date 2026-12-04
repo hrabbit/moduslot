@@ -1,0 +1,346 @@
+{
+  "schema_version": "2026-11-r1-draft.wip.1",
+  "part_number": "AFX-70617-LR",
+  "base_part_number": "AFX-70617",
+  "aliases": [
+    "70617-LR",
+    "70617",
+    "8993",
+    "8993-LR",
+    "AFX-8993",
+    "AFX-8993-LR"
+  ],
+  "name": "9\" Chicane Track \u2014 Left to Right (AFX-70617 / 8993)",
+  "brand": "Tomy AFX",
+  "system_id": "afx_ho_164",
+  "scales": [
+    "1:64"
+  ],
+  "system_types": [
+    "analogue"
+  ],
+  "category": "Chicane",
+  "description": "Tomy AFX / Racemasters 9\" x 6\" (228.6 mm x 152.4 mm) left to right chicane track diverting +76.2 mm (3.0\") via C1 cubic Bezier S-curves with constant 38.1 mm lane pitch and integrated red-and-white rumble curbs.",
+  "surface": {
+    "boundary_polygon": [
+      {
+        "x": -38.1,
+        "y": 0.0
+      },
+      {
+        "x": 38.1,
+        "y": 0.0
+      },
+      {
+        "x": 38.1,
+        "y": 44.45
+      },
+      {
+        "x": 39.5993,
+        "y": 60.5381
+      },
+      {
+        "x": 43.7444,
+        "y": 74.2009
+      },
+      {
+        "x": 50.0063,
+        "y": 85.9234
+      },
+      {
+        "x": 57.8556,
+        "y": 96.1907
+      },
+      {
+        "x": 66.7632,
+        "y": 105.4879
+      },
+      {
+        "x": 76.2,
+        "y": 114.3
+      },
+      {
+        "x": 85.6368,
+        "y": 123.1121
+      },
+      {
+        "x": 94.5444,
+        "y": 132.4093
+      },
+      {
+        "x": 102.3938,
+        "y": 142.6766
+      },
+      {
+        "x": 108.6556,
+        "y": 154.3991
+      },
+      {
+        "x": 112.8007,
+        "y": 168.0619
+      },
+      {
+        "x": 114.3,
+        "y": 184.15
+      },
+      {
+        "x": 114.3,
+        "y": 228.6
+      },
+      {
+        "x": 38.1,
+        "y": 228.6
+      },
+      {
+        "x": 38.1,
+        "y": 184.15
+      },
+      {
+        "x": 36.6007,
+        "y": 168.0619
+      },
+      {
+        "x": 32.4556,
+        "y": 154.3991
+      },
+      {
+        "x": 26.1938,
+        "y": 142.6766
+      },
+      {
+        "x": 18.3444,
+        "y": 132.4093
+      },
+      {
+        "x": 9.4368,
+        "y": 123.1121
+      },
+      {
+        "x": -0.0,
+        "y": 114.3
+      },
+      {
+        "x": -9.4368,
+        "y": 105.4879
+      },
+      {
+        "x": -18.3444,
+        "y": 96.1907
+      },
+      {
+        "x": -26.1938,
+        "y": 85.9234
+      },
+      {
+        "x": -32.4556,
+        "y": 74.2009
+      },
+      {
+        "x": -36.6007,
+        "y": 60.5381
+      },
+      {
+        "x": -38.1,
+        "y": 44.45
+      }
+    ],
+    "width_mm": 152.4,
+    "overall_width_with_curbs_mm": 190.5,
+    "roadbed_width_mm": 76.2,
+    "lateral_offset_mm": 76.2,
+    "length_mm": 228.6,
+    "sweep_angle_deg": null,
+    "integrated_curbs": {
+      "type": "rumble_strip",
+      "colors": [
+        "#EF4444",
+        "#FFFFFF"
+      ],
+      "curb_width_mm": 19.05,
+      "span_y_mm": [
+        44.45,
+        184.15
+      ]
+    }
+  },
+  "ports": [
+    {
+      "port_id": "PORT_A",
+      "position": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": -1.0
+      },
+      "width_mm": 76.2,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_A_L0",
+          "lane_index": 0,
+          "position": {
+            "x": -19.05,
+            "y": 0.0
+          },
+          "polarity": "standard"
+        },
+        {
+          "terminal_id": "PORT_A_L1",
+          "lane_index": 1,
+          "position": {
+            "x": 19.05,
+            "y": 0.0
+          },
+          "polarity": "standard"
+        }
+      ]
+    },
+    {
+      "port_id": "PORT_B",
+      "position": {
+        "x": 76.2,
+        "y": 228.6
+      },
+      "normal": {
+        "dx": 0.0,
+        "dy": 1.0
+      },
+      "width_mm": 76.2,
+      "direction": "both",
+      "latch_type": "both",
+      "terminals": [
+        {
+          "terminal_id": "PORT_B_L0",
+          "lane_index": 0,
+          "position": {
+            "x": 57.15,
+            "y": 228.6
+          },
+          "polarity": "standard"
+        },
+        {
+          "terminal_id": "PORT_B_L1",
+          "lane_index": 1,
+          "position": {
+            "x": 95.25,
+            "y": 228.6
+          },
+          "polarity": "standard"
+        }
+      ]
+    }
+  ],
+  "slots": [
+    {
+      "slot_id": "SLOT_L0",
+      "start_terminal_id": "PORT_A_L0",
+      "end_terminal_id": "PORT_B_L0",
+      "geometry": {
+        "type": "composite",
+        "segments": [
+          {
+            "type": "line",
+            "p0": {
+              "x": -19.05,
+              "y": 0.0
+            },
+            "p1": {
+              "x": -19.05,
+              "y": 44.45
+            }
+          },
+          {
+            "type": "cubic_bezier",
+            "p0": {
+              "x": -19.05,
+              "y": 44.45
+            },
+            "p1": {
+              "x": -19.05,
+              "y": 114.3
+            },
+            "p2": {
+              "x": 57.15,
+              "y": 114.3
+            },
+            "p3": {
+              "x": 57.15,
+              "y": 184.15
+            }
+          },
+          {
+            "type": "line",
+            "p0": {
+              "x": 57.15,
+              "y": 184.15
+            },
+            "p1": {
+              "x": 57.15,
+              "y": 228.6
+            }
+          }
+        ]
+      },
+      "bidirectional": true
+    },
+    {
+      "slot_id": "SLOT_L1",
+      "start_terminal_id": "PORT_A_L1",
+      "end_terminal_id": "PORT_B_L1",
+      "geometry": {
+        "type": "composite",
+        "segments": [
+          {
+            "type": "line",
+            "p0": {
+              "x": 19.05,
+              "y": 0.0
+            },
+            "p1": {
+              "x": 19.05,
+              "y": 44.45
+            }
+          },
+          {
+            "type": "cubic_bezier",
+            "p0": {
+              "x": 19.05,
+              "y": 44.45
+            },
+            "p1": {
+              "x": 19.05,
+              "y": 114.3
+            },
+            "p2": {
+              "x": 95.25,
+              "y": 114.3
+            },
+            "p3": {
+              "x": 95.25,
+              "y": 184.15
+            }
+          },
+          {
+            "type": "line",
+            "p0": {
+              "x": 95.25,
+              "y": 184.15
+            },
+            "p1": {
+              "x": 95.25,
+              "y": 228.6
+            }
+          }
+        ]
+      },
+      "bidirectional": true
+    }
+  ],
+  "interaction": {
+    "sensors": [],
+    "switches": []
+  }
+}
