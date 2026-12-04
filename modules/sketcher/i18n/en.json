@@ -1,0 +1,64 @@
+{
+  "module": {
+    "name": "Sketcher",
+    "description": "Freehand circuit sketching, space-constrained drafting, and modular track generation."
+  },
+  "canvas": {
+    "space_gate_watermark": "Select a Space Diagram from the toolbar to begin sketching."
+  },
+  "toolbar": {
+    "brand_tooltip": "Select Track Brand",
+    "system_tooltip": "Select Track System",
+    "space_tooltip": "Select Space Diagram (table/room boundary)",
+    "space_none": "None / No Space",
+    "pen": "Pen (P)",
+    "pen_tooltip": "Freehand draw track strokes (P)",
+    "eraser": "Eraser (E)",
+    "eraser_tooltip": "Trim or erase stroke segments (E)",
+    "pan": "Pan (V)",
+    "pan_tooltip": "Pan viewport (V)",
+    "check_radii": "Check Turn Radii",
+    "check_radii_tooltip": "Inspect drawn corners against active track system minimum radius",
+    "grid": "Grid",
+    "grid_tooltip": "Toggle background measurement grid",
+    "center": "Center",
+    "center_tooltip": "Center viewport on scene origin (0, 0)",
+    "zoom_fit": "Zoom to Fit",
+    "zoom_fit_tooltip": "Frame space boundary and drawn strokes",
+    "clear_lines": "Clear Lines",
+    "clear_lines_tooltip": "Clear drawn sketch strokes (keeps generated track and space)",
+    "clear_track": "Clear Track",
+    "clear_track_tooltip": "Clear generated modular track pieces and BOM (keeps sketch lines)"
+  },
+  "dock": {
+    "title": "SKETCHER",
+    "solver_strategy": "Solver Strategy",
+    "strategy_sectional": "Sectional (Chunk-Based)",
+    "strategy_continuous": "Continuous Chain",
+    "generate_track": "⚡ Generate Track",
+    "generating": "Generating...",
+    "track_opacity": "Track Opacity",
+    "bom_header": "Bill of Materials (BOM)",
+    "export_designer": "🚀 Export to Track Designer"
+  },
+  "menu": {
+    "new_sketch": "New Sketch",
+    "open_sketch": "Open Sketch...",
+    "open_recent": "Open Recent",
+    "no_recent": "No Recent Sketches",
+    "clear_recent": "Clear Recent Sketches",
+    "save_sketch": "Save",
+    "save_sketch_as": "Save As..."
+  },
+  "preferences": {
+    "grid_group": "Grid",
+    "grid_default_visible": "Show grid by default",
+    "grid_spacing": "Grid Spacing (mm)",
+    "drawing_group": "Drawing",
+    "loop_snap_distance": "Loop Snap Distance (mm)",
+    "smoothing_strength": "Smoothing Strength",
+    "solver_group": "Solver",
+    "default_strategy": "Default Strategy",
+    "max_allowed_gap": "Max Allowed Gap (mm)"
+  }
+}

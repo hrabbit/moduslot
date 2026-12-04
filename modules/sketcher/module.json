@@ -1,0 +1,11 @@
+{
+  "id": "sketcher",
+  "name": "Sketcher",
+  "version": "1.0.0",
+  "description": "Freehand circuit sketching, space-constrained drafting, and modular track generation.",
+  "author": "ModuSlot Team",
+  "icon": "edit-3",
+  "entry_point": "modules.sketcher.module:SketcherModule",
+  "dependencies": ["parts_manager", "spaces"],
+  "python_dependencies": ["numpy"]
+}

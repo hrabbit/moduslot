@@ -505,6 +505,7 @@ def test_discover_all_workspace_modules_without_sys_path(
         "inventory",
         "parts_manager",
         "scalextric_arc_pro",
+        "sketcher",
         "spaces",
         "track_designer",
     }
@@ -514,3 +515,5 @@ def test_discover_all_workspace_modules_without_sys_path(
     assert set(load_order) == expected_ids
     assert load_order.index("parts_manager") < load_order.index("inventory")
     assert load_order.index("parts_manager") < load_order.index("track_designer")
+    assert load_order.index("parts_manager") < load_order.index("sketcher")
+    assert load_order.index("spaces") < load_order.index("sketcher")

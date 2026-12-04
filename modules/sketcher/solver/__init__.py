@@ -1,0 +1,47 @@
+"""Dual-strategy discrete track solver package for ModuSlot Sketcher."""
+
+from modules.sketcher.solver.base import (
+    DEFAULT_MAX_ANGLE_DEG,
+    DEFAULT_MAX_GAP_MM,
+    STRATEGY_CONTINUOUS,
+    STRATEGY_SECTIONAL,
+    BaseSolver,
+    BomItem,
+    CatalogPartSpec,
+    FittedPiece,
+    SolverResult,
+    SolverWorker,
+    extract_2lane_catalog_parts,
+)
+from modules.sketcher.solver.continuous import ContinuousChainSolver
+from modules.sketcher.solver.sectional import SectionalSolver
+
+
+def create_solver(
+    strategy: str = STRATEGY_SECTIONAL,
+    max_gap_mm: float = DEFAULT_MAX_GAP_MM,
+    max_angle_deg: float = DEFAULT_MAX_ANGLE_DEG,
+) -> BaseSolver:
+    """Instantiate a concrete ``BaseSolver`` matching ``strategy``."""
+    norm = (strategy or STRATEGY_SECTIONAL).strip().lower()
+    if norm == STRATEGY_CONTINUOUS:
+        return ContinuousChainSolver(max_gap_mm=max_gap_mm, max_angle_deg=max_angle_deg)
+    return SectionalSolver(max_gap_mm=max_gap_mm, max_angle_deg=max_angle_deg)
+
+
+__all__ = [
+    "BaseSolver",
+    "BomItem",
+    "CatalogPartSpec",
+    "ContinuousChainSolver",
+    "DEFAULT_MAX_ANGLE_DEG",
+    "DEFAULT_MAX_GAP_MM",
+    "FittedPiece",
+    "STRATEGY_CONTINUOUS",
+    "STRATEGY_SECTIONAL",
+    "SectionalSolver",
+    "SolverResult",
+    "SolverWorker",
+    "create_solver",
+    "extract_2lane_catalog_parts",
+]

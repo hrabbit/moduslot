@@ -406,6 +406,28 @@ class TrackDesignerModule(BaseModule):
             return self._view.prompt_save_dialog()
         return True
 
+    def receive_handoff(self, payload: dict[str, Any]) -> bool:
+        """Load a hand-off track document and space underlay emitted by another module."""
+        if not isinstance(self._view, TrackDesignerView) or not isinstance(payload, dict):
+            return False
+        track_path_raw = payload.get("track_path")
+        if isinstance(track_path_raw, str) and track_path_raw.strip():
+            path = Path(track_path_raw)
+            if path.is_file():
+                loaded = self._view.load_document(path)
+                if loaded:
+                    self._view.canvas.zoom_to_fit()
+                return loaded
+        space_path_raw = payload.get("space_underlay_path")
+        if isinstance(space_path_raw, str) and space_path_raw.strip():
+            space_path = Path(space_path_raw)
+            if space_path.is_file():
+                self._view.canvas.set_space_underlay(space_path)
+                if isinstance(self._engine, TrackDesignerEngine):
+                    self._engine.set_space_underlay_path(space_path)
+        self._view.canvas.zoom_to_fit()
+        return True
+
     @override
     def get_dashboard_widget(self) -> QWidget | None:
         """Return a summary card displaying saved track count and quick launch."""

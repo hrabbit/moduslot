@@ -104,6 +104,7 @@ class MainWindow(QMainWindow):
         self._event_bus.document_state_changed.connect(self.update_window_title)
         self._event_bus.preferences_requested.connect(self._on_preferences_requested)
         self._event_bus.inspect_part_requested.connect(self._on_inspect_part_requested)
+        self._event_bus.module_switch_requested.connect(self._on_module_switch_requested)
         self._module_manager.module_state_changed.connect(self._on_module_state_changed)
 
     @property
@@ -526,6 +527,15 @@ class MainWindow(QMainWindow):
                 self.set_active_module(mod_id)
                 select_fn(part_number, system_id or None)
                 return
+
+    def _on_module_switch_requested(self, module_id: str, payload: dict[str, object]) -> None:
+        """Switch to ``module_id`` and forward an optional hand-off payload if supported."""
+        if self.set_active_module(module_id):
+            module = self._module_manager.get_module(module_id)
+            if module is not None:
+                handler = getattr(module, "receive_handoff", None)
+                if callable(handler):
+                    handler(payload)
 
     def set_active_module(self, module_id: str) -> bool:
         """Activate ``module_id`` in the shell workspace, ribbon, and dynamic side dock."""

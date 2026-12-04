@@ -27,6 +27,7 @@ class EventBus(QObject):
     log_emitted = Signal(str, str)
     preferences_requested = Signal(str)
     inspect_part_requested = Signal(str, str)
+    module_switch_requested = Signal(str, dict)
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
