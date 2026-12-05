@@ -1,4 +1,4 @@
-"""Persistent named configuration profiles for Sketcher Advanced / Preferences settings."""
+"""Persistent named configuration profiles with protected built-in Default profile."""
 
 from __future__ import annotations
 
@@ -10,18 +10,24 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from modules.sketcher.config import DEFAULT_SKETCHER_CONFIG
 from moduslot.core import paths
 
 PROFILES_FORMAT_VERSION = "1.0"
 PROFILES_FILENAME = "sketcher_profiles.json"
+DEFAULT_PROFILE_NAME = "Default"
 
 
 def _utc_now_iso() -> str:
     return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+def _default_profile_settings() -> dict[str, Any]:
+    return {k: v for k, v in DEFAULT_SKETCHER_CONFIG.items() if k != "active_profile"}
+
+
 class SketcherProfileManager:
-    """JSON-backed CRUD manager for named Sketcher configuration profiles."""
+    """JSON-backed CRUD manager for named Sketcher profiles with protected ``Default``."""
 
     def __init__(self, storage_path: Path | None = None) -> None:
         self._path = (
@@ -36,6 +42,11 @@ class SketcherProfileManager:
     def storage_path(self) -> Path:
         """Return the JSON file path backing this profile manager."""
         return self._path
+
+    @staticmethod
+    def is_protected(name: str) -> bool:
+        """Return True if ``name`` refers to the built-in protected ``Default`` profile."""
+        return name.strip().lower() == DEFAULT_PROFILE_NAME.lower()
 
     def _load(self) -> None:
         if not self._path.exists():
@@ -52,7 +63,12 @@ class SketcherProfileManager:
             return
         cleaned: dict[str, dict[str, Any]] = {}
         for name, entry in profiles.items():
-            if isinstance(name, str) and name.strip() and isinstance(entry, dict):
+            if (
+                isinstance(name, str)
+                and name.strip()
+                and not self.is_protected(name)
+                and isinstance(entry, dict)
+            ):
                 settings = entry.get("settings")
                 if isinstance(settings, dict):
                     cleaned[name.strip()] = {
@@ -83,19 +99,21 @@ class SketcherProfileManager:
             raise
 
     def list_profiles(self) -> list[str]:
-        """Return sorted list of saved profile names."""
-        return sorted(self._profiles.keys(), key=str.lower)
+        """Return ``['Default']`` followed alphabetically by all saved user profile names."""
+        return [DEFAULT_PROFILE_NAME, *sorted(self._profiles.keys(), key=str.lower)]
 
     def get_profile(self, name: str) -> dict[str, Any] | None:
         """Return a deep copy of the ``settings`` dict for ``name``, or ``None``."""
         key = name.strip()
+        if self.is_protected(key):
+            return _default_profile_settings()
         entry = self._profiles.get(key)
         if entry is None:
             return None
         return copy.deepcopy(entry["settings"])
 
     def get_updated_at(self, name: str) -> str | None:
-        """Return the ISO-8601 UTC timestamp for ``name``, or ``None``."""
+        """Return the ISO-8601 UTC timestamp for a saved user profile, or ``None``."""
         entry = self._profiles.get(name.strip())
         return str(entry["updated_at"]) if entry is not None else None
 
@@ -106,10 +124,13 @@ class SketcherProfileManager:
         *,
         overwrite: bool = False,
     ) -> None:
-        """Save ``settings`` under ``name`` (atomic write)."""
+        """Save ``settings`` under ``name`` (atomic write); rejects ``Default``."""
         clean = name.strip()
         if not clean:
             msg = "Profile name must not be empty."
+            raise ValueError(msg)
+        if self.is_protected(clean):
+            msg = "Cannot overwrite or save over the built-in Default profile."
             raise ValueError(msg)
         if clean in self._profiles and not overwrite:
             msg = f"Profile '{clean}' already exists."
@@ -121,8 +142,11 @@ class SketcherProfileManager:
         self._persist()
 
     def update_profile(self, name: str, settings: dict[str, Any]) -> None:
-        """Update an existing profile in-place with ``settings`` and fresh timestamp."""
+        """Update an existing user profile in-place; rejects ``Default``."""
         clean = name.strip()
+        if self.is_protected(clean):
+            msg = "Cannot update the built-in Default profile. Use Save As to clone it."
+            raise ValueError(msg)
         if clean not in self._profiles:
             msg = f"Profile '{clean}' does not exist."
             raise KeyError(msg)
@@ -133,8 +157,11 @@ class SketcherProfileManager:
         self._persist()
 
     def delete_profile(self, name: str) -> bool:
-        """Delete ``name`` from storage and persist; return True if removed."""
+        """Delete a saved user profile and persist; rejects ``Default``."""
         clean = name.strip()
+        if self.is_protected(clean):
+            msg = "Cannot delete the built-in Default profile."
+            raise ValueError(msg)
         if clean not in self._profiles:
             return False
         del self._profiles[clean]

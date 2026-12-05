@@ -98,6 +98,10 @@ class SketcherView(BaseView):
             lambda pct: self.canvas.set_track_opacity(pct / 100.0)
         )
         self.properties_dock.export_to_designer_requested.connect(self.export_to_track_designer)
+        self.properties_dock.settings_form.settings_changed.connect(
+            lambda _vals: self.apply_preferences()
+        )
+        self.properties_dock.profile_changed.connect(lambda _name: self.apply_preferences())
 
         # Canvas & EventBus signals
         self.canvas.sketch_changed.connect(self._on_sketch_changed)

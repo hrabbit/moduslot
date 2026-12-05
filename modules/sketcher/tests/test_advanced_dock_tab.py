@@ -1,4 +1,4 @@
-"""Tests for Sketcher stacked Advanced properties dock tab, live sync, and generate parity."""
+"""Tests for Sketcher two-tab Properties/Profiles dock, feature parity, and shell contract."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from modules.sketcher.config import DEFAULT_SKETCHER_CONFIG
 from modules.sketcher.dock import SketcherPropertiesDock
 from modules.sketcher.module import SketcherModule
 from modules.sketcher.preferences_widget import SketcherPreferencesWidget
+from modules.sketcher.profiles import SketcherProfileManager
 from moduslot.core.config import ConfigManager
 from moduslot.modules.base import ModuleMetadata
 from moduslot.services.db import DatabaseManager
@@ -42,106 +43,82 @@ def test_dock_tab_structure_and_preferences_feature_parity(
     qtbot: QtBot,
     tmp_path: Path,
 ) -> None:
-    """Dock has Properties + Advanced tabs and exposes every SketcherPreferencesWidget field."""
+    """Dock has Properties + Profiles tabs and exposes every SketcherPreferencesWidget field."""
     cfg = ConfigManager(config_path=tmp_path / "config.json")
     bus = EventBus()
+    pm = SketcherProfileManager(storage_path=tmp_path / "profiles.json")
 
-    dock = SketcherPropertiesDock(config_manager=cfg, event_bus=bus)
+    dock = SketcherPropertiesDock(config_manager=cfg, event_bus=bus, profile_manager=pm)
     prefs = SketcherPreferencesWidget(config_manager=cfg, event_bus=bus)
     qtbot.addWidget(dock)
     qtbot.addWidget(prefs)
 
     assert dock.tab_widget.count() == 2
     assert dock.tab_widget.tabText(0) == "Properties"
-    assert dock.tab_widget.tabText(1) == "Advanced"
+    assert dock.tab_widget.tabText(1) == "Profiles"
 
     for attr in _PREF_CONTROL_ATTRS:
         assert hasattr(prefs, attr), f"SketcherPreferencesWidget missing {attr}"
-        assert hasattr(dock.advanced_settings_form, attr), f"Advanced tab missing {attr}"
+        assert hasattr(dock.settings_form, attr), f"Profiles tab missing {attr}"
 
 
-def test_advanced_generate_button_mirrors_main_button_and_emits_signal(
+def test_persistent_generate_button_state_and_signal(
     qtbot: QtBot,
     tmp_path: Path,
 ) -> None:
-    """advanced_generate_btn mirrors btn_generate state and emits generate_requested."""
+    """Persistent generate_btn tracks loop closure, solving state, and emits generate_requested."""
     cfg = ConfigManager(config_path=tmp_path / "config.json")
     bus = EventBus()
+    pm = SketcherProfileManager(storage_path=tmp_path / "profiles.json")
 
-    dock = SketcherPropertiesDock(config_manager=cfg, event_bus=bus)
+    dock = SketcherPropertiesDock(config_manager=cfg, event_bus=bus, profile_manager=pm)
     qtbot.addWidget(dock)
 
-    # Disabled before loop is closed
     assert dock.btn_generate.isEnabled() is False
-    assert dock.advanced_generate_btn.isEnabled() is False
-
-    # Enabled once loop is closed
     dock.set_loop_closed(True)
     assert dock.btn_generate.isEnabled() is True
-    assert dock.advanced_generate_btn.isEnabled() is True
 
     triggered: list[str] = []
     dock.generate_requested.connect(lambda: triggered.append(dock.selected_strategy))
-    dock.advanced_generate_btn.click()
+    dock.generate_btn.click()
     assert triggered == ["sectional"]
 
-    # Solving disables both buttons and updates progress on both tabs
     dock.set_solving(True)
     assert dock.btn_generate.isEnabled() is False
-    assert dock.advanced_generate_btn.isEnabled() is False
     dock.set_progress(60, "Bridging corridors...")
-    assert dock.advanced_progress_bar.value() == 60
-    assert "Bridging corridors" in dock.advanced_status_label.text()
+    assert dock.progress_bar.value() == 60
+    assert "Bridging corridors" in dock.stage_label.text()
 
     dock.set_solving(False)
     assert dock.btn_generate.isEnabled() is True
-    assert dock.advanced_generate_btn.isEnabled() is True
 
 
-def test_advanced_tab_live_persistence_bidirectional_sync_and_reset(
+def test_preferences_sync_and_reset_in_profiles_tab(
     qtbot: QtBot,
     tmp_path: Path,
 ) -> None:
-    """Advanced tab live-saves to ConfigManager, syncs with Preferences, and resets cleanly."""
+    """Editing Preferences refreshes Profiles tab; Reset to Defaults stages default values."""
     cfg = ConfigManager(config_path=tmp_path / "config.json")
     bus = EventBus()
+    pm = SketcherProfileManager(storage_path=tmp_path / "profiles.json")
 
-    dock = SketcherPropertiesDock(config_manager=cfg, event_bus=bus)
-    qtbot.addWidget(dock)
-
-    # Live edit in Advanced tab persists immediately to ConfigManager
-    emitted: list[dict] = []
-    dock.advanced_settings_form.settings_changed.connect(emitted.append)
-
-    dock.advanced_settings_form.rdp_scale_spin.setValue(0.35)
-    dock.advanced_settings_form.max_gap_spin.setValue(24.0)
-    assert len(emitted) >= 2
-    assert cfg.get("sketcher", "preprocess_rdp_scale_factor") == pytest.approx(0.35)
-    assert cfg.get("sketcher", "solver_max_gap_mm") == pytest.approx(24.0)
-
-    # Fresh SketcherPreferencesWidget reflects Advanced tab edits
+    dock = SketcherPropertiesDock(config_manager=cfg, event_bus=bus, profile_manager=pm)
     prefs = SketcherPreferencesWidget(config_manager=cfg, event_bus=bus)
+    qtbot.addWidget(dock)
     qtbot.addWidget(prefs)
-    assert prefs.rdp_scale_spin.value() == pytest.approx(0.35)
-    assert prefs.max_gap_spin.value() == pytest.approx(24.0)
 
-    # Editing Preferences -> Sketcher and syncing refreshes Advanced tab
+    # Editing Preferences -> Sketcher and syncing refreshes Profiles tab
     prefs.max_angle_gap_spin.setValue(9.5)
     prefs.save_settings()
     dock.sync_advanced_settings()
-    assert dock.advanced_settings_form.max_angle_gap_spin.value() == pytest.approx(9.5)
+    assert dock.settings_form.max_angle_gap_spin.value() == pytest.approx(9.5)
 
-    # Reset to Defaults in Advanced tab restores defaults everywhere
-    dock.advanced_settings_form.reset_defaults_btn.click()
-    assert dock.advanced_settings_form.rdp_scale_spin.value() == pytest.approx(
-        DEFAULT_SKETCHER_CONFIG["preprocess_rdp_scale_factor"]
-    )
-    assert dock.advanced_settings_form.max_gap_spin.value() == pytest.approx(
-        DEFAULT_SKETCHER_CONFIG["solver_max_gap_mm"]
-    )
-    assert cfg.get("sketcher", "solver_max_angle_gap_deg") == pytest.approx(
+    # Reset to Defaults in Profiles tab resets controls to factory defaults and marks modified
+    dock.settings_form.reset_defaults_btn.click()
+    assert dock.settings_form.max_angle_gap_spin.value() == pytest.approx(
         DEFAULT_SKETCHER_CONFIG["solver_max_angle_gap_deg"]
     )
+    assert dock.is_profile_modified is True
 
 
 def test_shell_dock_contract_preserved_with_two_tabs(
@@ -168,7 +145,7 @@ def test_shell_dock_contract_preserved_with_two_tabs(
         assert title == "Track Generator"
         assert isinstance(widget, SketcherPropertiesDock)
         assert widget.tab_widget.count() == 2
-        assert widget.tab_widget.tabText(1) == "Advanced"
+        assert widget.tab_widget.tabText(1) == "Profiles"
         qtbot.addWidget(widget)
     finally:
         mod.teardown()

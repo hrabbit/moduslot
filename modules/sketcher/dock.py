@@ -1,4 +1,4 @@
-"""Properties & Diagnostics Dock for the Sketcher module (Properties + Advanced tabs)."""
+"""Properties & Diagnostics Dock for Sketcher (Persistent Header + Properties & Profiles tabs)."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from modules.sketcher.preferences_widget import SketcherSettingsForm
-from modules.sketcher.profiles import SketcherProfileManager
+from modules.sketcher.profiles import DEFAULT_PROFILE_NAME, SketcherProfileManager
 from modules.sketcher.solver import (
     STRATEGY_CONTINUOUS,
     STRATEGY_SECTIONAL,
@@ -33,8 +33,6 @@ from modules.sketcher.solver import (
 )
 from moduslot.core.config import ConfigManager, get_config_manager
 from moduslot.services.event_bus import EventBus
-
-CUSTOM_PROFILE_LABEL = "(Custom / Unsaved)"
 
 GENERATE_BTN_TEXT = "⚡ Generate Track"
 GENERATING_BTN_TEXT = "Generating..."
@@ -52,12 +50,13 @@ _GENERATE_BTN_STYLE = (
 
 
 class SketcherPropertiesDock(QWidget):
-    """Right-hand 280px Sketcher dock with Properties and Advanced stacked tabs."""
+    """Right-hand Sketcher dock with persistent Generate/Profile header and Properties/Profiles."""
 
     strategy_changed = Signal(str)
     generate_requested = Signal()
     track_opacity_changed = Signal(int)
     export_to_designer_requested = Signal()
+    profile_changed = Signal(str)
 
     def __init__(
         self,
@@ -76,7 +75,7 @@ class SketcherPropertiesDock(QWidget):
         self._profile_manager = (
             profile_manager if profile_manager is not None else SketcherProfileManager()
         )
-        self._active_profile_name: str | None = None
+        self._active_profile_name: str = DEFAULT_PROFILE_NAME
         self._profile_modified: bool = False
         self._applying_profile: bool = False
 
@@ -84,32 +83,74 @@ class SketcherPropertiesDock(QWidget):
         self._is_solving: bool = False
 
         root_layout = QVBoxLayout(self)
-        root_layout.setContentsMargins(6, 6, 6, 6)
+        root_layout.setContentsMargins(8, 8, 8, 8)
         root_layout.setSpacing(6)
 
+        # ------------------------------------------------------------------
+        # A. Persistent Header (Always Visible Above Tabs)
+        # ------------------------------------------------------------------
+        self.header_label = QLabel("SKETCHER", self)
+        self.header_label.setObjectName("lbl_sketcher_header")
+        self.header_label.setProperty("role", "section_title")
+        self.header_label.setStyleSheet(
+            "color: #38BDF8; font-weight: 700; letter-spacing: 1px; font-size: 12px;"
+        )
+        root_layout.addWidget(self.header_label)
+
+        # Active Profile Selector Row
+        profile_row = QHBoxLayout()
+        profile_row.setSpacing(6)
+        profile_lbl = QLabel("Profile:", self)
+        profile_lbl.setStyleSheet("font-weight: 600; font-size: 12px;")
+        profile_row.addWidget(profile_lbl)
+
+        self.profile_combo = QComboBox(self)
+        self.profile_combo.setObjectName("combo_sketcher_profile")
+        self.profile_combo.activated.connect(self._on_profile_activated)
+        profile_row.addWidget(self.profile_combo, 1)
+        root_layout.addLayout(profile_row)
+
+        # Primary Generate Action (anchored above tabs)
+        self.btn_generate = QPushButton(GENERATE_BTN_TEXT, self)
+        self.btn_generate.setObjectName("btn_generate_track")
+        self.btn_generate.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_generate.setEnabled(False)
+        self.btn_generate.setMinimumHeight(38)
+        self.btn_generate.setStyleSheet(_GENERATE_BTN_STYLE)
+        self.btn_generate.clicked.connect(self.generate_requested.emit)
+        self.generate_btn = self.btn_generate
+        root_layout.addWidget(self.btn_generate)
+
+        # Shared Progress Bar & Stage Label (always visible on both tabs)
+        self.progress_bar = QProgressBar(self)
+        self.progress_bar.setObjectName("bar_sketcher_progress")
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setTextVisible(True)
+        self.progress_bar.setFormat("%p%")
+        self.progress_bar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root_layout.addWidget(self.progress_bar)
+
+        self.stage_label = QLabel("Close a sketch loop to enable track generation.", self)
+        self.stage_label.setObjectName("lbl_solver_stage")
+        self.stage_label.setWordWrap(True)
+        self.stage_label.setStyleSheet("color: #94A3B8; font-size: 11px;")
+        root_layout.addWidget(self.stage_label)
+
+        # ------------------------------------------------------------------
+        # B. Two-Tab Container (Properties + Profiles)
+        # ------------------------------------------------------------------
         self.tab_widget = QTabWidget(self)
         self.tab_widget.setObjectName("tab_sketcher_dock")
         root_layout.addWidget(self.tab_widget, 1)
 
-        # ------------------------------------------------------------------
-        # Tab 0: Properties (Track Generator & Diagnostics)
-        # ------------------------------------------------------------------
+        # Tab 0: Properties
         self.properties_tab = QWidget(self.tab_widget)
         self.properties_tab.setObjectName("tab_sketcher_properties")
         layout = QVBoxLayout(self.properties_tab)
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(8)
 
-        # Header
-        self.header_label = QLabel("SKETCHER", self.properties_tab)
-        self.header_label.setObjectName("lbl_sketcher_header")
-        self.header_label.setProperty("role", "section_title")
-        self.header_label.setStyleSheet(
-            "color: #38BDF8; font-weight: 700; letter-spacing: 1px; font-size: 12px;"
-        )
-        layout.addWidget(self.header_label)
-
-        # Solver Quick Selector directly above Generate Track
         strategy_lbl = QLabel("Solver Strategy:", self.properties_tab)
         strategy_lbl.setStyleSheet("font-weight: 600; font-size: 12px;")
         layout.addWidget(strategy_lbl)
@@ -120,35 +161,6 @@ class SketcherPropertiesDock(QWidget):
         self.strategy_combo.addItem("Continuous Chain", STRATEGY_CONTINUOUS)
         self.strategy_combo.currentIndexChanged.connect(self._on_strategy_index_changed)
         layout.addWidget(self.strategy_combo)
-
-        # Primary Action Button: ⚡ Generate Track
-        self.btn_generate = QPushButton(GENERATE_BTN_TEXT, self.properties_tab)
-        self.btn_generate.setObjectName("btn_generate_track")
-        self.btn_generate.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_generate.setEnabled(False)
-        self.btn_generate.setMinimumHeight(38)
-        self.btn_generate.setStyleSheet(_GENERATE_BTN_STYLE)
-        self.btn_generate.clicked.connect(self.generate_requested.emit)
-        self.generate_btn = self.btn_generate
-        layout.addWidget(self.btn_generate)
-
-        # Animated Progress Bar
-        self.progress_bar = QProgressBar(self.properties_tab)
-        self.progress_bar.setObjectName("bar_sketcher_progress")
-        self.progress_bar.setRange(0, 100)
-        self.progress_bar.setValue(0)
-        self.progress_bar.setTextVisible(True)
-        self.progress_bar.setFormat("%p%")
-        self.progress_bar.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(self.progress_bar)
-
-        self.stage_label = QLabel(
-            "Close a sketch loop to enable track generation.", self.properties_tab
-        )
-        self.stage_label.setObjectName("lbl_solver_stage")
-        self.stage_label.setWordWrap(True)
-        self.stage_label.setStyleSheet("color: #94A3B8; font-size: 11px;")
-        layout.addWidget(self.stage_label)
 
         # Success Badge & Advisory Failure Banner
         self.success_badge = QLabel("", self.properties_tab)
@@ -190,7 +202,6 @@ class SketcherPropertiesDock(QWidget):
         self.slop_label = QLabel("Loop Closure Slop: --", self.metrics_card)
         self.slop_label.setObjectName("lbl_closure_slop")
         card_layout.addWidget(self.slop_label)
-
         layout.addWidget(self.metrics_card)
 
         # Track Opacity Slider (0%..100%, default 85%)
@@ -234,99 +245,72 @@ class SketcherPropertiesDock(QWidget):
 
         self.tab_widget.addTab(self.properties_tab, "Properties")
 
-        # ------------------------------------------------------------------
-        # Tab 1: Advanced (Profiles Bar + Live Preferences + Pinned Generate)
-        # ------------------------------------------------------------------
-        self.advanced_tab = QWidget(self.tab_widget)
-        self.advanced_tab.setObjectName("tab_sketcher_advanced")
-        adv_layout = QVBoxLayout(self.advanced_tab)
-        adv_layout.setContentsMargins(6, 6, 6, 6)
-        adv_layout.setSpacing(8)
+        # Tab 1: Profiles (Deferred-Commit Settings Form + Profile Action Bar)
+        self.profiles_tab = QWidget(self.tab_widget)
+        self.profiles_tab.setObjectName("tab_sketcher_profiles")
+        prof_layout = QVBoxLayout(self.profiles_tab)
+        prof_layout.setContentsMargins(6, 6, 6, 6)
+        prof_layout.setSpacing(8)
 
-        # Pinned Profiles bar above the scrollable settings form
-        profiles_box = QGroupBox("Profiles", self.advanced_tab)
-        profiles_box.setObjectName("grp_sketcher_profiles")
-        profiles_layout = QVBoxLayout(profiles_box)
-        profiles_layout.setContentsMargins(8, 10, 8, 8)
-        profiles_layout.setSpacing(6)
+        # Pinned Profile Management Action Bar
+        actions_box = QGroupBox("Profile Actions", self.profiles_tab)
+        actions_box.setObjectName("grp_sketcher_profiles")
+        actions_layout = QVBoxLayout(actions_box)
+        actions_layout.setContentsMargins(8, 10, 8, 8)
+        actions_layout.setSpacing(6)
 
-        combo_row = QHBoxLayout()
-        combo_row.setSpacing(4)
-        self.profile_combo = QComboBox(profiles_box)
-        self.profile_combo.setObjectName("combo_sketcher_profile")
-        self.profile_combo.activated.connect(self._on_profile_activated)
-        combo_row.addWidget(self.profile_combo, 1)
+        status_row = QHBoxLayout()
+        status_row.setSpacing(4)
+        self.editing_profile_label = QLabel(f"Editing: {DEFAULT_PROFILE_NAME}", actions_box)
+        self.editing_profile_label.setObjectName("lbl_editing_profile")
+        self.editing_profile_label.setStyleSheet("font-weight: 600; font-size: 11px;")
+        status_row.addWidget(self.editing_profile_label, 1)
 
-        self.profile_modified_label = QLabel("(Modified)", profiles_box)
+        self.profile_modified_label = QLabel("(Modified)", actions_box)
         self.profile_modified_label.setObjectName("lbl_profile_modified")
         self.profile_modified_label.setStyleSheet(
             "color: #F59E0B; font-weight: 700; font-size: 10px;"
         )
         self.profile_modified_label.setVisible(False)
-        combo_row.addWidget(self.profile_modified_label)
-        profiles_layout.addLayout(combo_row)
+        status_row.addWidget(self.profile_modified_label)
+        actions_layout.addLayout(status_row)
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(4)
-        self.save_profile_btn = QPushButton("Save As...", profiles_box)
+        self.save_profile_btn = QPushButton("Save As...", actions_box)
         self.save_profile_btn.setObjectName("btn_save_profile_as")
         self.save_profile_btn.clicked.connect(self._on_save_profile_clicked)
         btn_row.addWidget(self.save_profile_btn)
 
-        self.update_profile_btn = QPushButton("Update", profiles_box)
+        self.update_profile_btn = QPushButton("Update", actions_box)
         self.update_profile_btn.setObjectName("btn_update_profile")
         self.update_profile_btn.setEnabled(False)
         self.update_profile_btn.clicked.connect(self._on_update_profile_clicked)
         btn_row.addWidget(self.update_profile_btn)
 
-        self.delete_profile_btn = QPushButton("Delete", profiles_box)
+        self.delete_profile_btn = QPushButton("Delete", actions_box)
         self.delete_profile_btn.setObjectName("btn_delete_profile")
         self.delete_profile_btn.setEnabled(False)
         self.delete_profile_btn.clicked.connect(self._on_delete_profile_clicked)
         btn_row.addWidget(self.delete_profile_btn)
-        profiles_layout.addLayout(btn_row)
-        adv_layout.addWidget(profiles_box)
+        actions_layout.addLayout(btn_row)
+        prof_layout.addWidget(actions_box)
 
-        self.advanced_scroll = QScrollArea(self.advanced_tab)
-        self.advanced_scroll.setWidgetResizable(True)
-        self.advanced_settings_form = SketcherSettingsForm(
+        self.profiles_scroll = QScrollArea(self.profiles_tab)
+        self.profiles_scroll.setWidgetResizable(True)
+        self.settings_form = SketcherSettingsForm(
             config_manager=config_manager,
             event_bus=event_bus,
-            live_save=True,
-            parent=self.advanced_scroll,
+            live_commit=False,
+            persist_reset=False,
+            parent=self.profiles_scroll,
         )
-        self.advanced_settings_form.settings_changed.connect(self._on_advanced_settings_edited)
-        self.advanced_scroll.setWidget(self.advanced_settings_form)
-        adv_layout.addWidget(self.advanced_scroll, 1)
+        self.advanced_settings_form = self.settings_form
+        self.settings_form.form_modified.connect(self._on_form_edited)
+        self.profiles_scroll.setWidget(self.settings_form)
+        prof_layout.addWidget(self.profiles_scroll, 1)
 
-        # Pinned footer in Advanced tab: ⚡ Generate Track + progress & compact status
-        self.advanced_generate_btn = QPushButton(GENERATE_BTN_TEXT, self.advanced_tab)
-        self.advanced_generate_btn.setObjectName("btn_advanced_generate_track")
-        self.advanced_generate_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.advanced_generate_btn.setEnabled(False)
-        self.advanced_generate_btn.setMinimumHeight(36)
-        self.advanced_generate_btn.setStyleSheet(_GENERATE_BTN_STYLE)
-        self.advanced_generate_btn.clicked.connect(self.generate_requested.emit)
-        adv_layout.addWidget(self.advanced_generate_btn)
-
-        self.advanced_progress_bar = QProgressBar(self.advanced_tab)
-        self.advanced_progress_bar.setObjectName("bar_advanced_progress")
-        self.advanced_progress_bar.setRange(0, 100)
-        self.advanced_progress_bar.setValue(0)
-        self.advanced_progress_bar.setTextVisible(True)
-        self.advanced_progress_bar.setFormat("%p%")
-        self.advanced_progress_bar.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        adv_layout.addWidget(self.advanced_progress_bar)
-
-        self.advanced_status_label = QLabel(
-            "Close a sketch loop to enable track generation.", self.advanced_tab
-        )
-        self.advanced_status_label.setObjectName("lbl_advanced_status")
-        self.advanced_status_label.setWordWrap(True)
-        self.advanced_status_label.setStyleSheet("color: #94A3B8; font-size: 11px;")
-        adv_layout.addWidget(self.advanced_status_label)
-
-        self.tab_widget.addTab(self.advanced_tab, "Advanced")
+        self.tab_widget.addTab(self.profiles_tab, "Profiles")
         self._init_profiles_bar()
 
     def _cfg(self) -> ConfigManager:
@@ -334,84 +318,82 @@ class SketcherPropertiesDock(QWidget):
 
     @property
     def profile_manager(self) -> SketcherProfileManager:
-        """Return the ``SketcherProfileManager`` bound to the Advanced tab."""
+        """Return the ``SketcherProfileManager`` bound to this dock."""
         return self._profile_manager
 
     @property
+    def active_profile_name(self) -> str:
+        """Return the currently active profile name."""
+        return self._active_profile_name
+
+    @property
     def is_profile_modified(self) -> bool:
-        """Return True when an active saved profile has unsaved parameter tweaks."""
+        """Return True when the Profiles tab has uncommitted parameter edits."""
         return self._profile_modified
 
     def _init_profiles_bar(self) -> None:
         cfg_active = self._cfg().get("sketcher", "active_profile")
-        active_name = str(cfg_active).strip() if isinstance(cfg_active, str) and cfg_active else ""
-        self.refresh_profiles_combo(selected_name=active_name or None)
+        active_name = (
+            str(cfg_active).strip()
+            if isinstance(cfg_active, str) and cfg_active.strip()
+            else DEFAULT_PROFILE_NAME
+        )
+        self.refresh_profiles_combo(selected_name=active_name)
 
     def refresh_profiles_combo(self, selected_name: str | None = None) -> None:
-        """Rebuild ``profile_combo`` from saved profiles and select ``selected_name``."""
+        """Rebuild ``profile_combo`` with ``Default`` first followed by saved user profiles."""
         self.profile_combo.blockSignals(True)
         try:
             self.profile_combo.clear()
-            self.profile_combo.addItem(CUSTOM_PROFILE_LABEL, "")
             for name in self._profile_manager.list_profiles():
                 self.profile_combo.addItem(name, name)
 
-            target_idx = 0
-            if selected_name:
-                found = self.profile_combo.findData(selected_name)
-                if found > 0:
-                    target_idx = found
-            self.profile_combo.setCurrentIndex(target_idx)
+            target = selected_name or DEFAULT_PROFILE_NAME
+            found = self.profile_combo.findData(target)
+            self.profile_combo.setCurrentIndex(found if found >= 0 else 0)
         finally:
             self.profile_combo.blockSignals(False)
 
-        data = str(self.profile_combo.currentData() or "")
-        self._active_profile_name = data or None
+        self._active_profile_name = str(self.profile_combo.currentData() or DEFAULT_PROFILE_NAME)
         self._set_profile_modified(False)
         self._sync_profile_buttons()
 
     def _sync_profile_buttons(self) -> None:
-        has_saved = self._active_profile_name is not None
-        self.update_profile_btn.setEnabled(has_saved)
-        self.delete_profile_btn.setEnabled(has_saved)
+        is_protected = self._profile_manager.is_protected(self._active_profile_name)
+        self.update_profile_btn.setEnabled(not is_protected)
+        self.delete_profile_btn.setEnabled(not is_protected)
 
     def _set_profile_modified(self, modified: bool) -> None:
-        self._profile_modified = bool(modified) and self._active_profile_name is not None
+        self._profile_modified = bool(modified)
         self.profile_modified_label.setVisible(self._profile_modified)
+        suffix = " *" if self._profile_modified else ""
+        self.editing_profile_label.setText(f"Editing: {self._active_profile_name}{suffix}")
 
-    def _persist_active_profile_name(self, name: str | None) -> None:
+    def _persist_active_profile_name(self, name: str) -> None:
         cfg = self._cfg()
         cfg.set("sketcher", "active_profile", name)
         cfg.save_config(cfg.get_all())
 
     def _notify_profile_status(self, message: str) -> None:
-        self.advanced_status_label.setText(message)
+        self.stage_label.setText(message)
         if self._event_bus is not None:
             self._event_bus.toast_requested.emit("Sketcher Profiles", message, "info")
 
-    def _on_advanced_settings_edited(self, _values: dict[str, object]) -> None:
+    def _on_form_edited(self) -> None:
         if self._applying_profile:
             return
-        if self._active_profile_name is not None:
-            self._set_profile_modified(True)
+        self._set_profile_modified(True)
 
     def _on_profile_activated(self, index: int) -> None:
-        name = str(self.profile_combo.itemData(index) or "")
-        if not name:
-            self._active_profile_name = None
-            self._set_profile_modified(False)
-            self._sync_profile_buttons()
-            self._persist_active_profile_name(None)
-            return
-
+        name = str(self.profile_combo.itemData(index) or DEFAULT_PROFILE_NAME)
         settings = self._profile_manager.get_profile(name)
         if settings is None:
-            self.refresh_profiles_combo(selected_name=None)
+            self.refresh_profiles_combo(selected_name=DEFAULT_PROFILE_NAME)
             return
 
         self._applying_profile = True
         try:
-            self.advanced_settings_form.apply_settings(settings, persist=True)
+            self.settings_form.apply_settings(settings, persist=True)
         finally:
             self._applying_profile = False
 
@@ -419,21 +401,33 @@ class SketcherPropertiesDock(QWidget):
         self._set_profile_modified(False)
         self._sync_profile_buttons()
         self._persist_active_profile_name(name)
+        self.profile_changed.emit(name)
         self._notify_profile_status(f"Loaded profile '{name}'.")
 
     def _on_save_profile_clicked(self) -> None:
-        default_name = self._active_profile_name or ""
+        default_text = (
+            ""
+            if self._profile_manager.is_protected(self._active_profile_name)
+            else self._active_profile_name
+        )
         name, ok = QInputDialog.getText(
             self,
             "Save Sketcher Profile",
             "Profile name:",
-            text=default_name,
+            text=default_text,
         )
         if not ok:
             return
         clean = name.strip()
         if not clean:
             self._notify_profile_status("Profile name cannot be empty.")
+            return
+        if self._profile_manager.is_protected(clean):
+            QMessageBox.warning(
+                self,
+                "Protected Profile",
+                "Cannot save over the built-in 'Default' profile. Please choose a different name.",
+            )
             return
 
         overwrite = False
@@ -449,25 +443,36 @@ class SketcherPropertiesDock(QWidget):
                 return
             overwrite = True
 
-        self._profile_manager.save_profile(
-            clean,
-            self.advanced_settings_form.get_settings(),
-            overwrite=overwrite,
-        )
+        settings = self.settings_form.get_settings()
+        self._profile_manager.save_profile(clean, settings, overwrite=overwrite)
+        self._applying_profile = True
+        try:
+            self.settings_form.apply_settings(settings, persist=True)
+        finally:
+            self._applying_profile = False
+
         self.refresh_profiles_combo(selected_name=clean)
         self._persist_active_profile_name(clean)
+        self.profile_changed.emit(clean)
         self._notify_profile_status(f"Saved profile '{clean}'.")
 
     def _on_update_profile_clicked(self) -> None:
-        if not self._active_profile_name:
+        if self._profile_manager.is_protected(self._active_profile_name):
             return
         name = self._active_profile_name
-        self._profile_manager.update_profile(name, self.advanced_settings_form.get_settings())
+        settings = self.settings_form.get_settings()
+        self._profile_manager.update_profile(name, settings)
+        self._applying_profile = True
+        try:
+            self.settings_form.apply_settings(settings, persist=True)
+        finally:
+            self._applying_profile = False
         self._set_profile_modified(False)
+        self.profile_changed.emit(name)
         self._notify_profile_status(f"Updated profile '{name}'.")
 
     def _on_delete_profile_clicked(self) -> None:
-        if not self._active_profile_name:
+        if self._profile_manager.is_protected(self._active_profile_name):
             return
         name = self._active_profile_name
         reply = QMessageBox.question(
@@ -480,13 +485,26 @@ class SketcherPropertiesDock(QWidget):
         if reply != QMessageBox.StandardButton.Yes:
             return
         self._profile_manager.delete_profile(name)
-        self.refresh_profiles_combo(selected_name=None)
-        self._persist_active_profile_name(None)
-        self._notify_profile_status(f"Deleted profile '{name}'.")
+        default_settings = self._profile_manager.get_profile(DEFAULT_PROFILE_NAME) or {}
+        self._applying_profile = True
+        try:
+            self.settings_form.apply_settings(default_settings, persist=True)
+        finally:
+            self._applying_profile = False
+        self.refresh_profiles_combo(selected_name=DEFAULT_PROFILE_NAME)
+        self._persist_active_profile_name(DEFAULT_PROFILE_NAME)
+        self.profile_changed.emit(DEFAULT_PROFILE_NAME)
+        self._notify_profile_status(f"Deleted profile '{name}'. Switched to Default.")
 
     def sync_advanced_settings(self) -> None:
-        """Reload Advanced tab controls from ``ConfigManager`` (bidirectional sync)."""
-        self.advanced_settings_form.load_settings()
+        """Reload Profiles tab controls from ``ConfigManager`` when not mid-edit."""
+        if self._profile_modified:
+            return
+        self._applying_profile = True
+        try:
+            self.settings_form.load_settings()
+        finally:
+            self._applying_profile = False
 
     @property
     def selected_strategy(self) -> str:
@@ -508,11 +526,9 @@ class SketcherPropertiesDock(QWidget):
         self.track_opacity_changed.emit(clamped)
 
     def set_loop_closed(self, closed: bool) -> None:
-        """Enable ``⚡ Generate Track`` buttons strictly when a closed loop is completed."""
+        """Enable ``⚡ Generate Track`` strictly when a closed loop is completed."""
         self._loop_closed = bool(closed)
-        can_generate = self._loop_closed and not self._is_solving
-        self.btn_generate.setEnabled(can_generate)
-        self.advanced_generate_btn.setEnabled(can_generate)
+        self.btn_generate.setEnabled(self._loop_closed and not self._is_solving)
         if not self._is_solving:
             msg = (
                 "Loop closed — click ⚡ Generate Track."
@@ -520,44 +536,34 @@ class SketcherPropertiesDock(QWidget):
                 else "Close a sketch loop to enable track generation."
             )
             self.stage_label.setText(msg)
-            self.advanced_status_label.setText(msg)
 
     def set_sketch_length_mm(self, length_mm: float) -> None:
         """Update the Drawn Sketch Length metric."""
         self.sketch_length_label.setText(f"Drawn Sketch: {length_mm / 1000.0:.2f} m")
 
     def set_solving(self, solving: bool) -> None:
-        """Toggle solving visual state on both Generate buttons and progress bars."""
+        """Toggle solving visual state on Generate button and progress bar."""
         self._is_solving = bool(solving)
         if self._is_solving:
             self.btn_generate.setText(GENERATING_BTN_TEXT)
             self.btn_generate.setEnabled(False)
-            self.advanced_generate_btn.setText(GENERATING_BTN_TEXT)
-            self.advanced_generate_btn.setEnabled(False)
         else:
             self.btn_generate.setText(GENERATE_BTN_TEXT)
             self.btn_generate.setEnabled(self._loop_closed)
-            self.advanced_generate_btn.setText(GENERATE_BTN_TEXT)
-            self.advanced_generate_btn.setEnabled(self._loop_closed)
 
     def set_progress(self, percent: int, stage: str = "") -> None:
-        """Update both progress bars and stage descriptions."""
+        """Update shared progress bar and stage description."""
         clamped = max(0, min(100, int(percent)))
         fmt = f"{clamped}% — {stage}" if stage else f"{clamped}%"
         self.progress_bar.setValue(clamped)
         self.progress_bar.setFormat(fmt)
-        self.advanced_progress_bar.setValue(clamped)
-        self.advanced_progress_bar.setFormat(fmt)
         if stage:
             self.stage_label.setText(stage)
-            self.advanced_status_label.setText(stage)
 
     def clear_track_metrics(self) -> None:
         """Reset generated track metrics, BOM, banners, and Export button."""
         self.progress_bar.setValue(0)
         self.progress_bar.setFormat("%p%")
-        self.advanced_progress_bar.setValue(0)
-        self.advanced_progress_bar.setFormat("%p%")
         self.success_badge.setVisible(False)
         self.success_badge.setText("")
         self.alert_banner.setVisible(False)
@@ -584,7 +590,7 @@ class SketcherPropertiesDock(QWidget):
             )
             self.alert_banner.setText(fail_text)
             self.alert_banner.setVisible(True)
-            self.advanced_status_label.setText(fail_text)
+            self.stage_label.setText(fail_text)
             self.track_length_label.setText("Generated Track: 0.00 m (ΔL: --)")
             self.slop_label.setText(
                 f"Loop Closure Slop: Δd = {result.gap_mm:.1f} mm, "
@@ -603,7 +609,7 @@ class SketcherPropertiesDock(QWidget):
         )
         self.success_badge.setText(summary)
         self.success_badge.setVisible(True)
-        self.advanced_status_label.setText(summary)
+        self.stage_label.setText(summary)
         self.track_length_label.setText(f"Generated Track: {fitted_m:.2f} m (ΔL: {delta_m:+.2f} m)")
         self.slop_label.setText(
             f"Loop Closure Slop: Δd = {result.gap_mm:.1f} mm, "

@@ -33,7 +33,7 @@ DEFAULT_SKETCHER_CONFIG: dict[str, Any] = {
     "solver_max_gap_mm": 15.0,
     "solver_max_angle_gap_deg": 5.0,
     # Named Configuration Profiles
-    "active_profile": None,
+    "active_profile": "Default",
 }
 
 

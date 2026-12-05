@@ -26,9 +26,10 @@ from moduslot.services.event_bus import EventBus, get_event_bus
 
 
 class SketcherSettingsForm(QWidget):
-    """Shared Sketcher settings form used by both PreferencesDialog and the Advanced dock tab."""
+    """Shared Sketcher settings form used by both PreferencesDialog and the Profiles dock tab."""
 
     settings_changed = Signal(dict)
+    form_modified = Signal()
 
     def __init__(
         self,
@@ -36,13 +37,16 @@ class SketcherSettingsForm(QWidget):
         event_bus: EventBus | None = None,
         *,
         live_save: bool = False,
+        live_commit: bool | None = None,
+        persist_reset: bool = True,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("SketcherSettingsForm")
         self._config_manager = config_manager
         self._event_bus = event_bus
-        self._live_save = bool(live_save)
+        self._live_save = bool(live_commit if live_commit is not None else live_save)
+        self._persist_reset = bool(persist_reset)
         self._loading = False
 
         layout = QVBoxLayout(self)
@@ -226,8 +230,7 @@ class SketcherSettingsForm(QWidget):
         layout.addStretch(1)
 
         self.load_settings()
-        if self._live_save:
-            self._connect_live_signals()
+        self._connect_control_signals()
 
     def _cfg(self) -> ConfigManager:
         return self._config_manager if self._config_manager is not None else get_config_manager()
@@ -235,30 +238,32 @@ class SketcherSettingsForm(QWidget):
     def _bus(self) -> EventBus:
         return self._event_bus if self._event_bus is not None else get_event_bus()
 
-    def _connect_live_signals(self) -> None:
-        self.grid_visible_checkbox.toggled.connect(self._on_live_control_changed)
-        self.grid_spacing_spin.valueChanged.connect(self._on_live_control_changed)
-        self.loop_snap_spin.valueChanged.connect(self._on_live_control_changed)
-        self.smoothing_spin.valueChanged.connect(self._on_live_control_changed)
-        self.resample_factor_spin.valueChanged.connect(self._on_live_control_changed)
-        self.rdp_scale_spin.valueChanged.connect(self._on_live_control_changed)
-        self.sagitta_clamp_spin.valueChanged.connect(self._on_live_control_changed)
-        self.collinear_merge_spin.valueChanged.connect(self._on_live_control_changed)
-        self.corner_low_spin.valueChanged.connect(self._on_live_control_changed)
-        self.corner_high_spin.valueChanged.connect(self._on_live_control_changed)
-        self.corner_tol_mult_spin.valueChanged.connect(self._on_live_control_changed)
-        self.chicane_inflection_spin.valueChanged.connect(self._on_live_control_changed)
-        self.strategy_combo.currentIndexChanged.connect(self._on_live_control_changed)
-        self.max_length_dev_spin.valueChanged.connect(self._on_live_control_changed)
-        self.enforce_space_boundary_checkbox.toggled.connect(self._on_live_control_changed)
-        self.max_gap_spin.valueChanged.connect(self._on_live_control_changed)
-        self.max_angle_gap_spin.valueChanged.connect(self._on_live_control_changed)
+    def _connect_control_signals(self) -> None:
+        self.grid_visible_checkbox.toggled.connect(self._on_control_changed)
+        self.grid_spacing_spin.valueChanged.connect(self._on_control_changed)
+        self.loop_snap_spin.valueChanged.connect(self._on_control_changed)
+        self.smoothing_spin.valueChanged.connect(self._on_control_changed)
+        self.resample_factor_spin.valueChanged.connect(self._on_control_changed)
+        self.rdp_scale_spin.valueChanged.connect(self._on_control_changed)
+        self.sagitta_clamp_spin.valueChanged.connect(self._on_control_changed)
+        self.collinear_merge_spin.valueChanged.connect(self._on_control_changed)
+        self.corner_low_spin.valueChanged.connect(self._on_control_changed)
+        self.corner_high_spin.valueChanged.connect(self._on_control_changed)
+        self.corner_tol_mult_spin.valueChanged.connect(self._on_control_changed)
+        self.chicane_inflection_spin.valueChanged.connect(self._on_control_changed)
+        self.strategy_combo.currentIndexChanged.connect(self._on_control_changed)
+        self.max_length_dev_spin.valueChanged.connect(self._on_control_changed)
+        self.enforce_space_boundary_checkbox.toggled.connect(self._on_control_changed)
+        self.max_gap_spin.valueChanged.connect(self._on_control_changed)
+        self.max_angle_gap_spin.valueChanged.connect(self._on_control_changed)
 
-    def _on_live_control_changed(self, *_args: Any) -> None:
+    def _on_control_changed(self, *_args: Any) -> None:
         if self._loading:
             return
-        values = self.save_settings()
-        self.settings_changed.emit(values)
+        self.form_modified.emit()
+        if self._live_save:
+            values = self.save_settings()
+            self.settings_changed.emit(values)
 
     def current_values(self) -> dict[str, Any]:
         """Collect all current form values as a ``sketcher`` config dictionary."""
@@ -402,15 +407,13 @@ class SketcherSettingsForm(QWidget):
         return values
 
     def reset_to_defaults(self) -> dict[str, Any]:
-        """Restore all Sketcher preferences to defaults, refresh UI controls, and persist."""
-        cfg = self._cfg()
-        for k, v in DEFAULT_SKETCHER_CONFIG.items():
-            cfg.set("sketcher", k, v)
-        cfg.save_config(cfg.get_all())
-        self.load_settings()
-        self._bus().preferences_updated.emit(cfg.get_all())
-        self.settings_changed.emit(dict(DEFAULT_SKETCHER_CONFIG))
-        return dict(DEFAULT_SKETCHER_CONFIG)
+        """Restore form controls to defaults (persisting only when ``persist_reset`` is True)."""
+        defaults = {k: v for k, v in DEFAULT_SKETCHER_CONFIG.items() if k != "active_profile"}
+        if self._persist_reset:
+            return self.apply_settings(defaults, persist=True)
+        self.apply_settings(defaults, persist=False)
+        self.form_modified.emit()
+        return self.current_values()
 
 
 class SketcherPreferencesWidget(QWidget):
