@@ -28,7 +28,7 @@ AFX_2005_PART_NUMBERS: tuple[str, ...] = (
     "AFX-70614",
     "AFX-70617-LR",
     "AFX-70617-RL",
-    "AFX-8625",
+    "AFX-70604",
     "AFX-8655",
     "AFX-8628",
     "AFX-8991",
@@ -122,7 +122,7 @@ def test_afx_2005_geometry_and_specialty_features(tmp_path: Path) -> None:
         assert pytest.approx(part["surface"]["banking_angle_deg"], abs=0.1) == 12.5
 
     # Specialty composite / crossing splines
-    for pn in ("AFX-70617-LR", "AFX-70617-RL", "AFX-8625", "AFX-8655"):
+    for pn in ("AFX-70617-LR", "AFX-70617-RL", "AFX-70604", "AFX-8655"):
         slots = by_part_number[pn]["slots"]
         assert len(slots) == 2
         assert all(s["geometry"]["type"] in {"cubic_bezier", "composite"} for s in slots)

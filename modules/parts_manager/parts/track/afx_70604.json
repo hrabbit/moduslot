@@ -1,7 +1,12 @@
 {
   "schema_version": "2026-11-r1-draft.wip.1",
   "part_number": "AFX-70604",
-  "name": "3\" Straight (76.2 mm)",
+  "aliases": [
+    "70604",
+    "8625",
+    "AFX-8625"
+  ],
+  "name": "9\" Squeeze Track (AFX-70604 / 8625)",
   "brand": "Tomy AFX",
   "system_id": "afx_ho_164",
   "scales": [
@@ -10,36 +15,36 @@
   "system_types": [
     "analogue"
   ],
-  "category": "Straight",
-  "description": "Tomy AFX 1:64 HO 3\" (76.2 mm) filler straight.",
+  "category": "Chicane",
+  "description": "Tomy AFX / Racemasters 9\" (228.6 mm) symmetric squeeze track narrowing lane pitch smoothly from 1.5\" (38.10 mm) to 0.75\" (19.05 mm) at midpoint (y = 114.3 mm) and expanding back to 38.10 mm.",
   "surface": {
     "boundary_polygon": [
       {
-        "x": 0.0,
+        "x": -38.1,
         "y": 0.0
       },
       {
-        "x": 76.2,
+        "x": 38.1,
         "y": 0.0
       },
       {
-        "x": 76.2,
-        "y": 76.2
+        "x": 38.1,
+        "y": 228.6
       },
       {
-        "x": 0.0,
-        "y": 76.2
+        "x": -38.1,
+        "y": 228.6
       }
     ],
     "width_mm": 76.2,
-    "length_mm": 76.2,
+    "length_mm": 228.6,
     "sweep_angle_deg": null
   },
   "ports": [
     {
       "port_id": "PORT_A",
       "position": {
-        "x": 38.1,
+        "x": 0.0,
         "y": 0.0
       },
       "normal": {
@@ -54,7 +59,7 @@
           "terminal_id": "PORT_A_L0",
           "lane_index": 0,
           "position": {
-            "x": 19.05,
+            "x": -19.05,
             "y": 0.0
           },
           "polarity": "standard"
@@ -63,7 +68,7 @@
           "terminal_id": "PORT_A_L1",
           "lane_index": 1,
           "position": {
-            "x": 57.15,
+            "x": 19.05,
             "y": 0.0
           },
           "polarity": "standard"
@@ -73,8 +78,8 @@
     {
       "port_id": "PORT_B",
       "position": {
-        "x": 38.1,
-        "y": 76.2
+        "x": 0.0,
+        "y": 228.6
       },
       "normal": {
         "dx": 0.0,
@@ -88,8 +93,8 @@
           "terminal_id": "PORT_B_L0",
           "lane_index": 0,
           "position": {
-            "x": 19.05,
-            "y": 76.2
+            "x": -19.05,
+            "y": 228.6
           },
           "polarity": "standard"
         },
@@ -97,8 +102,8 @@
           "terminal_id": "PORT_B_L1",
           "lane_index": 1,
           "position": {
-            "x": 57.15,
-            "y": 76.2
+            "x": 19.05,
+            "y": 228.6
           },
           "polarity": "standard"
         }
@@ -111,15 +116,47 @@
       "start_terminal_id": "PORT_A_L0",
       "end_terminal_id": "PORT_B_L0",
       "geometry": {
-        "type": "line",
-        "p0": {
-          "x": 19.05,
-          "y": 0.0
-        },
-        "p1": {
-          "x": 19.05,
-          "y": 76.2
-        }
+        "type": "composite",
+        "segments": [
+          {
+            "type": "cubic_bezier",
+            "p0": {
+              "x": -19.05,
+              "y": 0.0
+            },
+            "p1": {
+              "x": -19.05,
+              "y": 57.15
+            },
+            "p2": {
+              "x": -9.525,
+              "y": 57.15
+            },
+            "p3": {
+              "x": -9.525,
+              "y": 114.3
+            }
+          },
+          {
+            "type": "cubic_bezier",
+            "p0": {
+              "x": -9.525,
+              "y": 114.3
+            },
+            "p1": {
+              "x": -9.525,
+              "y": 171.45
+            },
+            "p2": {
+              "x": -19.05,
+              "y": 171.45
+            },
+            "p3": {
+              "x": -19.05,
+              "y": 228.6
+            }
+          }
+        ]
       },
       "bidirectional": true
     },
@@ -128,15 +165,47 @@
       "start_terminal_id": "PORT_A_L1",
       "end_terminal_id": "PORT_B_L1",
       "geometry": {
-        "type": "line",
-        "p0": {
-          "x": 57.15,
-          "y": 0.0
-        },
-        "p1": {
-          "x": 57.15,
-          "y": 76.2
-        }
+        "type": "composite",
+        "segments": [
+          {
+            "type": "cubic_bezier",
+            "p0": {
+              "x": 19.05,
+              "y": 0.0
+            },
+            "p1": {
+              "x": 19.05,
+              "y": 57.15
+            },
+            "p2": {
+              "x": 9.525,
+              "y": 57.15
+            },
+            "p3": {
+              "x": 9.525,
+              "y": 114.3
+            }
+          },
+          {
+            "type": "cubic_bezier",
+            "p0": {
+              "x": 9.525,
+              "y": 114.3
+            },
+            "p1": {
+              "x": 9.525,
+              "y": 171.45
+            },
+            "p2": {
+              "x": 19.05,
+              "y": 171.45
+            },
+            "p3": {
+              "x": 19.05,
+              "y": 228.6
+            }
+          }
+        ]
       },
       "bidirectional": true
     }
