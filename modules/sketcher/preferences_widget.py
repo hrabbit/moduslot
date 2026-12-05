@@ -284,87 +284,112 @@ class SketcherSettingsForm(QWidget):
             "solver_max_angle_gap_deg": float(self.max_angle_gap_spin.value()),
         }
 
+    def get_settings(self) -> dict[str, Any]:
+        """Return a dictionary of all current form values."""
+        return self.current_values()
+
+    def apply_settings(
+        self,
+        settings: dict[str, Any],
+        *,
+        persist: bool = True,
+    ) -> dict[str, Any]:
+        """Apply ``settings`` to all controls (blocking per-widget signals) and optionally save."""
+        merged = dict(DEFAULT_SKETCHER_CONFIG)
+        if isinstance(settings, dict):
+            merged.update(settings)
+
+        self._loading = True
+        try:
+            self._populate_controls(merged)
+        finally:
+            self._loading = False
+
+        values = self.current_values()
+        if persist:
+            cfg = self._cfg()
+            for k, v in values.items():
+                cfg.set("sketcher", k, v)
+            cfg.save_config(cfg.get_all())
+            self._bus().preferences_updated.emit(cfg.get_all())
+            self.settings_changed.emit(values)
+        return values
+
     def load_settings(self) -> None:
         """Populate controls from ``ConfigManager`` without firing live-save loops."""
         self._loading = True
         try:
             section = self._cfg().get_section("sketcher") or {}
-            d = DEFAULT_SKETCHER_CONFIG
-
-            self.grid_visible_checkbox.setChecked(
-                bool(section.get("grid_default_visible", d["grid_default_visible"]))
-            )
-            self.grid_spacing_spin.setValue(
-                int(section.get("grid_spacing_mm", d["grid_spacing_mm"]))
-            )
-            self.loop_snap_spin.setValue(
-                int(section.get("loop_snap_distance_mm", d["loop_snap_distance_mm"]))
-            )
-            self.smoothing_spin.setValue(
-                float(section.get("smoothing_strength", d["smoothing_strength"]))
-            )
-            self.resample_factor_spin.setValue(
-                float(section.get("preprocess_resample_factor", d["preprocess_resample_factor"]))
-            )
-            self.rdp_scale_spin.setValue(
-                float(section.get("preprocess_rdp_scale_factor", d["preprocess_rdp_scale_factor"]))
-            )
-            self.sagitta_clamp_spin.setValue(
-                float(
-                    section.get(
-                        "preprocess_sagitta_clamp_factor", d["preprocess_sagitta_clamp_factor"]
-                    )
-                )
-            )
-            self.collinear_merge_spin.setValue(
-                float(
-                    section.get(
-                        "preprocess_collinear_merge_deg", d["preprocess_collinear_merge_deg"]
-                    )
-                )
-            )
-            self.corner_low_spin.setValue(
-                float(section.get("preprocess_corner_low_deg", d["preprocess_corner_low_deg"]))
-            )
-            self.corner_high_spin.setValue(
-                float(section.get("preprocess_corner_high_deg", d["preprocess_corner_high_deg"]))
-            )
-            self.corner_tol_mult_spin.setValue(
-                float(section.get("preprocess_corner_tol_mult", d["preprocess_corner_tol_mult"]))
-            )
-            self.chicane_inflection_spin.setValue(
-                float(
-                    section.get(
-                        "preprocess_chicane_inflection_deg", d["preprocess_chicane_inflection_deg"]
-                    )
-                )
-            )
-            strat = str(section.get("default_strategy", d["default_strategy"]))
-            idx = self.strategy_combo.findData(strat)
-            if idx >= 0:
-                self.strategy_combo.setCurrentIndex(idx)
-            self.max_length_dev_spin.setValue(
-                int(
-                    section.get(
-                        "solver_max_length_deviation_pct", d["solver_max_length_deviation_pct"]
-                    )
-                )
-            )
-            self.enforce_space_boundary_checkbox.setChecked(
-                bool(
-                    section.get("solver_enforce_space_boundary", d["solver_enforce_space_boundary"])
-                )
-            )
-            raw_gap = section.get(
-                "solver_max_gap_mm",
-                section.get("max_allowed_gap_mm", d["solver_max_gap_mm"]),
-            )
-            self.max_gap_spin.setValue(float(raw_gap))
-            self.max_angle_gap_spin.setValue(
-                float(section.get("solver_max_angle_gap_deg", d["solver_max_angle_gap_deg"]))
-            )
+            self._populate_controls(section)
         finally:
             self._loading = False
+
+    def _populate_controls(self, section: dict[str, Any]) -> None:
+        """Populate every widget control from ``section`` with ``DEFAULT_SKETCHER_CONFIG``."""
+        d = DEFAULT_SKETCHER_CONFIG
+
+        self.grid_visible_checkbox.setChecked(
+            bool(section.get("grid_default_visible", d["grid_default_visible"]))
+        )
+        self.grid_spacing_spin.setValue(int(section.get("grid_spacing_mm", d["grid_spacing_mm"])))
+        self.loop_snap_spin.setValue(
+            int(section.get("loop_snap_distance_mm", d["loop_snap_distance_mm"]))
+        )
+        self.smoothing_spin.setValue(
+            float(section.get("smoothing_strength", d["smoothing_strength"]))
+        )
+        self.resample_factor_spin.setValue(
+            float(section.get("preprocess_resample_factor", d["preprocess_resample_factor"]))
+        )
+        self.rdp_scale_spin.setValue(
+            float(section.get("preprocess_rdp_scale_factor", d["preprocess_rdp_scale_factor"]))
+        )
+        self.sagitta_clamp_spin.setValue(
+            float(
+                section.get("preprocess_sagitta_clamp_factor", d["preprocess_sagitta_clamp_factor"])
+            )
+        )
+        self.collinear_merge_spin.setValue(
+            float(
+                section.get("preprocess_collinear_merge_deg", d["preprocess_collinear_merge_deg"])
+            )
+        )
+        self.corner_low_spin.setValue(
+            float(section.get("preprocess_corner_low_deg", d["preprocess_corner_low_deg"]))
+        )
+        self.corner_high_spin.setValue(
+            float(section.get("preprocess_corner_high_deg", d["preprocess_corner_high_deg"]))
+        )
+        self.corner_tol_mult_spin.setValue(
+            float(section.get("preprocess_corner_tol_mult", d["preprocess_corner_tol_mult"]))
+        )
+        self.chicane_inflection_spin.setValue(
+            float(
+                section.get(
+                    "preprocess_chicane_inflection_deg", d["preprocess_chicane_inflection_deg"]
+                )
+            )
+        )
+        strat = str(section.get("default_strategy", d["default_strategy"]))
+        idx = self.strategy_combo.findData(strat)
+        if idx >= 0:
+            self.strategy_combo.setCurrentIndex(idx)
+        self.max_length_dev_spin.setValue(
+            int(
+                section.get("solver_max_length_deviation_pct", d["solver_max_length_deviation_pct"])
+            )
+        )
+        self.enforce_space_boundary_checkbox.setChecked(
+            bool(section.get("solver_enforce_space_boundary", d["solver_enforce_space_boundary"]))
+        )
+        raw_gap = section.get(
+            "solver_max_gap_mm",
+            section.get("max_allowed_gap_mm", d["solver_max_gap_mm"]),
+        )
+        self.max_gap_spin.setValue(float(raw_gap))
+        self.max_angle_gap_spin.setValue(
+            float(section.get("solver_max_angle_gap_deg", d["solver_max_angle_gap_deg"]))
+        )
 
     def save_settings(self) -> dict[str, Any]:
         """Persist current form values to ``ConfigManager`` and emit ``preferences_updated``."""
