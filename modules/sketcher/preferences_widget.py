@@ -39,6 +39,7 @@ class SketcherSettingsForm(QWidget):
         live_save: bool = False,
         live_commit: bool | None = None,
         persist_reset: bool = True,
+        external_strategy_combo: QComboBox | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -177,10 +178,13 @@ class SketcherSettingsForm(QWidget):
         solver_group = QGroupBox("Solver Guardrails & Closure", self)
         solver_form = QFormLayout(solver_group)
 
-        self.strategy_combo = QComboBox(solver_group)
-        self.strategy_combo.addItem("Sectional (Chunk-Based)", STRATEGY_SECTIONAL)
-        self.strategy_combo.addItem("Continuous Chain", STRATEGY_CONTINUOUS)
-        solver_form.addRow("Default Strategy:", self.strategy_combo)
+        if external_strategy_combo is not None:
+            self.strategy_combo = external_strategy_combo
+        else:
+            self.strategy_combo = QComboBox(solver_group)
+            self.strategy_combo.addItem("Sectional (Chunk-Based)", STRATEGY_SECTIONAL)
+            self.strategy_combo.addItem("Continuous Chain", STRATEGY_CONTINUOUS)
+            solver_form.addRow("Default Strategy:", self.strategy_combo)
 
         self.max_length_dev_spin = QSpinBox(solver_group)
         self.max_length_dev_spin.setRange(10, 100)
@@ -268,12 +272,14 @@ class SketcherSettingsForm(QWidget):
     def current_values(self) -> dict[str, Any]:
         """Collect all current form values as a ``sketcher`` config dictionary."""
         gap_mm = float(self.max_gap_spin.value())
+        strategy = str(self.strategy_combo.currentData() or STRATEGY_SECTIONAL)
         return {
             "grid_default_visible": self.grid_visible_checkbox.isChecked(),
             "grid_spacing_mm": int(self.grid_spacing_spin.value()),
             "loop_snap_distance_mm": int(self.loop_snap_spin.value()),
             "smoothing_strength": float(self.smoothing_spin.value()),
-            "default_strategy": str(self.strategy_combo.currentData() or STRATEGY_SECTIONAL),
+            "default_strategy": strategy,
+            "solver_strategy": strategy,
             "max_allowed_gap_mm": gap_mm,
             "preprocess_resample_factor": float(self.resample_factor_spin.value()),
             "preprocess_rdp_scale_factor": float(self.rdp_scale_spin.value()),
@@ -375,7 +381,12 @@ class SketcherSettingsForm(QWidget):
                 )
             )
         )
-        strat = str(section.get("default_strategy", d["default_strategy"]))
+        strat = str(
+            section.get(
+                "solver_strategy",
+                section.get("default_strategy", d["default_strategy"]),
+            )
+        )
         idx = self.strategy_combo.findData(strat)
         if idx >= 0:
             self.strategy_combo.setCurrentIndex(idx)

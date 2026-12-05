@@ -144,23 +144,12 @@ class SketcherPropertiesDock(QWidget):
         self.tab_widget.setObjectName("tab_sketcher_dock")
         root_layout.addWidget(self.tab_widget, 1)
 
-        # Tab 0: Properties
+        # Tab 0: Properties (Runtime Diagnostics & Output Controls)
         self.properties_tab = QWidget(self.tab_widget)
         self.properties_tab.setObjectName("tab_sketcher_properties")
         layout = QVBoxLayout(self.properties_tab)
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(8)
-
-        strategy_lbl = QLabel("Solver Strategy:", self.properties_tab)
-        strategy_lbl.setStyleSheet("font-weight: 600; font-size: 12px;")
-        layout.addWidget(strategy_lbl)
-
-        self.strategy_combo = QComboBox(self.properties_tab)
-        self.strategy_combo.setObjectName("combo_solver_strategy")
-        self.strategy_combo.addItem("Sectional (Chunk-Based)", STRATEGY_SECTIONAL)
-        self.strategy_combo.addItem("Continuous Chain", STRATEGY_CONTINUOUS)
-        self.strategy_combo.currentIndexChanged.connect(self._on_strategy_index_changed)
-        layout.addWidget(self.strategy_combo)
 
         # Success Badge & Advisory Failure Banner
         self.success_badge = QLabel("", self.properties_tab)
@@ -296,6 +285,22 @@ class SketcherPropertiesDock(QWidget):
         actions_layout.addLayout(btn_row)
         prof_layout.addWidget(actions_box)
 
+        # Pinned Solver Strategy Selector directly above the scrollable parameter groups
+        strategy_row = QHBoxLayout()
+        strategy_row.setSpacing(6)
+        strategy_lbl = QLabel("Solver Strategy:", self.profiles_tab)
+        strategy_lbl.setObjectName("lbl_solver_strategy")
+        strategy_lbl.setStyleSheet("font-weight: 600; font-size: 12px;")
+        strategy_row.addWidget(strategy_lbl)
+
+        self.strategy_combo = QComboBox(self.profiles_tab)
+        self.strategy_combo.setObjectName("combo_solver_strategy")
+        self.strategy_combo.addItem("Sectional (Chunk-Based)", STRATEGY_SECTIONAL)
+        self.strategy_combo.addItem("Continuous Chain", STRATEGY_CONTINUOUS)
+        self.strategy_combo.currentIndexChanged.connect(self._on_strategy_index_changed)
+        strategy_row.addWidget(self.strategy_combo, 1)
+        prof_layout.addLayout(strategy_row)
+
         self.profiles_scroll = QScrollArea(self.profiles_tab)
         self.profiles_scroll.setWidgetResizable(True)
         self.settings_form = SketcherSettingsForm(
@@ -303,6 +308,7 @@ class SketcherPropertiesDock(QWidget):
             event_bus=event_bus,
             live_commit=False,
             persist_reset=False,
+            external_strategy_combo=self.strategy_combo,
             parent=self.profiles_scroll,
         )
         self.advanced_settings_form = self.settings_form
