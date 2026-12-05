@@ -18,7 +18,7 @@ from moduslot.services.event_bus import EventBus
 def test_profile_manager_crud_and_persistence(tmp_path: Path) -> None:
     """SketcherProfileManager supports atomic save, list, get, update, delete, and validation."""
     store = tmp_path / "sketcher_profiles.json"
-    mgr = SketcherProfileManager(storage_path=store)
+    mgr = SketcherProfileManager(storage_path=store, auto_seed=False)
     assert mgr.storage_path == store
     assert mgr.list_profiles() == [DEFAULT_PROFILE_NAME]
     assert mgr.get_profile("missing") is None
@@ -53,18 +53,18 @@ def test_profile_manager_crud_and_persistence(tmp_path: Path) -> None:
     assert mgr.get_profile("AFX Tight Hairpins") == {"preprocess_rdp_scale_factor": 0.28}
 
     # Re-instantiate from disk and verify persistence + delete
-    reloaded = SketcherProfileManager(storage_path=store)
+    reloaded = SketcherProfileManager(storage_path=store, auto_seed=False)
     assert reloaded.list_profiles() == [DEFAULT_PROFILE_NAME, "AFX Tight Hairpins"]
     assert reloaded.get_profile("AFX Tight Hairpins") == {"preprocess_rdp_scale_factor": 0.28}
     assert reloaded.delete_profile("AFX Tight Hairpins") is True
     assert reloaded.list_profiles() == [DEFAULT_PROFILE_NAME]
 
-    reloaded_after_del = SketcherProfileManager(storage_path=store)
+    reloaded_after_del = SketcherProfileManager(storage_path=store, auto_seed=False)
     assert reloaded_after_del.list_profiles() == [DEFAULT_PROFILE_NAME]
 
     # Corrupt JSON file degrades gracefully
     store.write_text("{corrupt json", encoding="utf-8")
-    corrupt_mgr = SketcherProfileManager(storage_path=store)
+    corrupt_mgr = SketcherProfileManager(storage_path=store, auto_seed=False)
     assert corrupt_mgr.list_profiles() == [DEFAULT_PROFILE_NAME]
 
 
@@ -131,7 +131,7 @@ def test_profiles_tab_update_and_delete_profile_flows(
     cfg = ConfigManager(config_path=tmp_path / "config.json")
     bus = EventBus()
     store = tmp_path / "profiles.json"
-    pm = SketcherProfileManager(storage_path=store)
+    pm = SketcherProfileManager(storage_path=store, auto_seed=False)
     pm.save_profile("AFX Technical", {"preprocess_rdp_scale_factor": 0.20})
     cfg.set("sketcher", "active_profile", "AFX Technical")
     cfg.save_config(cfg.get_all())
@@ -173,4 +173,6 @@ def test_profiles_tab_update_and_delete_profile_flows(
     assert dock.update_profile_btn.isEnabled() is False
     assert dock.delete_profile_btn.isEnabled() is False
     assert cfg.get("sketcher", "active_profile") == DEFAULT_PROFILE_NAME
-    assert SketcherProfileManager(storage_path=store).list_profiles() == [DEFAULT_PROFILE_NAME]
+    assert SketcherProfileManager(storage_path=store, auto_seed=False).list_profiles() == [
+        DEFAULT_PROFILE_NAME
+    ]

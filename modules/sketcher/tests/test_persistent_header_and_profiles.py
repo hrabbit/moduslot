@@ -25,7 +25,7 @@ def test_persistent_header_geometry_and_profiles_tab_naming(
     """generate_btn and profile_combo sit above tab_widget; Tab 1 is explicitly 'Profiles'."""
     cfg = ConfigManager(config_path=tmp_path / "config.json")
     bus = EventBus()
-    pm = SketcherProfileManager(storage_path=tmp_path / "profiles.json")
+    pm = SketcherProfileManager(storage_path=tmp_path / "profiles.json", auto_seed=False)
 
     dock = SketcherPropertiesDock(config_manager=cfg, event_bus=bus, profile_manager=pm)
     qtbot.addWidget(dock)
@@ -58,7 +58,7 @@ def test_protected_default_profile_enforced_in_manager_and_ui(
     """'Default' is always listed, protected from update/delete/overwrite, and disables buttons."""
     cfg = ConfigManager(config_path=tmp_path / "config.json")
     bus = EventBus()
-    pm = SketcherProfileManager(storage_path=tmp_path / "profiles.json")
+    pm = SketcherProfileManager(storage_path=tmp_path / "profiles.json", auto_seed=False)
 
     assert pm.list_profiles() == [DEFAULT_PROFILE_NAME]
     assert pm.is_protected("Default") is True
@@ -102,7 +102,7 @@ def test_clone_default_via_save_as_and_deferred_commit(
     """Tweaking while Default is selected stages changes until Save As creates & commits profile."""
     cfg = ConfigManager(config_path=tmp_path / "config.json")
     bus = EventBus()
-    pm = SketcherProfileManager(storage_path=tmp_path / "profiles.json")
+    pm = SketcherProfileManager(storage_path=tmp_path / "profiles.json", auto_seed=False)
 
     dock = SketcherPropertiesDock(config_manager=cfg, event_bus=bus, profile_manager=pm)
     qtbot.addWidget(dock)

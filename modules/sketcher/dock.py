@@ -283,6 +283,14 @@ class SketcherPropertiesDock(QWidget):
         self.delete_profile_btn.clicked.connect(self._on_delete_profile_clicked)
         btn_row.addWidget(self.delete_profile_btn)
         actions_layout.addLayout(btn_row)
+
+        self.restore_presets_btn = QPushButton("Restore Presets", actions_box)
+        self.restore_presets_btn.setObjectName("btn_restore_presets")
+        self.restore_presets_btn.setToolTip(
+            "Restore the built-in sample variance profiles without removing your custom profiles."
+        )
+        self.restore_presets_btn.clicked.connect(self._on_restore_presets_clicked)
+        actions_layout.addWidget(self.restore_presets_btn)
         prof_layout.addWidget(actions_box)
 
         # Pinned Solver Strategy Selector directly above the scrollable parameter groups
@@ -501,6 +509,11 @@ class SketcherPropertiesDock(QWidget):
         self._persist_active_profile_name(DEFAULT_PROFILE_NAME)
         self.profile_changed.emit(DEFAULT_PROFILE_NAME)
         self._notify_profile_status(f"Deleted profile '{name}'. Switched to Default.")
+
+    def _on_restore_presets_clicked(self) -> None:
+        self._profile_manager.seed_variance_profiles(force=True)
+        self.refresh_profiles_combo(selected_name=self._active_profile_name)
+        self._notify_profile_status("Restored built-in sample variance profiles.")
 
     def sync_advanced_settings(self) -> None:
         """Reload Profiles tab controls from ``ConfigManager`` when not mid-edit."""
