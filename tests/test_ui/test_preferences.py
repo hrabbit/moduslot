@@ -296,7 +296,11 @@ def test_modules_tab_auto_populates_bundled_modules_and_persists_toggle(
         assert tab.version_value.text() == expected.version
         assert tab.author_value.text() == (expected.author or "Unknown")
         assert tab.description_value.text() == (expected.description or "No description provided.")
-        expected_deps = ", ".join(expected.dependencies) if expected.dependencies else "None"
+        expected_deps = (
+            ", ".join(f"{k} ({v})" for k, v in expected.dependencies.items())
+            if expected.dependencies
+            else "None"
+        )
         assert tab.dependencies_value.text() == expected_deps
 
     # Toggling a module checkbox updates enabled/disabled state in saved configuration
@@ -322,7 +326,8 @@ def test_modules_tab_reordering_checkboxes_and_summary_card(qtbot: QtBot) -> Non
         version="1.2.0",
         author="ModuSlot",
         description="First module",
-        dependencies=["core_lib>=1.0.0"],
+        dependencies={"core_lib": "^1.0.0"},
+        soft_dependencies={"spaces": "^1.0.0"},
     )
     meta_b = ModuleMetadata(
         id="beta",
@@ -348,7 +353,9 @@ def test_modules_tab_reordering_checkboxes_and_summary_card(qtbot: QtBot) -> Non
     assert tab.version_value.text() == "1.2.0"
     assert tab.author_value.text() == "ModuSlot"
     assert tab.description_value.text() == "First module"
-    assert tab.dependencies_value.text() == "core_lib>=1.0.0"
+    assert tab.dependencies_value.text() == "core_lib (^1.0.0)"
+    assert tab.soft_dependencies_value.text() == "spaces (^1.0.0)"
+    assert tab.error_value.isVisible() is False
 
     # Enabling alpha emits module_order_changed
     with qtbot.waitSignal(tab.module_order_changed, timeout=1000) as blocker:
@@ -981,3 +988,48 @@ def test_preferences_nav_sidebar_spacing_sizing_and_button_labels(
         assert "_Cancel" not in dialog.cancel_button.text()
         assert dialog.ok_button.text() == "OK"
         assert dialog.apply_button.text() == "Apply"
+
+
+def test_modules_tab_highlights_incompatible_semver_dependency_error(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """ModulesTab highlights SemVer incompatibility errors in both list item and summary card."""
+    del isolated_runtime_root
+    mod_mgr = ModuleManager(search_dirs=[])
+    meta_ok = ModuleMetadata(id="base", name="Base Module", version="2.0.0")
+    meta_bad = ModuleMetadata(
+        id="broken_mod",
+        name="Broken Module",
+        version="1.0.0",
+        dependencies={"base": "^1.0.0"},
+    )
+    err_msg = "Dependency 'base' version 2.0.0 does not satisfy '^1.0.0' required by 'broken_mod'."
+
+    with (
+        patch.object(
+            mod_mgr,
+            "get_discovered_modules",
+            return_value={"base": meta_ok, "broken_mod": meta_bad},
+        ),
+        patch.object(mod_mgr, "get_all_modules", return_value={}),
+        patch.object(mod_mgr, "get_disabled_modules", return_value={"broken_mod": err_msg}),
+    ):
+        tab = ModulesTab(module_manager=mod_mgr)
+        qtbot.addWidget(tab)
+        tab.show()
+
+        assert tab.module_list.count() == 2
+        bad_row = tab.get_ordered_module_ids().index("broken_mod")
+        bad_item = tab.module_list.item(bad_row)
+        assert "[Error]" in bad_item.text()
+        assert bad_item.toolTip() == err_msg
+
+        tab.module_list.setCurrentRow(bad_row)
+        assert tab.dependencies_value.text() == "base (^1.0.0)"
+        assert tab.error_value.isVisible() is True
+        assert err_msg in tab.error_value.text()
+
+        ok_row = tab.get_ordered_module_ids().index("base")
+        tab.module_list.setCurrentRow(ok_row)
+        assert tab.error_value.isVisible() is False

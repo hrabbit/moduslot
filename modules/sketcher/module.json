@@ -6,6 +6,9 @@
   "author": "ModuSlot Team",
   "icon": "edit-3",
   "entry_point": "modules.sketcher.module:SketcherModule",
-  "dependencies": ["parts_manager", "spaces"],
+  "dependencies": {
+    "parts_manager": "^1.0.0",
+    "spaces": "^1.0.0"
+  },
   "python_dependencies": ["numpy"]
 }

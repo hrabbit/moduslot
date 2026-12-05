@@ -43,7 +43,7 @@ def test_dashboard_module_manifest_and_full_lifecycle(
     assert metadata.id == "dashboard"
     assert metadata.icon == "dashboard"
     assert metadata.entry_point == "modules.dashboard.module:DashboardModule"
-    assert metadata.dependencies == []
+    assert metadata.dependencies == {}
 
     bus = EventBus()
     db_mgr = DatabaseManager()

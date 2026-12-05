@@ -6,6 +6,6 @@
   "author": "ModuSlot Team",
   "icon": "vector-polygon",
   "entry_point": "modules.spaces.module:SpacesModule",
-  "dependencies": [],
+  "dependencies": {},
   "python_dependencies": []
 }

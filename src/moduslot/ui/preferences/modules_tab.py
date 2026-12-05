@@ -25,6 +25,13 @@ from moduslot.modules.loader import ModuleManager
 PINNED_CORE_MODULE_IDS: frozenset[str] = frozenset({"dashboard"})
 
 
+def format_dependency_constraints(deps: dict[str, str]) -> str:
+    """Format a SemVer dependency mapping as ``'mod_a (^1.0.0), mod_b (>=1.0.0)'``."""
+    if not deps:
+        return "None"
+    return ", ".join(f"{dep_id} ({spec})" for dep_id, spec in deps.items())
+
+
 class ModulesTab(QWidget):
     """Preferences tab for enabling, disabling, reordering, and inspecting modules."""
 
@@ -80,6 +87,13 @@ class ModulesTab(QWidget):
         self.description_value.setWordWrap(True)
         self.dependencies_value = QLabel("-", self.summary_card)
         self.dependencies_value.setWordWrap(True)
+        self.soft_dependencies_value = QLabel("-", self.summary_card)
+        self.soft_dependencies_value.setWordWrap(True)
+        self.error_value = QLabel("", self.summary_card)
+        self.error_value.setObjectName("module_error_label")
+        self.error_value.setWordWrap(True)
+        self.error_value.setStyleSheet("color: #EF4444; font-weight: 600;")
+        self.error_value.setVisible(False)
 
         card_layout.addRow("ID:", self.id_value)
         card_layout.addRow("Name:", self.name_value)
@@ -87,6 +101,8 @@ class ModulesTab(QWidget):
         card_layout.addRow("Author:", self.author_value)
         card_layout.addRow("Description:", self.description_value)
         card_layout.addRow("Dependencies:", self.dependencies_value)
+        card_layout.addRow("Soft Dependencies:", self.soft_dependencies_value)
+        card_layout.addRow(self.error_value)
 
         root_layout.addWidget(self.summary_card, 1)
 
@@ -154,7 +170,13 @@ class ModulesTab(QWidget):
 
             for mod_id in ordered_ids:
                 meta = self._metadata_by_id[mod_id]
-                item = QListWidgetItem(f"{meta.name}  [v{meta.version}]")
+                error_reason = self._get_module_error_reason(mod_id)
+                label_text = f"{meta.name}  [v{meta.version}]"
+                if error_reason:
+                    label_text = f"{label_text}  [Error]"
+                item = QListWidgetItem(label_text)
+                if error_reason:
+                    item.setToolTip(error_reason)
                 item.setSizeHint(QSize(0, 34))
                 item.setData(Qt.ItemDataRole.UserRole, meta.id)
                 item.setFlags(
@@ -262,6 +284,14 @@ class ModulesTab(QWidget):
             return loaded.metadata
         return self._module_manager.get_discovered_modules().get(mod_id)
 
+    def _get_module_error_reason(self, mod_id: str) -> str | None:
+        if self._module_manager is None:
+            return None
+        reason = self._module_manager.get_disabled_modules().get(mod_id)
+        if reason and reason != "Disabled by user":
+            return reason
+        return None
+
     def _update_summary_card(self, item: QListWidgetItem | None) -> None:
         if item is None:
             self._clear_summary_card()
@@ -276,8 +306,15 @@ class ModulesTab(QWidget):
         self.version_value.setText(meta.version)
         self.author_value.setText(meta.author or "Unknown")
         self.description_value.setText(meta.description or "No description provided.")
-        deps = ", ".join(meta.dependencies) if meta.dependencies else "None"
-        self.dependencies_value.setText(deps)
+        self.dependencies_value.setText(format_dependency_constraints(meta.dependencies))
+        self.soft_dependencies_value.setText(format_dependency_constraints(meta.soft_dependencies))
+        error_reason = self._get_module_error_reason(meta.id)
+        if error_reason:
+            self.error_value.setText(f"Dependency Error: {error_reason}")
+            self.error_value.setVisible(True)
+        else:
+            self.error_value.setText("")
+            self.error_value.setVisible(False)
 
     def _clear_summary_card(self) -> None:
         for label in (
@@ -287,5 +324,8 @@ class ModulesTab(QWidget):
             self.author_value,
             self.description_value,
             self.dependencies_value,
+            self.soft_dependencies_value,
         ):
             label.setText("-")
+        self.error_value.setText("")
+        self.error_value.setVisible(False)

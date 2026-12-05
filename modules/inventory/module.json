@@ -6,6 +6,8 @@
   "author": "ModuSlot Team",
   "icon": "package",
   "entry_point": "modules.inventory.module:InventoryModule",
-  "dependencies": ["parts_manager"],
+  "dependencies": {
+    "parts_manager": "^1.0.0"
+  },
   "python_dependencies": []
 }

@@ -101,11 +101,11 @@ class _MockModuleManager:
 
 
 def test_module_manifest_strict_dependency_audit() -> None:
-    """module.json declares strictly ['parts_manager'] with no other module dependencies."""
+    """module.json declares strictly {'parts_manager': '^1.0.0'} with no other module deps."""
     manifest = json.loads(_MODULE_JSON.read_text(encoding="utf-8"))
     assert manifest["id"] == "inventory"
     assert manifest["entry_point"] == "modules.inventory.module:InventoryModule"
-    assert manifest["dependencies"] == ["parts_manager"]
+    assert manifest["dependencies"] == {"parts_manager": "^1.0.0"}
     assert manifest["python_dependencies"] == []
     assert manifest["icon"] == "package"
 

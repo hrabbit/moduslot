@@ -6,6 +6,6 @@
   "author": "ModuSlot Team",
   "icon": "parts_manager",
   "entry_point": "modules.parts_manager.module:PartsManagerModule",
-  "dependencies": [],
+  "dependencies": {},
   "python_dependencies": []
 }

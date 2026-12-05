@@ -6,5 +6,5 @@
   "author": "ModuSlot Team",
   "icon": "dashboard",
   "entry_point": "modules.dashboard.module:DashboardModule",
-  "dependencies": []
+  "dependencies": {}
 }

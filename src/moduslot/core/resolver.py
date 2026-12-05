@@ -6,11 +6,29 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from moduslot.core.logger import get_logger
+
+_logger = get_logger("core.resolver")
+
 _VERSION_RE = re.compile(
-    r"^(?P<major>0|[1-9]\d*)(?:\.(?P<minor>0|[1-9]\d*))?(?:\.(?P<patch>0|[1-9]\d*))?$"
+    r"^(?P<major>0|[1-9]\d*)"
+    r"(?:\.(?P<minor>0|[1-9]\d*))?"
+    r"(?:\.(?P<patch>0|[1-9]\d*))?"
+    r"(?:-(?P<prerelease>[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
+    r"(?:\+(?P<build>[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$"
+)
+_STRICT_SEMVER_RE = re.compile(
+    r"^(?P<major>0|[1-9]\d*)\.(?P<minor>0|[1-9]\d*)\.(?P<patch>0|[1-9]\d*)"
+    r"(?:-(?P<prerelease>[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
+    r"(?:\+(?P<build>[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$"
 )
 _CLAUSE_RE = re.compile(r"^(>=|<=|==|!=|~=|>|<|\^|~)?\s*(.+)$")
 _DEP_SPEC_RE = re.compile(r"^\s*([A-Za-z0-9_.-]+)\s*(.*)$")
+
+
+def is_strict_semver(version_str: str) -> bool:
+    """Return True if ``version_str`` is a full ``MAJOR.MINOR.PATCH`` SemVer string."""
+    return _STRICT_SEMVER_RE.match(version_str.strip()) is not None
 
 
 def parse_version(version_str: str) -> tuple[int, int, int]:
@@ -129,42 +147,64 @@ class _ModuleNode:
     dependencies: list[_DependencyEdge]
 
 
-def _extract_edges(raw_deps: Any, *, optional: bool) -> list[_DependencyEdge]:
-    """Normalize manifest dependency declarations into ``_DependencyEdge`` items."""
-    edges: list[_DependencyEdge] = []
+def normalize_dependency_map(
+    raw_deps: Any,
+    *,
+    module_id: str | None = None,
+    field_name: str = "dependencies",
+    warn_on_list: bool = False,
+) -> dict[str, str]:
+    """Normalize dict or legacy list dependency declarations into ``{module_id: semver_spec}``."""
+    normalized: dict[str, str] = {}
     if raw_deps is None:
-        return edges
+        return normalized
     if isinstance(raw_deps, dict):
         for dep_id, constraint in raw_deps.items():
             if not isinstance(dep_id, str) or not isinstance(constraint, str):
                 msg = "Dependency mapping entries must be string module IDs and constraints."
                 raise ValueError(msg)
-            _, validated_constraint = parse_dependency_spec(f"{dep_id} {constraint}".strip())
-            edges.append(
-                _DependencyEdge(
-                    target_id=dep_id.strip(),
-                    constraint=validated_constraint,
-                    optional=optional,
-                )
+            parsed_id, validated_constraint = parse_dependency_spec(
+                f"{dep_id} {constraint}".strip()
             )
-        return edges
+            normalized[parsed_id] = validated_constraint or "*"
+        return normalized
     if isinstance(raw_deps, list):
+        if warn_on_list and raw_deps and module_id:
+            _logger.warning(
+                "Module '%s' uses unversioned list syntax for %s; migrate to SemVer dict.",
+                module_id,
+                field_name,
+            )
         for item in raw_deps:
             if not isinstance(item, str):
                 msg = "Dependency list entries must be strings."
                 raise ValueError(msg)
             dep_id, constraint = parse_dependency_spec(item)
-            edges.append(
-                _DependencyEdge(
-                    target_id=dep_id,
-                    constraint=constraint,
-                    optional=optional,
-                )
-            )
-        return edges
+            normalized[dep_id] = constraint or "*"
+        return normalized
 
     msg = "Dependencies must be a list of strings or a mapping of module IDs to constraints."
     raise ValueError(msg)
+
+
+def _extract_edges(
+    raw_deps: Any,
+    *,
+    optional: bool,
+    module_id: str,
+    field_name: str,
+) -> list[_DependencyEdge]:
+    """Normalize manifest dependency declarations into ``_DependencyEdge`` items."""
+    dep_map = normalize_dependency_map(
+        raw_deps,
+        module_id=module_id,
+        field_name=field_name,
+        warn_on_list=True,
+    )
+    return [
+        _DependencyEdge(target_id=dep_id, constraint=constraint, optional=optional)
+        for dep_id, constraint in dep_map.items()
+    ]
 
 
 class DependencyResolver:
@@ -213,24 +253,46 @@ class DependencyResolver:
 
             try:
                 parse_version(raw_version)
-                required_edges = _extract_edges(manifest.get("dependencies"), optional=False)
+                required_edges = _extract_edges(
+                    manifest.get("dependencies"),
+                    optional=False,
+                    module_id=mod_id,
+                    field_name="dependencies",
+                )
+                soft_edges = _extract_edges(
+                    manifest.get("soft_dependencies"),
+                    optional=True,
+                    module_id=mod_id,
+                    field_name="soft_dependencies",
+                )
                 optional_edges = _extract_edges(
-                    manifest.get("optional_dependencies"), optional=True
+                    manifest.get("optional_dependencies"),
+                    optional=True,
+                    module_id=mod_id,
+                    field_name="optional_dependencies",
                 )
             except ValueError as exc:
                 record_failure(mod_id, f"Module {mod_id!r} has invalid metadata: {exc}")
                 continue
 
+            # Deduplicate soft/optional edges while preserving order.
+            seen_optional: set[str] = set()
+            merged_optional: list[_DependencyEdge] = []
+            for edge in [*soft_edges, *optional_edges]:
+                if edge.target_id not in seen_optional:
+                    seen_optional.add(edge.target_id)
+                    merged_optional.append(edge)
+
             nodes[mod_id] = _ModuleNode(
                 module_id=mod_id,
                 version=raw_version.strip(),
-                dependencies=[*required_edges, *optional_edges],
+                dependencies=[*required_edges, *merged_optional],
             )
 
         # Phase 2: Validate direct dependency existence & version constraints.
-        active_edges: dict[str, list[str]] = {}
+        active_edges: dict[str, list[tuple[str, bool]]] = {}
         for mod_id, node in nodes.items():
-            resolved_targets: list[str] = []
+            resolved_targets: list[tuple[str, bool]] = []
             valid = True
             for edge in node.dependencies:
                 target_node = nodes.get(edge.target_id)
@@ -246,6 +308,14 @@ class DependencyResolver:
 
                 if edge.constraint and not version_satisfies(target_node.version, edge.constraint):
                     if edge.optional:
+                        _logger.warning(
+                            "Soft dependency '%s' version %s does not satisfy '%s' "
+                            "required by '%s'; excluding soft integration.",
+                            edge.target_id,
+                            target_node.version,
+                            edge.constraint,
+                            mod_id,
+                        )
                         continue
                     record_failure(
                         mod_id,
@@ -255,7 +325,7 @@ class DependencyResolver:
                     valid = False
                     break
 
-                resolved_targets.append(edge.target_id)
+                resolved_targets.append((edge.target_id, edge.optional))
 
             if valid:
                 active_edges[mod_id] = resolved_targets
@@ -287,8 +357,16 @@ class DependencyResolver:
             path.append(mod_id)
 
             all_deps_ok = True
-            for dep_id in active_edges.get(mod_id, []):
+            for dep_id, is_optional in active_edges.get(mod_id, []):
                 if not visit(dep_id):
+                    if is_optional:
+                        _logger.warning(
+                            "Soft dependency '%s' failed resolution for module '%s'; "
+                            "continuing without soft integration.",
+                            dep_id,
+                            mod_id,
+                        )
+                        continue
                     all_deps_ok = False
                     if mod_id not in failed_reasons:
                         record_failure(

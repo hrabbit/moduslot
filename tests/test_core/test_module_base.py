@@ -90,7 +90,9 @@ def test_module_metadata_instantiation_and_validation() -> None:
     assert meta.id == "dashboard"
     assert meta.name == "Dashboard"
     assert meta.version == "1.0.0"
-    assert meta.dependencies == ["telemetry>=1.0.0"]
+    assert meta.api_version == "1.0.0"
+    assert meta.dependencies == {"telemetry": ">=1.0.0"}
+    assert meta.soft_dependencies == {}
 
     with pytest.raises(ValueError, match="ModuleMetadata.id"):
         ModuleMetadata(id="   ", name="Name", version="1.0.0")
@@ -98,6 +100,8 @@ def test_module_metadata_instantiation_and_validation() -> None:
         ModuleMetadata(id="mod", name="", version="1.0.0")
     with pytest.raises(ValueError, match="ModuleMetadata.version"):
         ModuleMetadata(id="mod", name="Name", version="  ")
+    with pytest.raises(ValueError, match="ModuleMetadata.api_version"):
+        ModuleMetadata(id="mod", name="Name", version="1.0.0", api_version="  ")
 
 
 def test_module_state_enum_values() -> None:

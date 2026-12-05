@@ -8,6 +8,8 @@ import pytest
 
 from moduslot.core.resolver import (
     DependencyResolver,
+    is_strict_semver,
+    normalize_dependency_map,
     parse_dependency_spec,
     parse_version,
     version_satisfies,
@@ -208,3 +210,87 @@ def test_track_designer_depends_on_parts_manager_topological_order() -> None:
 
     assert failed == []
     assert order.index("parts_manager") < order.index("track_designer")
+
+
+def test_semver_caret_tilde_and_prerelease_enforcement() -> None:
+    """Caret ^1.0.0, tilde ~1.2.0, and SemVer pre-release/build metadata validate accurately."""
+    assert version_satisfies("1.0.0", "^1.0.0") is True
+    assert version_satisfies("1.4.2", "^1.0.0") is True
+    assert version_satisfies("2.0.0", "^1.0.0") is False
+    assert version_satisfies("0.9.0", "^1.0.0") is False
+
+    assert version_satisfies("1.2.5", "~1.2.0") is True
+    assert version_satisfies("1.3.0", "~1.2.0") is False
+
+    assert parse_version("1.0.0-alpha.1") == (1, 0, 0)
+    assert parse_version("1.2.3-rc.2+build.42") == (1, 2, 3)
+    assert is_strict_semver("1.0.0") is True
+    assert is_strict_semver("1.0.0-beta.1+exp.sha") is True
+    assert is_strict_semver("1.0") is False
+    assert is_strict_semver("invalid") is False
+
+
+def test_soft_dependencies_dict_and_incompatible_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Incompatible or failing soft_dependencies log warnings without blocking parent module."""
+    manifests = [
+        {"id": "spaces", "version": "2.0.0", "dependencies": {}},
+        {"id": "parts_manager", "version": "1.2.0", "dependencies": {}},
+        {
+            "id": "track_designer",
+            "version": "1.0.0",
+            "dependencies": {"parts_manager": "^1.0.0"},
+            "soft_dependencies": {"spaces": "^1.0.0"},
+        },
+        {
+            "id": "broken_dep",
+            "version": "1.0.0",
+            "dependencies": {"missing_core": "^1.0.0"},
+        },
+        {
+            "id": "resilient_mod",
+            "version": "1.0.0",
+            "dependencies": {},
+            "soft_dependencies": {"broken_dep": "^1.0.0", "absent_mod": "^1.0.0"},
+        },
+    ]
+    resolver = DependencyResolver()
+    with caplog.at_level("WARNING", logger="moduslot.core.resolver"):
+        order, failed = resolver.resolve_dependencies(manifests)
+
+    assert "track_designer" in order
+    assert "resilient_mod" in order
+    assert order.index("parts_manager") < order.index("track_designer")
+    assert len(failed) == 1
+    assert "broken_dep" in failed[0]
+    assert any(
+        "Soft dependency 'spaces' version 2.0.0 does not satisfy '^1.0.0'" in rec.message
+        for rec in caplog.records
+    )
+    assert any(
+        "Soft dependency 'broken_dep' failed resolution for module 'resilient_mod'" in rec.message
+        for rec in caplog.records
+    )
+
+
+def test_legacy_list_syntax_emits_deprecation_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Legacy list dependency syntax logs a deprecation warning and treats bare IDs as '*'."""
+    manifests = [
+        {"id": "parts_manager", "version": "1.0.0", "dependencies": {}},
+        {"id": "legacy_mod", "version": "1.0.0", "dependencies": ["parts_manager"]},
+    ]
+    resolver = DependencyResolver()
+    with caplog.at_level("WARNING", logger="moduslot.core.resolver"):
+        order, failed = resolver.resolve_dependencies(manifests)
+
+    assert failed == []
+    assert order == ["parts_manager", "legacy_mod"]
+    assert any(
+        "Module 'legacy_mod' uses unversioned list syntax for dependencies; migrate to SemVer dict."
+        in rec.message
+        for rec in caplog.records
+    )
+    assert normalize_dependency_map(["parts_manager"]) == {"parts_manager": "*"}

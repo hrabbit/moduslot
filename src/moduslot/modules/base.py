@@ -13,6 +13,7 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QDockWidget, QWidget
 
+from moduslot.core.resolver import normalize_dependency_map
 from moduslot.services.db import DatabaseManager
 from moduslot.services.event_bus import EventBus
 
@@ -28,9 +29,11 @@ class ModuleMetadata:
     author: str = ""
     icon: str = ""
     entry_point: str = ""
-    dependencies: list[str] = field(default_factory=list)
+    dependencies: dict[str, str] = field(default_factory=dict)
+    soft_dependencies: dict[str, str] = field(default_factory=dict)
     python_dependencies: list[str] = field(default_factory=list)
     has_view: bool = True
+    api_version: str = "1.0.0"
 
     def __post_init__(self) -> None:
         if not self.id.strip():
@@ -42,6 +45,22 @@ class ModuleMetadata:
         if not self.version.strip():
             msg = "ModuleMetadata.version must be a non-empty string."
             raise ValueError(msg)
+        if not self.api_version.strip():
+            msg = "ModuleMetadata.api_version must be a non-empty string."
+            raise ValueError(msg)
+        object.__setattr__(
+            self,
+            "dependencies",
+            normalize_dependency_map(self.dependencies),
+        )
+        object.__setattr__(
+            self,
+            "soft_dependencies",
+            normalize_dependency_map(self.soft_dependencies),
+        )
+
+
+ModuleManifest = ModuleMetadata
 
 
 class ModuleState(Enum):

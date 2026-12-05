@@ -95,7 +95,7 @@ def _setup_module(
 def test_module_manifest_declares_mqtt_service_dependency() -> None:
     """module.json declares 'service_dependencies': ['mqtt'] without breaking module deps."""
     manifest = json.loads(_MODULE_JSON.read_text(encoding="utf-8"))
-    assert manifest["dependencies"] == []
+    assert manifest["dependencies"] == {}
     assert manifest["service_dependencies"] == ["mqtt"]
 
 

@@ -8,7 +8,7 @@ import json
 import re
 import sys
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +19,7 @@ from moduslot.core.i18n import I18nManager, get_i18n
 from moduslot.core.logger import get_logger
 from moduslot.core.resolver import (
     DependencyResolver,
-    parse_dependency_spec,
+    normalize_dependency_map,
     parse_version,
     version_satisfies,
 )
@@ -42,7 +42,6 @@ class _DiscoveredEntry:
     directory: Path
     entry_file: Path
     class_name: str
-    optional_dependencies: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -224,17 +223,27 @@ class ModuleManager(QObject):
 
             module_id = str(raw.get("id", "")).strip()
             fallback_id = module_id or fallback_id
-            raw_deps = raw.get("dependencies", [])
-            if not isinstance(raw_deps, list) or not all(isinstance(d, str) for d in raw_deps):
-                msg = "Manifest 'dependencies' must be a list of strings."
-                raise ValueError(msg)
 
-            raw_opt_deps = raw.get("optional_dependencies", [])
-            if not isinstance(raw_opt_deps, list) or not all(
-                isinstance(d, str) for d in raw_opt_deps
-            ):
-                msg = "Manifest 'optional_dependencies' must be a list of strings."
-                raise ValueError(msg)
+            dependencies = normalize_dependency_map(
+                raw.get("dependencies"),
+                module_id=fallback_id,
+                field_name="dependencies",
+                warn_on_list=True,
+            )
+
+            soft_deps = normalize_dependency_map(
+                raw.get("soft_dependencies"),
+                module_id=fallback_id,
+                field_name="soft_dependencies",
+                warn_on_list=True,
+            )
+            opt_deps = normalize_dependency_map(
+                raw.get("optional_dependencies"),
+                module_id=fallback_id,
+                field_name="optional_dependencies",
+                warn_on_list=True,
+            )
+            merged_soft_deps = {**opt_deps, **soft_deps}
 
             raw_py_deps = raw.get("python_dependencies", [])
             if not isinstance(raw_py_deps, list) or not all(
@@ -251,6 +260,12 @@ class ModuleManager(QObject):
             )
 
             has_view = bool(raw.get("has_view", True))
+            raw_api_version = raw.get("api_version", "1.0.0")
+            if not isinstance(raw_api_version, str) or not raw_api_version.strip():
+                msg = "Manifest 'api_version' must be a non-empty SemVer string."
+                raise ValueError(msg)
+            api_version = raw_api_version.strip()
+            parse_version(api_version)
 
             metadata = ModuleMetadata(
                 id=module_id,
@@ -260,9 +275,11 @@ class ModuleManager(QObject):
                 author=str(raw.get("author", "")),
                 icon=str(raw.get("icon", "")),
                 entry_point=entry_point,
-                dependencies=list(raw_deps),
+                dependencies=dependencies,
+                soft_dependencies=merged_soft_deps,
                 python_dependencies=list(raw_py_deps),
                 has_view=has_view,
+                api_version=api_version,
             )
             parse_version(metadata.version)
             return _DiscoveredEntry(
@@ -270,7 +287,6 @@ class ModuleManager(QObject):
                 directory=module_dir,
                 entry_file=entry_file,
                 class_name=class_name,
-                optional_dependencies=list(raw_opt_deps),
             )
         except Exception as exc:
             _logger.warning("Skipping invalid module at %s: %s", module_dir, exc)
@@ -282,8 +298,8 @@ class ModuleManager(QObject):
             {
                 "id": entry.metadata.id,
                 "version": entry.metadata.version,
-                "dependencies": list(entry.metadata.dependencies),
-                "optional_dependencies": list(entry.optional_dependencies),
+                "dependencies": dict(entry.metadata.dependencies),
+                "soft_dependencies": dict(entry.metadata.soft_dependencies),
             }
             for entry in self._discovered.values()
         ]
@@ -300,8 +316,10 @@ class ModuleManager(QObject):
             entry = self._discovered.get(current)
             if entry is None:
                 continue
-            for dep_spec in [*entry.metadata.dependencies, *entry.optional_dependencies]:
-                dep_id, _ = parse_dependency_spec(dep_spec)
+            for dep_id in [
+                *entry.metadata.dependencies.keys(),
+                *entry.metadata.soft_dependencies.keys(),
+            ]:
                 if dep_id in self._discovered and dep_id not in reachable:
                     stack.append(dep_id)
         return reachable
