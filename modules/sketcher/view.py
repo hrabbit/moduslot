@@ -44,7 +44,11 @@ class SketcherView(BaseView):
         layout.addWidget(self.canvas, 1)
 
         self.toolbar = SketcherToolbarControls(self)
-        self.properties_dock = SketcherPropertiesDock(self)
+        self.properties_dock = SketcherPropertiesDock(
+            self,
+            config_manager=config_manager,
+            event_bus=self._event_bus,
+        )
         self.properties_dock.hide()
 
         self._connect_signals()
@@ -135,6 +139,7 @@ class SketcherView(BaseView):
         self._sketcher_engine.set_strategy(strategy)
         self._sketcher_engine.set_max_allowed_gap_mm(max_gap)
         self.properties_dock.set_strategy(strategy)
+        self.properties_dock.sync_advanced_settings()
 
     def _on_preferences_updated(self, _cfg: dict[str, Any]) -> None:
         self.apply_preferences()

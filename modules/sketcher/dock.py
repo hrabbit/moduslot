@@ -1,4 +1,4 @@
-"""Properties & Diagnostics Dock for the Sketcher module."""
+"""Properties & Diagnostics Dock for the Sketcher module (Properties + Advanced tabs)."""
 
 from __future__ import annotations
 
@@ -11,32 +11,54 @@ from PySide6.QtWidgets import (
     QLabel,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSlider,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from modules.sketcher.preferences_widget import SketcherSettingsForm
 from modules.sketcher.solver import (
     STRATEGY_CONTINUOUS,
     STRATEGY_SECTIONAL,
     SolverResult,
 )
+from moduslot.core.config import ConfigManager
+from moduslot.services.event_bus import EventBus
 
 GENERATE_BTN_TEXT = "⚡ Generate Track"
 GENERATING_BTN_TEXT = "Generating..."
 
+_GENERATE_BTN_STYLE = (
+    "QPushButton {"
+    "  background-color: #0284C7; color: #F8FAFC; font-weight: 700;"
+    "  border: 1px solid #38BDF8; border-radius: 5px; padding: 8px 12px;"
+    "}"
+    "QPushButton:hover { background-color: #0EA5E9; }"
+    "QPushButton:disabled {"
+    "  background-color: #1F2937; color: #64748B; border-color: #374151;"
+    "}"
+)
+
 
 class SketcherPropertiesDock(QWidget):
-    """Right-hand 280px Sketcher panel with solver switcher, progress, metrics, BOM & export."""
+    """Right-hand 280px Sketcher dock with Properties and Advanced stacked tabs."""
 
     strategy_changed = Signal(str)
     generate_requested = Signal()
     track_opacity_changed = Signal(int)
     export_to_designer_requested = Signal()
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        config_manager: ConfigManager | None = None,
+        event_bus: EventBus | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setObjectName("SketcherPropertiesDock")
         self.setMinimumWidth(260)
@@ -44,12 +66,25 @@ class SketcherPropertiesDock(QWidget):
         self._loop_closed: bool = False
         self._is_solving: bool = False
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
+        root_layout = QVBoxLayout(self)
+        root_layout.setContentsMargins(6, 6, 6, 6)
+        root_layout.setSpacing(6)
+
+        self.tab_widget = QTabWidget(self)
+        self.tab_widget.setObjectName("tab_sketcher_dock")
+        root_layout.addWidget(self.tab_widget, 1)
+
+        # ------------------------------------------------------------------
+        # Tab 0: Properties (Track Generator & Diagnostics)
+        # ------------------------------------------------------------------
+        self.properties_tab = QWidget(self.tab_widget)
+        self.properties_tab.setObjectName("tab_sketcher_properties")
+        layout = QVBoxLayout(self.properties_tab)
+        layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(8)
 
         # Header
-        self.header_label = QLabel("SKETCHER", self)
+        self.header_label = QLabel("SKETCHER", self.properties_tab)
         self.header_label.setObjectName("lbl_sketcher_header")
         self.header_label.setProperty("role", "section_title")
         self.header_label.setStyleSheet(
@@ -58,11 +93,11 @@ class SketcherPropertiesDock(QWidget):
         layout.addWidget(self.header_label)
 
         # Solver Quick Selector directly above Generate Track
-        strategy_lbl = QLabel("Solver Strategy:", self)
+        strategy_lbl = QLabel("Solver Strategy:", self.properties_tab)
         strategy_lbl.setStyleSheet("font-weight: 600; font-size: 12px;")
         layout.addWidget(strategy_lbl)
 
-        self.strategy_combo = QComboBox(self)
+        self.strategy_combo = QComboBox(self.properties_tab)
         self.strategy_combo.setObjectName("combo_solver_strategy")
         self.strategy_combo.addItem("Sectional (Chunk-Based)", STRATEGY_SECTIONAL)
         self.strategy_combo.addItem("Continuous Chain", STRATEGY_CONTINUOUS)
@@ -70,26 +105,18 @@ class SketcherPropertiesDock(QWidget):
         layout.addWidget(self.strategy_combo)
 
         # Primary Action Button: ⚡ Generate Track
-        self.btn_generate = QPushButton(GENERATE_BTN_TEXT, self)
+        self.btn_generate = QPushButton(GENERATE_BTN_TEXT, self.properties_tab)
         self.btn_generate.setObjectName("btn_generate_track")
         self.btn_generate.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_generate.setEnabled(False)
         self.btn_generate.setMinimumHeight(38)
-        self.btn_generate.setStyleSheet(
-            "QPushButton {"
-            "  background-color: #0284C7; color: #F8FAFC; font-weight: 700;"
-            "  border: 1px solid #38BDF8; border-radius: 5px; padding: 8px 12px;"
-            "}"
-            "QPushButton:hover { background-color: #0EA5E9; }"
-            "QPushButton:disabled {"
-            "  background-color: #1F2937; color: #64748B; border-color: #374151;"
-            "}"
-        )
+        self.btn_generate.setStyleSheet(_GENERATE_BTN_STYLE)
         self.btn_generate.clicked.connect(self.generate_requested.emit)
+        self.generate_btn = self.btn_generate
         layout.addWidget(self.btn_generate)
 
         # Animated Progress Bar
-        self.progress_bar = QProgressBar(self)
+        self.progress_bar = QProgressBar(self.properties_tab)
         self.progress_bar.setObjectName("bar_sketcher_progress")
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
@@ -98,14 +125,16 @@ class SketcherPropertiesDock(QWidget):
         self.progress_bar.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.progress_bar)
 
-        self.stage_label = QLabel("Close a sketch loop to enable track generation.", self)
+        self.stage_label = QLabel(
+            "Close a sketch loop to enable track generation.", self.properties_tab
+        )
         self.stage_label.setObjectName("lbl_solver_stage")
         self.stage_label.setWordWrap(True)
         self.stage_label.setStyleSheet("color: #94A3B8; font-size: 11px;")
         layout.addWidget(self.stage_label)
 
         # Success Badge & Advisory Failure Banner
-        self.success_badge = QLabel("", self)
+        self.success_badge = QLabel("", self.properties_tab)
         self.success_badge.setObjectName("lbl_sketcher_success_badge")
         self.success_badge.setWordWrap(True)
         self.success_badge.setVisible(False)
@@ -115,7 +144,7 @@ class SketcherPropertiesDock(QWidget):
         )
         layout.addWidget(self.success_badge)
 
-        self.alert_banner = QLabel("", self)
+        self.alert_banner = QLabel("", self.properties_tab)
         self.alert_banner.setObjectName("lbl_sketcher_alert_banner")
         self.alert_banner.setWordWrap(True)
         self.alert_banner.setVisible(False)
@@ -126,7 +155,7 @@ class SketcherPropertiesDock(QWidget):
         layout.addWidget(self.alert_banner)
 
         # Metrics Card
-        self.metrics_card = QFrame(self)
+        self.metrics_card = QFrame(self.properties_tab)
         self.metrics_card.setObjectName("SketcherMetricsCard")
         self.metrics_card.setProperty("role", "card")
         card_layout = QVBoxLayout(self.metrics_card)
@@ -148,12 +177,12 @@ class SketcherPropertiesDock(QWidget):
         layout.addWidget(self.metrics_card)
 
         # Track Opacity Slider (0%..100%, default 85%)
-        self.opacity_label = QLabel("Track Opacity: 85%", self)
+        self.opacity_label = QLabel("Track Opacity: 85%", self.properties_tab)
         self.opacity_label.setObjectName("lbl_track_opacity")
         self.opacity_label.setStyleSheet("font-weight: 600; font-size: 12px;")
         layout.addWidget(self.opacity_label)
 
-        self.opacity_slider = QSlider(Qt.Orientation.Horizontal, self)
+        self.opacity_slider = QSlider(Qt.Orientation.Horizontal, self.properties_tab)
         self.opacity_slider.setObjectName("slider_track_opacity")
         self.opacity_slider.setRange(0, 100)
         self.opacity_slider.setValue(85)
@@ -161,11 +190,11 @@ class SketcherPropertiesDock(QWidget):
         layout.addWidget(self.opacity_slider)
 
         # Bill of Materials (BOM)
-        bom_hdr = QLabel("Bill of Materials (BOM)", self)
+        bom_hdr = QLabel("Bill of Materials (BOM)", self.properties_tab)
         bom_hdr.setProperty("role", "section_title")
         layout.addWidget(bom_hdr)
 
-        self.bom_table = QTableWidget(0, 3, self)
+        self.bom_table = QTableWidget(0, 3, self.properties_tab)
         self.bom_table.setObjectName("tbl_sketcher_bom")
         self.bom_table.setHorizontalHeaderLabels(["SKU", "Part Name", "Qty"])
         self.bom_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -179,12 +208,67 @@ class SketcherPropertiesDock(QWidget):
         layout.addWidget(self.bom_table, 1)
 
         # Workflow Hand-Off Button: [ 🚀 Export to Track Designer ]
-        self.btn_export_designer = QPushButton("🚀 Export to Track Designer", self)
+        self.btn_export_designer = QPushButton("🚀 Export to Track Designer", self.properties_tab)
         self.btn_export_designer.setObjectName("btn_export_to_track_designer")
         self.btn_export_designer.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_export_designer.setEnabled(False)
         self.btn_export_designer.clicked.connect(self.export_to_designer_requested.emit)
         layout.addWidget(self.btn_export_designer)
+
+        self.tab_widget.addTab(self.properties_tab, "Properties")
+
+        # ------------------------------------------------------------------
+        # Tab 1: Advanced (Live Preferences + Pinned Generate Track)
+        # ------------------------------------------------------------------
+        self.advanced_tab = QWidget(self.tab_widget)
+        self.advanced_tab.setObjectName("tab_sketcher_advanced")
+        adv_layout = QVBoxLayout(self.advanced_tab)
+        adv_layout.setContentsMargins(6, 6, 6, 6)
+        adv_layout.setSpacing(8)
+
+        self.advanced_scroll = QScrollArea(self.advanced_tab)
+        self.advanced_scroll.setWidgetResizable(True)
+        self.advanced_settings_form = SketcherSettingsForm(
+            config_manager=config_manager,
+            event_bus=event_bus,
+            live_save=True,
+            parent=self.advanced_scroll,
+        )
+        self.advanced_scroll.setWidget(self.advanced_settings_form)
+        adv_layout.addWidget(self.advanced_scroll, 1)
+
+        # Pinned footer in Advanced tab: ⚡ Generate Track + progress & compact status
+        self.advanced_generate_btn = QPushButton(GENERATE_BTN_TEXT, self.advanced_tab)
+        self.advanced_generate_btn.setObjectName("btn_advanced_generate_track")
+        self.advanced_generate_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.advanced_generate_btn.setEnabled(False)
+        self.advanced_generate_btn.setMinimumHeight(36)
+        self.advanced_generate_btn.setStyleSheet(_GENERATE_BTN_STYLE)
+        self.advanced_generate_btn.clicked.connect(self.generate_requested.emit)
+        adv_layout.addWidget(self.advanced_generate_btn)
+
+        self.advanced_progress_bar = QProgressBar(self.advanced_tab)
+        self.advanced_progress_bar.setObjectName("bar_advanced_progress")
+        self.advanced_progress_bar.setRange(0, 100)
+        self.advanced_progress_bar.setValue(0)
+        self.advanced_progress_bar.setTextVisible(True)
+        self.advanced_progress_bar.setFormat("%p%")
+        self.advanced_progress_bar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        adv_layout.addWidget(self.advanced_progress_bar)
+
+        self.advanced_status_label = QLabel(
+            "Close a sketch loop to enable track generation.", self.advanced_tab
+        )
+        self.advanced_status_label.setObjectName("lbl_advanced_status")
+        self.advanced_status_label.setWordWrap(True)
+        self.advanced_status_label.setStyleSheet("color: #94A3B8; font-size: 11px;")
+        adv_layout.addWidget(self.advanced_status_label)
+
+        self.tab_widget.addTab(self.advanced_tab, "Advanced")
+
+    def sync_advanced_settings(self) -> None:
+        """Reload Advanced tab controls from ``ConfigManager`` (bidirectional sync)."""
+        self.advanced_settings_form.load_settings()
 
     @property
     def selected_strategy(self) -> str:
@@ -206,41 +290,56 @@ class SketcherPropertiesDock(QWidget):
         self.track_opacity_changed.emit(clamped)
 
     def set_loop_closed(self, closed: bool) -> None:
-        """Enable ``⚡ Generate Track`` strictly when a closed loop is completed."""
+        """Enable ``⚡ Generate Track`` buttons strictly when a closed loop is completed."""
         self._loop_closed = bool(closed)
-        self.btn_generate.setEnabled(self._loop_closed and not self._is_solving)
+        can_generate = self._loop_closed and not self._is_solving
+        self.btn_generate.setEnabled(can_generate)
+        self.advanced_generate_btn.setEnabled(can_generate)
         if not self._is_solving:
-            if self._loop_closed:
-                self.stage_label.setText("Loop closed — click ⚡ Generate Track.")
-            else:
-                self.stage_label.setText("Close a sketch loop to enable track generation.")
+            msg = (
+                "Loop closed — click ⚡ Generate Track."
+                if self._loop_closed
+                else "Close a sketch loop to enable track generation."
+            )
+            self.stage_label.setText(msg)
+            self.advanced_status_label.setText(msg)
 
     def set_sketch_length_mm(self, length_mm: float) -> None:
         """Update the Drawn Sketch Length metric."""
         self.sketch_length_label.setText(f"Drawn Sketch: {length_mm / 1000.0:.2f} m")
 
     def set_solving(self, solving: bool) -> None:
-        """Toggle solving visual state on button and progress bar."""
+        """Toggle solving visual state on both Generate buttons and progress bars."""
         self._is_solving = bool(solving)
         if self._is_solving:
             self.btn_generate.setText(GENERATING_BTN_TEXT)
             self.btn_generate.setEnabled(False)
+            self.advanced_generate_btn.setText(GENERATING_BTN_TEXT)
+            self.advanced_generate_btn.setEnabled(False)
         else:
             self.btn_generate.setText(GENERATE_BTN_TEXT)
             self.btn_generate.setEnabled(self._loop_closed)
+            self.advanced_generate_btn.setText(GENERATE_BTN_TEXT)
+            self.advanced_generate_btn.setEnabled(self._loop_closed)
 
     def set_progress(self, percent: int, stage: str = "") -> None:
-        """Update progress bar value and stage description."""
+        """Update both progress bars and stage descriptions."""
         clamped = max(0, min(100, int(percent)))
+        fmt = f"{clamped}% — {stage}" if stage else f"{clamped}%"
         self.progress_bar.setValue(clamped)
-        self.progress_bar.setFormat(f"{clamped}% — {stage}" if stage else f"{clamped}%")
+        self.progress_bar.setFormat(fmt)
+        self.advanced_progress_bar.setValue(clamped)
+        self.advanced_progress_bar.setFormat(fmt)
         if stage:
             self.stage_label.setText(stage)
+            self.advanced_status_label.setText(stage)
 
     def clear_track_metrics(self) -> None:
         """Reset generated track metrics, BOM, banners, and Export button."""
         self.progress_bar.setValue(0)
         self.progress_bar.setFormat("%p%")
+        self.advanced_progress_bar.setValue(0)
+        self.advanced_progress_bar.setFormat("%p%")
         self.success_badge.setVisible(False)
         self.success_badge.setText("")
         self.alert_banner.setVisible(False)
@@ -261,14 +360,13 @@ class SketcherPropertiesDock(QWidget):
 
         if not result.success or not result.is_closed or not result.pieces:
             self.success_badge.setVisible(False)
-            self.alert_banner.setText(
-                result.failure_reason
-                or (
-                    f"⚠️ Could not close loop (Δd = {result.gap_mm:.1f} mm, "
-                    f"Δθ = {result.angle_deflection_deg:.1f}°)."
-                )
+            fail_text = result.failure_reason or (
+                f"⚠️ Could not close loop (Δd = {result.gap_mm:.1f} mm, "
+                f"Δθ = {result.angle_deflection_deg:.1f}°)."
             )
+            self.alert_banner.setText(fail_text)
             self.alert_banner.setVisible(True)
+            self.advanced_status_label.setText(fail_text)
             self.track_length_label.setText("Generated Track: 0.00 m (ΔL: --)")
             self.slop_label.setText(
                 f"Loop Closure Slop: Δd = {result.gap_mm:.1f} mm, "
@@ -281,11 +379,13 @@ class SketcherPropertiesDock(QWidget):
         fitted_m = result.fitted_length_mm / 1000.0
         delta_m = fitted_m - sketch_m
         self.alert_banner.setVisible(False)
-        self.success_badge.setText(
+        summary = (
             f"✔ Closed Circuit ({len(result.pieces)} pcs) — "
             f"Δd = {result.gap_mm:.1f} mm, Δθ = {result.angle_deflection_deg:.1f}°"
         )
+        self.success_badge.setText(summary)
         self.success_badge.setVisible(True)
+        self.advanced_status_label.setText(summary)
         self.track_length_label.setText(f"Generated Track: {fitted_m:.2f} m (ΔL: {delta_m:+.2f} m)")
         self.slop_label.setText(
             f"Loop Closure Slop: Δd = {result.gap_mm:.1f} mm, "

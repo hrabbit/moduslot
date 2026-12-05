@@ -1,9 +1,10 @@
-"""Sketcher module Preferences widget registered in PreferencesDialog."""
+"""Reusable Sketcher settings form and PreferencesDialog widget."""
 
 from __future__ import annotations
 
 from typing import Any
 
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -24,33 +25,32 @@ from moduslot.core.config import ConfigManager, get_config_manager
 from moduslot.services.event_bus import EventBus, get_event_bus
 
 
-class SketcherPreferencesWidget(QWidget):
-    """Preferences page for Sketcher Grid, Drawing, Pre-Processing, and Solver settings."""
+class SketcherSettingsForm(QWidget):
+    """Shared Sketcher settings form used by both PreferencesDialog and the Advanced dock tab."""
+
+    settings_changed = Signal(dict)
 
     def __init__(
         self,
         config_manager: ConfigManager | None = None,
         event_bus: EventBus | None = None,
+        *,
+        live_save: bool = False,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setObjectName("SketcherPreferencesWidget")
+        self.setObjectName("SketcherSettingsForm")
         self._config_manager = config_manager
         self._event_bus = event_bus
+        self._live_save = bool(live_save)
+        self._loading = False
 
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(8)
-
-        scroll = QScrollArea(self)
-        scroll.setWidgetResizable(True)
-        content = QWidget(scroll)
-        layout = QVBoxLayout(content)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(12)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(10)
 
         # Grid Group
-        grid_group = QGroupBox("Grid", content)
+        grid_group = QGroupBox("Grid", self)
         grid_form = QFormLayout(grid_group)
 
         self.grid_visible_checkbox = QCheckBox("Show grid by default", grid_group)
@@ -64,7 +64,7 @@ class SketcherPreferencesWidget(QWidget):
         layout.addWidget(grid_group)
 
         # Drawing Group
-        draw_group = QGroupBox("Drawing", content)
+        draw_group = QGroupBox("Drawing", self)
         draw_form = QFormLayout(draw_group)
 
         self.loop_snap_spin = QSpinBox(draw_group)
@@ -80,7 +80,7 @@ class SketcherPreferencesWidget(QWidget):
         layout.addWidget(draw_group)
 
         # 1. Solver Pre-Processing (De-Jitter) Group
-        preproc_group = QGroupBox("Solver Pre-Processing (De-Jitter)", content)
+        preproc_group = QGroupBox("Solver Pre-Processing (De-Jitter)", self)
         preproc_form = QFormLayout(preproc_group)
 
         self.resample_factor_spin = QDoubleSpinBox(preproc_group)
@@ -125,7 +125,7 @@ class SketcherPreferencesWidget(QWidget):
         layout.addWidget(preproc_group)
 
         # 2. Tight-Feature Protection (Hairpins & Chicanes) Group
-        feature_group = QGroupBox("Tight-Feature Protection (Hairpins & Chicanes)", content)
+        feature_group = QGroupBox("Tight-Feature Protection (Hairpins & Chicanes)", self)
         feature_form = QFormLayout(feature_group)
 
         self.corner_low_spin = QDoubleSpinBox(feature_group)
@@ -170,7 +170,7 @@ class SketcherPreferencesWidget(QWidget):
         layout.addWidget(feature_group)
 
         # 3. Solver Guardrails & Closure Group
-        solver_group = QGroupBox("Solver Guardrails & Closure", content)
+        solver_group = QGroupBox("Solver Guardrails & Closure", self)
         solver_form = QFormLayout(solver_group)
 
         self.strategy_combo = QComboBox(solver_group)
@@ -213,133 +213,167 @@ class SketcherPreferencesWidget(QWidget):
         solver_form.addRow("Max Angular Closure Gap:", self.max_angle_gap_spin)
         layout.addWidget(solver_group)
 
-        layout.addStretch(1)
-        scroll.setWidget(content)
-        outer.addWidget(scroll, 1)
-
-        # Bottom action row with Reset to Defaults button
-        footer = QHBoxLayout()
-        footer.setContentsMargins(12, 0, 12, 8)
-        footer.addStretch(1)
+        # Reset to Defaults button
+        reset_row = QHBoxLayout()
+        reset_row.addStretch(1)
         self.reset_defaults_btn = QPushButton("Reset to Defaults", self)
         self.reset_defaults_btn.setToolTip(
             "Restore all Sketcher de-jitter, feature-protection, and solver settings to defaults."
         )
         self.reset_defaults_btn.clicked.connect(self.reset_to_defaults)
-        footer.addWidget(self.reset_defaults_btn)
-        outer.addLayout(footer)
+        reset_row.addWidget(self.reset_defaults_btn)
+        layout.addLayout(reset_row)
+        layout.addStretch(1)
 
         self.load_settings()
+        if self._live_save:
+            self._connect_live_signals()
 
     def _cfg(self) -> ConfigManager:
         return self._config_manager if self._config_manager is not None else get_config_manager()
 
-    def load_settings(self) -> None:
-        """Populate widgets from ``ConfigManager`` (with module defaults)."""
-        section = self._cfg().get_section("sketcher") or {}
-        d = DEFAULT_SKETCHER_CONFIG
+    def _bus(self) -> EventBus:
+        return self._event_bus if self._event_bus is not None else get_event_bus()
 
-        self.grid_visible_checkbox.setChecked(
-            bool(section.get("grid_default_visible", d["grid_default_visible"]))
-        )
-        self.grid_spacing_spin.setValue(int(section.get("grid_spacing_mm", d["grid_spacing_mm"])))
-        self.loop_snap_spin.setValue(
-            int(section.get("loop_snap_distance_mm", d["loop_snap_distance_mm"]))
-        )
-        self.smoothing_spin.setValue(
-            float(section.get("smoothing_strength", d["smoothing_strength"]))
-        )
+    def _connect_live_signals(self) -> None:
+        self.grid_visible_checkbox.toggled.connect(self._on_live_control_changed)
+        self.grid_spacing_spin.valueChanged.connect(self._on_live_control_changed)
+        self.loop_snap_spin.valueChanged.connect(self._on_live_control_changed)
+        self.smoothing_spin.valueChanged.connect(self._on_live_control_changed)
+        self.resample_factor_spin.valueChanged.connect(self._on_live_control_changed)
+        self.rdp_scale_spin.valueChanged.connect(self._on_live_control_changed)
+        self.sagitta_clamp_spin.valueChanged.connect(self._on_live_control_changed)
+        self.collinear_merge_spin.valueChanged.connect(self._on_live_control_changed)
+        self.corner_low_spin.valueChanged.connect(self._on_live_control_changed)
+        self.corner_high_spin.valueChanged.connect(self._on_live_control_changed)
+        self.corner_tol_mult_spin.valueChanged.connect(self._on_live_control_changed)
+        self.chicane_inflection_spin.valueChanged.connect(self._on_live_control_changed)
+        self.strategy_combo.currentIndexChanged.connect(self._on_live_control_changed)
+        self.max_length_dev_spin.valueChanged.connect(self._on_live_control_changed)
+        self.enforce_space_boundary_checkbox.toggled.connect(self._on_live_control_changed)
+        self.max_gap_spin.valueChanged.connect(self._on_live_control_changed)
+        self.max_angle_gap_spin.valueChanged.connect(self._on_live_control_changed)
 
-        # Solver Pre-Processing (De-Jitter)
-        self.resample_factor_spin.setValue(
-            float(section.get("preprocess_resample_factor", d["preprocess_resample_factor"]))
-        )
-        self.rdp_scale_spin.setValue(
-            float(section.get("preprocess_rdp_scale_factor", d["preprocess_rdp_scale_factor"]))
-        )
-        self.sagitta_clamp_spin.setValue(
-            float(
-                section.get("preprocess_sagitta_clamp_factor", d["preprocess_sagitta_clamp_factor"])
-            )
-        )
-        self.collinear_merge_spin.setValue(
-            float(
-                section.get("preprocess_collinear_merge_deg", d["preprocess_collinear_merge_deg"])
-            )
-        )
+    def _on_live_control_changed(self, *_args: Any) -> None:
+        if self._loading:
+            return
+        values = self.save_settings()
+        self.settings_changed.emit(values)
 
-        # Tight-Feature Protection
-        self.corner_low_spin.setValue(
-            float(section.get("preprocess_corner_low_deg", d["preprocess_corner_low_deg"]))
-        )
-        self.corner_high_spin.setValue(
-            float(section.get("preprocess_corner_high_deg", d["preprocess_corner_high_deg"]))
-        )
-        self.corner_tol_mult_spin.setValue(
-            float(section.get("preprocess_corner_tol_mult", d["preprocess_corner_tol_mult"]))
-        )
-        self.chicane_inflection_spin.setValue(
-            float(
-                section.get(
-                    "preprocess_chicane_inflection_deg", d["preprocess_chicane_inflection_deg"]
-                )
-            )
-        )
-
-        # Solver Guardrails & Closure
-        strat = str(section.get("default_strategy", d["default_strategy"]))
-        idx = self.strategy_combo.findData(strat)
-        if idx >= 0:
-            self.strategy_combo.setCurrentIndex(idx)
-        self.max_length_dev_spin.setValue(
-            int(
-                section.get("solver_max_length_deviation_pct", d["solver_max_length_deviation_pct"])
-            )
-        )
-        self.enforce_space_boundary_checkbox.setChecked(
-            bool(section.get("solver_enforce_space_boundary", d["solver_enforce_space_boundary"]))
-        )
-        raw_gap = section.get(
-            "solver_max_gap_mm",
-            section.get("max_allowed_gap_mm", d["solver_max_gap_mm"]),
-        )
-        self.max_gap_spin.setValue(float(raw_gap))
-        self.max_angle_gap_spin.setValue(
-            float(section.get("solver_max_angle_gap_deg", d["solver_max_angle_gap_deg"]))
-        )
-
-    def save_settings(self) -> dict[str, Any]:
-        """Persist current widget values to ``ConfigManager`` and emit ``preferences_updated``."""
+    def current_values(self) -> dict[str, Any]:
+        """Collect all current form values as a ``sketcher`` config dictionary."""
         gap_mm = float(self.max_gap_spin.value())
-        values: dict[str, Any] = {
+        return {
             "grid_default_visible": self.grid_visible_checkbox.isChecked(),
             "grid_spacing_mm": int(self.grid_spacing_spin.value()),
             "loop_snap_distance_mm": int(self.loop_snap_spin.value()),
             "smoothing_strength": float(self.smoothing_spin.value()),
             "default_strategy": str(self.strategy_combo.currentData() or STRATEGY_SECTIONAL),
             "max_allowed_gap_mm": gap_mm,
-            # Solver Pre-Processing (De-Jitter)
             "preprocess_resample_factor": float(self.resample_factor_spin.value()),
             "preprocess_rdp_scale_factor": float(self.rdp_scale_spin.value()),
             "preprocess_sagitta_clamp_factor": float(self.sagitta_clamp_spin.value()),
             "preprocess_collinear_merge_deg": float(self.collinear_merge_spin.value()),
-            # Tight-Feature Protection
             "preprocess_corner_low_deg": float(self.corner_low_spin.value()),
             "preprocess_corner_high_deg": float(self.corner_high_spin.value()),
             "preprocess_corner_tol_mult": float(self.corner_tol_mult_spin.value()),
             "preprocess_chicane_inflection_deg": float(self.chicane_inflection_spin.value()),
-            # Solver Guardrails & Closure
             "solver_max_length_deviation_pct": int(self.max_length_dev_spin.value()),
             "solver_enforce_space_boundary": self.enforce_space_boundary_checkbox.isChecked(),
             "solver_max_gap_mm": gap_mm,
             "solver_max_angle_gap_deg": float(self.max_angle_gap_spin.value()),
         }
+
+    def load_settings(self) -> None:
+        """Populate controls from ``ConfigManager`` without firing live-save loops."""
+        self._loading = True
+        try:
+            section = self._cfg().get_section("sketcher") or {}
+            d = DEFAULT_SKETCHER_CONFIG
+
+            self.grid_visible_checkbox.setChecked(
+                bool(section.get("grid_default_visible", d["grid_default_visible"]))
+            )
+            self.grid_spacing_spin.setValue(
+                int(section.get("grid_spacing_mm", d["grid_spacing_mm"]))
+            )
+            self.loop_snap_spin.setValue(
+                int(section.get("loop_snap_distance_mm", d["loop_snap_distance_mm"]))
+            )
+            self.smoothing_spin.setValue(
+                float(section.get("smoothing_strength", d["smoothing_strength"]))
+            )
+            self.resample_factor_spin.setValue(
+                float(section.get("preprocess_resample_factor", d["preprocess_resample_factor"]))
+            )
+            self.rdp_scale_spin.setValue(
+                float(section.get("preprocess_rdp_scale_factor", d["preprocess_rdp_scale_factor"]))
+            )
+            self.sagitta_clamp_spin.setValue(
+                float(
+                    section.get(
+                        "preprocess_sagitta_clamp_factor", d["preprocess_sagitta_clamp_factor"]
+                    )
+                )
+            )
+            self.collinear_merge_spin.setValue(
+                float(
+                    section.get(
+                        "preprocess_collinear_merge_deg", d["preprocess_collinear_merge_deg"]
+                    )
+                )
+            )
+            self.corner_low_spin.setValue(
+                float(section.get("preprocess_corner_low_deg", d["preprocess_corner_low_deg"]))
+            )
+            self.corner_high_spin.setValue(
+                float(section.get("preprocess_corner_high_deg", d["preprocess_corner_high_deg"]))
+            )
+            self.corner_tol_mult_spin.setValue(
+                float(section.get("preprocess_corner_tol_mult", d["preprocess_corner_tol_mult"]))
+            )
+            self.chicane_inflection_spin.setValue(
+                float(
+                    section.get(
+                        "preprocess_chicane_inflection_deg", d["preprocess_chicane_inflection_deg"]
+                    )
+                )
+            )
+            strat = str(section.get("default_strategy", d["default_strategy"]))
+            idx = self.strategy_combo.findData(strat)
+            if idx >= 0:
+                self.strategy_combo.setCurrentIndex(idx)
+            self.max_length_dev_spin.setValue(
+                int(
+                    section.get(
+                        "solver_max_length_deviation_pct", d["solver_max_length_deviation_pct"]
+                    )
+                )
+            )
+            self.enforce_space_boundary_checkbox.setChecked(
+                bool(
+                    section.get("solver_enforce_space_boundary", d["solver_enforce_space_boundary"])
+                )
+            )
+            raw_gap = section.get(
+                "solver_max_gap_mm",
+                section.get("max_allowed_gap_mm", d["solver_max_gap_mm"]),
+            )
+            self.max_gap_spin.setValue(float(raw_gap))
+            self.max_angle_gap_spin.setValue(
+                float(section.get("solver_max_angle_gap_deg", d["solver_max_angle_gap_deg"]))
+            )
+        finally:
+            self._loading = False
+
+    def save_settings(self) -> dict[str, Any]:
+        """Persist current form values to ``ConfigManager`` and emit ``preferences_updated``."""
+        values = self.current_values()
         cfg = self._cfg()
         for k, v in values.items():
             cfg.set("sketcher", k, v)
         cfg.save_config(cfg.get_all())
-        bus = self._event_bus if self._event_bus is not None else get_event_bus()
-        bus.preferences_updated.emit(cfg.get_all())
+        self._bus().preferences_updated.emit(cfg.get_all())
         return values
 
     def reset_to_defaults(self) -> dict[str, Any]:
@@ -349,6 +383,68 @@ class SketcherPreferencesWidget(QWidget):
             cfg.set("sketcher", k, v)
         cfg.save_config(cfg.get_all())
         self.load_settings()
-        bus = self._event_bus if self._event_bus is not None else get_event_bus()
-        bus.preferences_updated.emit(cfg.get_all())
+        self._bus().preferences_updated.emit(cfg.get_all())
+        self.settings_changed.emit(dict(DEFAULT_SKETCHER_CONFIG))
         return dict(DEFAULT_SKETCHER_CONFIG)
+
+
+class SketcherPreferencesWidget(QWidget):
+    """Preferences page for Sketcher Grid, Drawing, Pre-Processing, and Solver settings."""
+
+    def __init__(
+        self,
+        config_manager: ConfigManager | None = None,
+        event_bus: EventBus | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setObjectName("SketcherPreferencesWidget")
+        self._config_manager = config_manager
+        self._event_bus = event_bus
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        self.form = SketcherSettingsForm(
+            config_manager=config_manager,
+            event_bus=event_bus,
+            live_save=False,
+            parent=scroll,
+        )
+        scroll.setWidget(self.form)
+        outer.addWidget(scroll, 1)
+
+        # Expose direct control aliases for backwards compatibility with existing callers/tests
+        self.grid_visible_checkbox = self.form.grid_visible_checkbox
+        self.grid_spacing_spin = self.form.grid_spacing_spin
+        self.loop_snap_spin = self.form.loop_snap_spin
+        self.smoothing_spin = self.form.smoothing_spin
+        self.resample_factor_spin = self.form.resample_factor_spin
+        self.rdp_scale_spin = self.form.rdp_scale_spin
+        self.sagitta_clamp_spin = self.form.sagitta_clamp_spin
+        self.collinear_merge_spin = self.form.collinear_merge_spin
+        self.corner_low_spin = self.form.corner_low_spin
+        self.corner_high_spin = self.form.corner_high_spin
+        self.corner_tol_mult_spin = self.form.corner_tol_mult_spin
+        self.chicane_inflection_spin = self.form.chicane_inflection_spin
+        self.strategy_combo = self.form.strategy_combo
+        self.max_length_dev_spin = self.form.max_length_dev_spin
+        self.enforce_space_boundary_checkbox = self.form.enforce_space_boundary_checkbox
+        self.max_gap_spin = self.form.max_gap_spin
+        self.max_angle_gap_spin = self.form.max_angle_gap_spin
+        self.reset_defaults_btn = self.form.reset_defaults_btn
+
+    def load_settings(self) -> None:
+        """Populate widgets from ``ConfigManager``."""
+        self.form.load_settings()
+
+    def save_settings(self) -> dict[str, Any]:
+        """Persist current widget values to ``ConfigManager``."""
+        return self.form.save_settings()
+
+    def reset_to_defaults(self) -> dict[str, Any]:
+        """Restore all Sketcher preferences to defaults."""
+        return self.form.reset_to_defaults()
