@@ -60,8 +60,8 @@ def _write_module(
     mod_id: str,
     *,
     version: str = "1.0.0",
-    dependencies: list[str] | None = None,
-    optional_dependencies: list[str] | None = None,
+    dependencies: dict[str, str] | list[str] | None = None,
+    optional_dependencies: dict[str, str] | list[str] | None = None,
     python_dependencies: list[str] | None = None,
     requirements_txt: str | None = None,
     entry_point: str = "plugin:PluginModule",
@@ -517,3 +517,175 @@ def test_discover_all_workspace_modules_without_sys_path(
     assert load_order.index("parts_manager") < load_order.index("track_designer")
     assert load_order.index("parts_manager") < load_order.index("sketcher")
     assert load_order.index("spaces") < load_order.index("sketcher")
+
+
+_DIRTY_PLUGIN_SOURCE = """
+from moduslot.modules.base import BaseEngine, BaseModule, BaseView
+
+
+class DirtyEngine(BaseEngine):
+    pass
+
+
+class DirtyView(BaseView):
+    def __init__(self, engine=None):
+        super().__init__(engine=engine)
+        self.dirty = False
+        self.prompt_result = True
+        self.prompt_calls = 0
+
+    def is_dirty(self) -> bool:
+        return self.dirty
+
+    def prompt_save_dialog(self) -> bool:
+        self.prompt_calls += 1
+        return self.prompt_result
+
+
+class DirtyModule(BaseModule):
+    def __init__(self, metadata):
+        super().__init__(metadata)
+        self.teardown_calls = 0
+
+    def create_engine(self) -> BaseEngine:
+        return DirtyEngine()
+
+    def create_view(self, engine: BaseEngine) -> BaseView:
+        return DirtyView(engine=engine)
+
+    def teardown(self) -> None:
+        self.teardown_calls += 1
+        super().teardown()
+"""
+
+
+def test_set_module_enabled_dirty_guard_clean_save_cancel_and_force(
+    qapp: QApplication,
+    isolated_runtime_root: Path,
+) -> None:
+    """Disabling checks is_dirty()/prompt_save_dialog(), aborts on Cancel, and supports force."""
+    assert qapp is not None
+    modules_dir = isolated_runtime_root / "modules"
+    modules_dir.mkdir(parents=True, exist_ok=True)
+    _write_module(
+        modules_dir,
+        "editor_mod",
+        version="1.0.0",
+        entry_point="plugin:DirtyModule",
+        source=_DIRTY_PLUGIN_SOURCE,
+    )
+
+    bus = EventBus()
+    db_mgr = DatabaseManager()
+    manager = ModuleManager(event_bus=bus, db_manager=db_mgr, search_dirs=[modules_dir])
+    try:
+        manager.discover_modules()
+        assert manager.load_all() == ["editor_mod"]
+        mod = manager.get_module("editor_mod")
+        assert mod is not None
+        view = mod.get_view()
+        assert view is not None
+
+        # 1. Clean deactivation proceeds directly without prompting.
+        assert manager.set_module_enabled("editor_mod", False) is True
+        assert mod.state == ModuleState.DISABLED
+        assert mod.teardown_calls == 1
+        assert view.prompt_calls == 0
+
+        # Re-enable for dirty tests.
+        assert manager.set_module_enabled("editor_mod", True) is True
+        assert mod.state == ModuleState.ENABLED
+        view = mod.get_view()
+        assert view is not None
+
+        # 2. Dirty + Cancel aborts deactivation and preserves ENABLED state.
+        view.dirty = True
+        view.prompt_result = False
+        assert manager.set_module_enabled("editor_mod", False) is False
+        assert mod.state == ModuleState.ENABLED
+        assert mod.teardown_calls == 1
+        assert view.prompt_calls == 1
+
+        # 3. Dirty + Save/Discard proceeds to teardown and DISABLED.
+        view.prompt_result = True
+        assert manager.set_module_enabled("editor_mod", False) is True
+        assert mod.state == ModuleState.DISABLED
+        assert mod.teardown_calls == 2
+        assert view.prompt_calls == 2
+
+        # 4. Re-enable and verify force=True bypasses dirty prompt.
+        assert manager.set_module_enabled("editor_mod", True) is True
+        view = mod.get_view()
+        assert view is not None
+        view.dirty = True
+        view.prompt_result = False
+        assert manager.set_module_enabled("editor_mod", False, force=True) is True
+        assert mod.state == ModuleState.DISABLED
+        assert view.prompt_calls == 0
+    finally:
+        manager.teardown_all()
+        db_mgr.close_all()
+        qapp.processEvents()
+
+
+def test_set_module_enabled_dependent_cascade_dirty_guard(
+    qapp: QApplication,
+    isolated_runtime_root: Path,
+) -> None:
+    """Disabling a dependency aborts all teardowns if any enabled dependent cancels save prompt."""
+    assert qapp is not None
+    modules_dir = isolated_runtime_root / "modules"
+    modules_dir.mkdir(parents=True, exist_ok=True)
+    _write_module(
+        modules_dir,
+        "parts_manager",
+        version="1.0.0",
+        entry_point="plugin:DirtyModule",
+        source=_DIRTY_PLUGIN_SOURCE,
+    )
+    _write_module(
+        modules_dir,
+        "track_designer",
+        version="1.0.0",
+        dependencies={"parts_manager": "^1.0.0"},
+        entry_point="plugin:DirtyModule",
+        source=_DIRTY_PLUGIN_SOURCE,
+    )
+
+    bus = EventBus()
+    db_mgr = DatabaseManager()
+    manager = ModuleManager(event_bus=bus, db_manager=db_mgr, search_dirs=[modules_dir])
+    try:
+        manager.discover_modules()
+        assert manager.load_all() == ["parts_manager", "track_designer"]
+
+        parts_mod = manager.get_module("parts_manager")
+        td_mod = manager.get_module("track_designer")
+        assert parts_mod is not None and td_mod is not None
+        td_view = td_mod.get_view()
+        assert td_view is not None
+
+        # Dependent track_designer is dirty and user clicks Cancel -> both stay ENABLED.
+        td_view.dirty = True
+        td_view.prompt_result = False
+        assert manager.set_module_enabled("parts_manager", False) is False
+        assert parts_mod.state == ModuleState.ENABLED
+        assert td_mod.state == ModuleState.ENABLED
+        assert parts_mod.teardown_calls == 0
+        assert td_mod.teardown_calls == 0
+        assert td_view.prompt_calls == 1
+
+        # User accepts save/discard -> both deactivate cleanly (dependent first).
+        deactivation_order: list[str] = []
+        manager.module_state_changed.connect(
+            lambda mid, st: deactivation_order.append(mid) if st == ModuleState.DISABLED else None
+        )
+        td_view.prompt_result = True
+        assert manager.set_module_enabled("parts_manager", False) is True
+        assert parts_mod.state == ModuleState.DISABLED
+        assert td_mod.state == ModuleState.DISABLED
+        assert deactivation_order == ["track_designer", "parts_manager"]
+    finally:
+        manager.teardown_all()
+        db_mgr.close_all()
+        qapp.processEvents()

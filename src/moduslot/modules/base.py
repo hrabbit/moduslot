@@ -237,10 +237,31 @@ class BaseModule(ABC):
         return None
 
     def is_dirty(self) -> bool:
-        """Return True if the module currently has unsaved document modifications."""
+        """Return True if the module currently has unsaved document modifications.
+
+        Invoked by ``MainWindow.closeEvent()`` during application shutdown and by
+        ``ModuleManager.set_module_enabled(module_id, False)`` before runtime
+        module deactivation/teardown.
+        """
         if self._view is not None:
             return self._view.is_dirty()
         return False
+
+    def prompt_save_dialog(self) -> bool:
+        """Prompt the user to save or discard unsaved document changes.
+
+        Invoked by ``MainWindow.closeEvent()`` during application shutdown and by
+        ``ModuleManager.set_module_enabled(module_id, False)`` before runtime
+        module deactivation/teardown.
+
+        Returns ``True`` if it is safe to proceed (changes saved or discarded),
+        or ``False`` if the user cancelled the operation.
+        """
+        if self._view is not None:
+            view_prompt = getattr(self._view, "prompt_save_dialog", None)
+            if callable(view_prompt):
+                return bool(view_prompt())
+        return True
 
     def get_status_bar_widgets(self) -> list[QWidget]:
         """Return optional status bar widgets mounted while this module is active."""

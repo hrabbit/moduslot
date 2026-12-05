@@ -12,7 +12,7 @@ from pytestqt.qtbot import QtBot
 from moduslot.core.config import ConfigManager
 from moduslot.core.i18n import I18nManager
 from moduslot.core.theme import ThemeManager
-from moduslot.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata
+from moduslot.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata, ModuleState
 from moduslot.modules.loader import ModuleManager
 from moduslot.services.db import DatabaseManager
 from moduslot.services.event_bus import EventBus
@@ -1033,3 +1033,72 @@ def test_modules_tab_highlights_incompatible_semver_dependency_error(
         ok_row = tab.get_ordered_module_ids().index("base")
         tab.module_list.setCurrentRow(ok_row)
         assert tab.error_value.isVisible() is False
+
+
+def test_preferences_dialog_reverts_dirty_module_checkbox_on_cancel(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """Cancelling save prompt when disabling a dirty module reverts checkbox and keeps it live."""
+    del isolated_runtime_root
+    cfg_mgr = ConfigManager()
+    theme_mgr = ThemeManager()
+    i18n = I18nManager()
+    bus = EventBus()
+    mod_mgr = ModuleManager(search_dirs=[])
+
+    dirty_meta = ModuleMetadata(id="editor", name="Editor Module", version="1.0.0")
+    dirty_mod = _StubModule(dirty_meta)
+    dirty_mod.state = ModuleState.ENABLED
+    prompt_calls = 0
+
+    def _is_dirty() -> bool:
+        return True
+
+    def _prompt_cancel() -> bool:
+        nonlocal prompt_calls
+        prompt_calls += 1
+        return False
+
+    dirty_mod.is_dirty = _is_dirty
+    dirty_mod.prompt_save_dialog = _prompt_cancel
+
+    cfg = cfg_mgr.load_config()
+    cfg["modules"] = {"enabled_order": ["editor"], "disabled": []}
+    cfg_mgr.save_config(cfg)
+
+    with (
+        patch.object(mod_mgr, "get_discovered_modules", return_value={"editor": dirty_meta}),
+        patch.object(mod_mgr, "get_all_modules", return_value={"editor": dirty_mod}),
+        patch.object(mod_mgr, "set_module_enabled", return_value=False) as mock_set_enabled,
+    ):
+        dialog = PreferencesDialog(
+            config_manager=cfg_mgr,
+            theme_manager=theme_mgr,
+            i18n=i18n,
+            event_bus=bus,
+            module_manager=mod_mgr,
+        )
+        qtbot.addWidget(dialog)
+        dialog.show()
+
+        tab = dialog.modules_tab
+        assert tab.module_list.count() == 1
+        item = tab.module_list.item(0)
+        assert item.checkState() == Qt.CheckState.Checked
+
+        # Uncheck the dirty module and click OK -> apply_changes aborts, checkbox reverts,
+        # ConfigManager is untouched, and dialog remains open.
+        item.setCheckState(Qt.CheckState.Unchecked)
+        assert "editor" in tab.get_disabled_ids()
+
+        dialog._on_ok_clicked()
+
+        mock_set_enabled.assert_called_once_with("editor", False)
+        assert item.checkState() == Qt.CheckState.Checked
+        assert "editor" in tab.get_enabled_order()
+        assert "editor" not in tab.get_disabled_ids()
+        saved_modules = cfg_mgr.load_config()["modules"]
+        assert "editor" in saved_modules["enabled_order"]
+        assert "editor" not in saved_modules["disabled"]
+        assert dialog.isVisible() is True

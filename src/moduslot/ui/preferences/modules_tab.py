@@ -198,6 +198,21 @@ class ModulesTab(QWidget):
         finally:
             self._populating = False
 
+    def set_module_checked(self, module_id: str, checked: bool) -> bool:
+        """Programmatically set the checkbox state for ``module_id`` without emitting signals."""
+        self._populating = True
+        try:
+            for row in range(self.module_list.count()):
+                item = self.module_list.item(row)
+                if item.data(Qt.ItemDataRole.UserRole) == module_id:
+                    item.setCheckState(
+                        Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
+                    )
+                    return True
+            return False
+        finally:
+            self._populating = False
+
     def move_module(self, from_row: int, to_row: int) -> bool:
         """Programmatically move a module row and emit ``module_order_changed``."""
         count = self.module_list.count()

@@ -25,7 +25,7 @@ from moduslot.core.config import ConfigManager, get_config_manager
 from moduslot.core.i18n import I18nManager, get_i18n
 from moduslot.core.logger import get_logger
 from moduslot.core.theme import ThemeManager, get_theme_manager
-from moduslot.modules.base import BaseModule, ModuleMetadata
+from moduslot.modules.base import BaseModule, ModuleMetadata, ModuleState
 from moduslot.modules.loader import ModuleManager, get_module_manager
 from moduslot.services.event_bus import EventBus, get_event_bus
 from moduslot.ui.icons import IconManager
@@ -445,6 +445,35 @@ class PreferencesDialog(QDialog):
             )
             return False
 
+        old_modules = self._initial_config.get("modules", {})
+        old_order = old_modules.get("enabled_order", [])
+        old_disabled = old_modules.get("disabled", [])
+        old_disabled_set = set(old_disabled)
+        pending_modules = self.modules_tab.export_config()
+        pending_disabled = pending_modules["disabled"]
+
+        # Guard module deactivations before persisting config or updating shell chrome.
+        loaded_modules = self._module_manager.get_all_modules()
+        previously_enabled = {
+            mod_id
+            for mod_id, loaded_mod in loaded_modules.items()
+            if loaded_mod.state == ModuleState.ENABLED
+        }
+        for mod_id in pending_disabled:
+            if mod_id == "dashboard" or mod_id in old_disabled_set:
+                continue
+            loaded_mod = loaded_modules.get(mod_id)
+            if loaded_mod is None or loaded_mod.state != ModuleState.ENABLED:
+                continue
+            if not self._module_manager.set_module_enabled(mod_id, False):
+                self.modules_tab.set_module_checked(mod_id, True)
+                return False
+
+        # Sync any cascaded disabled dependents back into ModulesTab checkboxes.
+        for mod_id in previously_enabled:
+            if mod_id != "dashboard" and loaded_modules[mod_id].state == ModuleState.DISABLED:
+                self.modules_tab.set_module_checked(mod_id, False)
+
         self._save_active_module_settings()
 
         new_config = self._build_config_payload()
@@ -481,9 +510,6 @@ class PreferencesDialog(QDialog):
         self._event_bus.toolbar_style_changed.emit(new_toolbar_style)
         self._event_bus.ribbon_style_changed.emit(new_toolbar_style)
 
-        old_modules = self._initial_config.get("modules", {})
-        old_order = old_modules.get("enabled_order", [])
-        old_disabled = old_modules.get("disabled", [])
         new_order = new_config["modules"]["enabled_order"]
         new_disabled = new_config["modules"]["disabled"]
         if new_order != old_order or new_disabled != old_disabled:
@@ -499,7 +525,8 @@ class PreferencesDialog(QDialog):
             for mod_id in list(self._module_manager.get_all_modules().keys()):
                 if mod_id == "dashboard":
                     continue
-                self._module_manager.set_module_enabled(mod_id, mod_id not in new_disabled_set)
+                if mod_id not in new_disabled_set:
+                    self._module_manager.set_module_enabled(mod_id, True)
         self._event_bus.status_badge_updated.emit("preferences", "Saved")
         self._event_bus.toast_requested.emit("Preferences", "Settings saved.", "success")
         return True

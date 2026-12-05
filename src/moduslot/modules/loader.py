@@ -593,8 +593,66 @@ class ModuleManager(QObject):
             if entry.module.state == ModuleState.ENABLED
         ]
 
-    def set_module_enabled(self, module_id: str, enabled: bool) -> bool:
-        """Transition a loaded module between ``ENABLED`` and ``DISABLED`` states."""
+    def _collect_enabled_dependents(self, module_id: str) -> list[str]:
+        """Return currently enabled modules that transitively depend on ``module_id``.
+
+        Ordered dependents-first so downstream modules are deactivated before the
+        dependency they rely on.
+        """
+        reverse_deps: dict[str, list[str]] = {}
+        for mod_id, entry in self._loaded.items():
+            if entry.module.state != ModuleState.ENABLED:
+                continue
+            for dep_id in entry.module.metadata.dependencies:
+                reverse_deps.setdefault(dep_id, []).append(mod_id)
+
+        visited: set[str] = set()
+        post_order: list[str] = []
+
+        def dfs(current_id: str) -> None:
+            for dependent_id in reverse_deps.get(current_id, []):
+                if dependent_id in visited or dependent_id == module_id:
+                    continue
+                visited.add(dependent_id)
+                dfs(dependent_id)
+                post_order.append(dependent_id)
+
+        dfs(module_id)
+        return post_order
+
+    def _deactivate_loaded_module(self, module_id: str) -> None:
+        """Stop worker thread, deactivate/teardown, and mark a loaded module DISABLED."""
+        loaded = self._loaded[module_id]
+        module = loaded.module
+        if loaded.engine.is_running:
+            loaded.engine.stop()
+        if loaded.thread.isRunning():
+            loaded.thread.quit()
+            loaded.thread.wait(2000)
+        deactivate_fn = getattr(module, "deactivate", None)
+        if callable(deactivate_fn):
+            deactivate_fn()
+            if module.state != ModuleState.UNLOADED:
+                module.teardown()
+        else:
+            module.teardown()
+        module.state = ModuleState.DISABLED
+        self._disabled[module_id] = "Disabled by user"
+        self.module_state_changed.emit(module_id, ModuleState.DISABLED)
+
+    def set_module_enabled(
+        self,
+        module_id: str,
+        enabled: bool,
+        *,
+        force: bool = False,
+    ) -> bool:
+        """Transition a loaded module between ``ENABLED`` and ``DISABLED`` states.
+
+        When disabling an ``ENABLED`` module (unless ``force=True``), checks
+        ``is_dirty()`` and invokes ``prompt_save_dialog()`` across ``module_id``
+        and any enabled dependent modules before tearing down any of them.
+        """
         loaded = self._loaded.get(module_id)
         if loaded is None:
             return False
@@ -603,15 +661,26 @@ class ModuleManager(QObject):
         if not enabled:
             if module.state != ModuleState.ENABLED:
                 return False
-            if loaded.engine.is_running:
-                loaded.engine.stop()
-            if loaded.thread.isRunning():
-                loaded.thread.quit()
-                loaded.thread.wait(2000)
-            module.teardown()
-            module.state = ModuleState.DISABLED
-            self._disabled[module_id] = "Disabled by user"
-            self.module_state_changed.emit(module_id, ModuleState.DISABLED)
+
+            affected_ids = [*self._collect_enabled_dependents(module_id), module_id]
+            if not force:
+                for target_id in affected_ids:
+                    target_loaded = self._loaded.get(target_id)
+                    if target_loaded is None:
+                        continue
+                    target_module = target_loaded.module
+                    if hasattr(target_module, "is_dirty") and target_module.is_dirty():
+                        can_close = True
+                        prompt_fn = getattr(target_module, "prompt_save_dialog", None)
+                        if callable(prompt_fn):
+                            can_close = bool(prompt_fn())
+                        if not can_close:
+                            return False
+
+            for target_id in affected_ids:
+                target_loaded = self._loaded.get(target_id)
+                if target_loaded is not None and target_loaded.module.state == ModuleState.ENABLED:
+                    self._deactivate_loaded_module(target_id)
             return True
 
         if module.state != ModuleState.DISABLED:
