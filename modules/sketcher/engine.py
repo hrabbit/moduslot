@@ -9,9 +9,9 @@ from typing import Any
 
 from PySide6.QtCore import QObject, Signal
 
+from modules.sketcher.config import SketcherSolverConfig
 from modules.sketcher.curvature import CurvatureViolation, check_turn_radii
 from modules.sketcher.solver import (
-    DEFAULT_MAX_ANGLE_DEG,
     DEFAULT_MAX_GAP_MM,
     STRATEGY_SECTIONAL,
     BaseSolver,
@@ -296,11 +296,13 @@ class SketcherEngine(BaseEngine):
         )
 
     def build_solver(self, strategy: str | None = None) -> BaseSolver:
-        """Instantiate the requested solver with the active closure gap setting."""
+        """Instantiate the requested solver with fresh ``ConfigManager`` thresholds."""
+        solver_cfg = SketcherSolverConfig.from_config_manager(self._cfg())
         return create_solver(
             strategy=strategy or self._strategy,
-            max_gap_mm=self._max_allowed_gap_mm,
-            max_angle_deg=DEFAULT_MAX_ANGLE_DEG,
+            max_gap_mm=solver_cfg.solver_max_gap_mm,
+            max_angle_deg=solver_cfg.solver_max_angle_gap_deg,
+            solver_config=solver_cfg,
         )
 
     def solve_sync(

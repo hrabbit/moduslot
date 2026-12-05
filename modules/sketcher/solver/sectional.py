@@ -142,8 +142,9 @@ class SectionalSolver(BaseSolver):
                 sketch_len, resolved_sys, brand, 0.0, 0.0, "Insufficient stroke or catalog curves."
             )
 
-        _report(20, "Resampling loop & decomposing corridors...")
-        resampled = resample_closed_loop(stroke_points, step_mm=20.0)
+        _report(20, "Pre-processing & decomposing corridors...")
+        cleaned = self.preprocess_stroke(stroke_points, specs)
+        resampled = resample_closed_loop(cleaned, step_mm=20.0)
         available_radii = sorted({round(float(c.radius_mm), 2) for c in curves if c.radius_mm})
         max_concave = _max_concave_deflection_deg(resampled)
 
@@ -190,8 +191,13 @@ class SectionalSolver(BaseSolver):
             best_plan, start_pos, start_heading, self.max_gap_mm, self.max_angle_deg
         )
 
-        # Fallback for shallow-chicane / near-oval loops when general A* exceeds closure gap
-        if (gap_mm > self.max_gap_mm or ang_deg > self.max_angle_deg) and max_concave < 55.0:
+        # Fallback for shallow-chicane / near-oval loops when A* exceeds closure or length limits
+        fitted_len = sum(p.length_mm for p in pieces)
+        len_dev_pct = abs(fitted_len - sketch_len) / sketch_len * 100.0 if sketch_len > 1.0 else 0.0
+        max_dev_pct = float(self.solver_config.solver_max_length_deviation_pct)
+        if (
+            gap_mm > self.max_gap_mm or ang_deg > self.max_angle_deg or len_dev_pct > max_dev_pct
+        ) and max_concave < 55.0:
             synth = self._synthesize_chunked_oval(
                 resampled, straights, curves, available_radii, self.angular_quantum
             )

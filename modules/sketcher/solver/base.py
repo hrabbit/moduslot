@@ -12,7 +12,9 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QThread, Signal
 
+from modules.sketcher.config import SketcherSolverConfig
 from modules.sketcher.items import bbox_center, polyline_length
+from modules.sketcher.solver.preprocessor import SketcherPreprocessor, extract_system_metrics
 from modules.track_designer.models import (
     compute_mated_transform,
     transform_local_normal,
@@ -760,10 +762,46 @@ class BaseSolver(abc.ABC):
         self,
         max_gap_mm: float = DEFAULT_MAX_GAP_MM,
         max_angle_deg: float = DEFAULT_MAX_ANGLE_DEG,
+        solver_config: SketcherSolverConfig | None = None,
     ) -> None:
-        self.max_gap_mm = max(0.5, float(max_gap_mm))
-        self.max_angle_deg = max(0.5, float(max_angle_deg))
+        self.solver_config = (
+            solver_config
+            if solver_config is not None
+            else SketcherSolverConfig(
+                solver_max_gap_mm=max(0.5, float(max_gap_mm)),
+                solver_max_angle_gap_deg=max(0.5, float(max_angle_deg)),
+            )
+        )
+        self.max_gap_mm = max(
+            0.5,
+            float(solver_config.solver_max_gap_mm if solver_config is not None else max_gap_mm),
+        )
+        self.max_angle_deg = max(
+            0.5,
+            float(
+                solver_config.solver_max_angle_gap_deg
+                if solver_config is not None
+                else max_angle_deg
+            ),
+        )
         self.angular_quantum: float = 45.0
+
+    def preprocess_stroke(
+        self,
+        stroke_points: Sequence[tuple[float, float]],
+        specs: Sequence[CatalogPartSpec],
+    ) -> list[tuple[float, float]]:
+        """Non-destructively de-jitter ``stroke_points`` using active catalog scale metrics."""
+        metrics = extract_system_metrics(specs)
+        cleaned = SketcherPreprocessor.process(
+            stroke_points,
+            system_metrics=metrics,
+            config=self.solver_config,
+            closed=True,
+        )
+        if len(cleaned) < 4:
+            return [(float(p[0]), float(p[1])) for p in stroke_points]
+        return cleaned
 
     def detect_angular_quantum(
         self,
@@ -850,6 +888,24 @@ class BaseSolver(abc.ABC):
 
         align_pieces_to_sketch(fitted_pieces, resampled)
         fitted_len = sum(p.length_mm for p in fitted_pieces)
+        if sketch_len > 1.0:
+            len_dev_pct = abs(fitted_len - sketch_len) / sketch_len * 100.0
+            max_dev_pct = float(self.solver_config.solver_max_length_deviation_pct)
+            if len_dev_pct > max_dev_pct:
+                if progress_callback is not None:
+                    progress_callback(100, "Track length exceeded deviation guardrail")
+                return self._make_failed_result(
+                    sketch_len=sketch_len,
+                    system_id=system_id,
+                    brand=brand,
+                    gap_mm=gap_mm,
+                    angle_deg=angle_deg,
+                    reason=(
+                        f"⚠️ Generated track length deviates by {len_dev_pct:.1f}% "
+                        f"(limit: {max_dev_pct:.0f}%). Sketch preserved — adjust sketch or "
+                        "increase Max Length Deviation in Preferences."
+                    ),
+                )
         mean_dev = compute_mean_deviation(fitted_pieces, resampled)
         bom = build_bom(fitted_pieces)
         if progress_callback is not None:
@@ -906,9 +962,9 @@ class SolverWorker(QThread):
                 parts_engine=self._parts_engine,
                 progress_callback=lambda pct, msg: self.progress_changed.emit(pct, msg),
             )
-            # Terminal Closure Gate: never emit a track with gap > max_gap or angle > max_angle
-            gate_gap = min(DEFAULT_MAX_GAP_MM, self._solver.max_gap_mm)
-            gate_ang = min(DEFAULT_MAX_ANGLE_DEG, self._solver.max_angle_deg)
+            # Terminal Closure Gate: enforce configured max_gap_mm and max_angle_deg
+            gate_gap = self._solver.max_gap_mm
+            gate_ang = self._solver.max_angle_deg
             if result.success and (
                 not result.is_closed
                 or result.gap_mm > gate_gap

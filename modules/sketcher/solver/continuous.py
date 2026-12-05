@@ -99,8 +99,9 @@ class ContinuousChainSolver(BaseSolver):
                 sketch_len, resolved_sys, brand, 0.0, 0.0, "Insufficient stroke or catalog curves."
             )
 
-        _report(20, "Resampling spline & locating longest straightaway...")
-        resampled = resample_closed_loop(stroke_points, step_mm=20.0)
+        _report(20, "Pre-processing spline & locating longest straightaway...")
+        cleaned = self.preprocess_stroke(stroke_points, specs)
+        resampled = resample_closed_loop(cleaned, step_mm=20.0)
         target_turn_deg = 360.0 if _signed_area(resampled) >= 0.0 else -360.0
         anchor_idx = self._find_longest_straight_start(resampled)
         ordered = resampled[anchor_idx:] + resampled[:anchor_idx]
