@@ -250,6 +250,7 @@ class ScalextricArcProModule(BaseModule):
         assert isinstance(self._engine, ArcProEngine)
         return ArcProPreferencesWidget(
             engine=self._engine,
+            module=self,
             event_bus=self._event_bus,
             parent=parent,
         )

@@ -321,7 +321,7 @@ def test_module_service_state_machine_and_preferences_sync(
     assert len(created_clients) == 1
     assert created_clients[0].connected is True
     assert "Online (Connected: 1/1)" in status_widget.toolTip()
-    assert "Online (1/1 connected)" in prefs_widget.service_status_label.text()
+    assert "Running (1/1 connected)" in prefs_widget.service_status_label.text()
     assert "[Online]" in prefs_widget.device_list.item(0).text()
 
     # Left-click status bar widget again -> disconnects GATT handles, halts thread, emits False

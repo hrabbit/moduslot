@@ -67,6 +67,7 @@ class ArcProPreferencesWidget(QWidget):
         self,
         engine: ArcProEngine,
         *,
+        module: Any | None = None,
         event_bus: EventBus | None = None,
         scanner_fn: ScannerFn | None = None,
         handshake_fn: HandshakeFn | None = None,
@@ -75,6 +76,7 @@ class ArcProPreferencesWidget(QWidget):
         super().__init__(parent)
         self.setObjectName("ArcProPreferencesWidget")
         self._engine = engine
+        self._module = module
         self._event_bus = event_bus if event_bus is not None else get_event_bus()
         self._scanner_fn = scanner_fn
         self._handshake_fn = handshake_fn
@@ -103,21 +105,30 @@ class ArcProPreferencesWidget(QWidget):
         self.warning_banner.hide()
         root.addWidget(self.warning_banner)
 
-        # 2. Startup Autostart Control
-        service_group = QGroupBox("BLE Service Startup", self)
-        service_layout = QVBoxLayout(service_group)
+        # 2. Live BLE Service Control & Secondary Startup Autostart
+        self.service_group = QGroupBox("BLE Service", self)
+        service_layout = QVBoxLayout(self.service_group)
         service_layout.setSpacing(8)
-        self.service_status_label = QLabel("Service Status: Offline", service_group)
+        self.service_status_label = QLabel("Status: Stopped (Offline)", self.service_group)
         self.service_status_label.setObjectName("lbl_arcpro_service_status")
         service_layout.addWidget(self.service_status_label)
+
+        self.service_active_checkbox = QCheckBox("BLE Service Active", self.service_group)
+        self.service_active_checkbox.setObjectName("chk_arcpro_service_active")
+        self.service_active_checkbox.blockSignals(True)
+        self.service_active_checkbox.setChecked(self._is_service_running())
+        self.service_active_checkbox.blockSignals(False)
+        self.service_active_checkbox.toggled.connect(self._on_service_active_toggled)
+        service_layout.addWidget(self.service_active_checkbox)
+
         self.autostart_checkbox = QCheckBox(
-            "Enable BLE service on startup and auto-connect to configured powerbases",
-            service_group,
+            "Auto-start BLE service when ModuSlot launches",
+            self.service_group,
         )
         self.autostart_checkbox.setObjectName("chk_arcpro_autostart")
         self.autostart_checkbox.setChecked(self._engine.is_autostart_enabled())
         service_layout.addWidget(self.autostart_checkbox)
-        root.addWidget(service_group)
+        root.addWidget(self.service_group)
 
         # 3. Configured Devices Section
         devices_group = QGroupBox("Configured Powerbases", self)
@@ -203,6 +214,55 @@ class ArcProPreferencesWidget(QWidget):
         )
         self._update_service_status_badge(self._engine.get_status_summary())
 
+    def _is_service_running(self) -> bool:
+        if self._module is not None and hasattr(self._module, "is_service_running"):
+            return bool(self._module.is_service_running())
+        return bool(self._engine.is_ble_service_running())
+
+    def _sync_service_active_checkbox(self) -> None:
+        running = self._is_service_running()
+        self.service_active_checkbox.blockSignals(True)
+        self.service_active_checkbox.setChecked(running)
+        self.service_active_checkbox.blockSignals(False)
+
+    def _on_service_active_toggled(self, checked: bool) -> None:
+        if checked:
+            if self._module is not None and hasattr(self._module, "start_service"):
+                self._module.start_service(manual=True)
+            else:
+                self._engine.start_ble_service(auto_connect=True)
+        else:
+            if self._module is not None and hasattr(self._module, "stop_service"):
+                self._module.stop_service()
+            else:
+                self._engine.stop_ble_service()
+        self._sync_service_active_checkbox()
+        self._update_action_states()
+        self._update_service_status_badge(self._engine.get_status_summary())
+
+    def _update_action_states(self) -> None:
+        """Gate Add Powerbase on adapter + live BLE service; keep Add Virtual always enabled."""
+        if not shiboken6.isValid(self):
+            return
+        running = self._is_service_running()
+        ble_ready = self._adapter_available and running
+        self.service_active_checkbox.setEnabled(self._adapter_available)
+        self.add_powerbase_btn.setEnabled(ble_ready)
+        self.add_virtual_btn.setEnabled(True)
+        if not self._adapter_available:
+            self.add_powerbase_btn.setToolTip(
+                "Bluetooth adapter unavailable. You can still add Virtual ARC PRO devices."
+            )
+        elif not running:
+            self.add_powerbase_btn.setToolTip(
+                "BLE service is stopped. Enable 'BLE Service Active' above to scan for "
+                "physical powerbases."
+            )
+        else:
+            self.add_powerbase_btn.setToolTip(
+                "Scan for physical Scalextric ARC PRO powerbases via Bluetooth"
+            )
+
     def apply_adapter_status(self, is_available: bool, _error_message: str = "") -> None:
         """Show/hide Bluetooth warning banner while keeping virtual device management enabled."""
         if not shiboken6.isValid(self):
@@ -211,8 +271,8 @@ class ArcProPreferencesWidget(QWidget):
         self.warning_banner.setVisible(not self._adapter_available)
         self.autostart_checkbox.setEnabled(self._adapter_available)
         self.device_list.setEnabled(True)
-        self.add_powerbase_btn.setEnabled(True)
-        self.add_virtual_btn.setEnabled(True)
+        self._sync_service_active_checkbox()
+        self._update_action_states()
         self._update_detail_controls_enabled()
         self._update_service_status_badge(self._engine.get_status_summary())
 
@@ -227,16 +287,21 @@ class ArcProPreferencesWidget(QWidget):
         failed = int(summary.get("failed_devices", 0))
 
         if not adapter_ok:
-            text = "Service Status: Bluetooth Adapter Missing"
+            text = "Status: Bluetooth Adapter Unavailable"
+            color = "#F59E0B"
         elif not service_running:
-            text = "Service Status: Offline"
+            text = "Status: Stopped (Offline)"
+            color = "#9CA3AF"
         elif (total > 0 and connected == total and failed == 0 and connecting == 0) or (
             total == 0 and failed == 0 and connecting == 0
         ):
-            text = f"Service Status: Online ({connected}/{total} connected)"
+            text = f"Status: Running ({connected}/{total} connected)"
+            color = "#22C55E"
         else:
-            text = "Service Status: Connecting..."
+            text = "Status: Connecting..."
+            color = "#F59E0B"
         self.service_status_label.setText(text)
+        self.service_status_label.setStyleSheet(f"color: {color}; font-weight: 600;")
 
     def _update_detail_controls_enabled(self) -> None:
         has_selection = self._selected_device_id() is not None
@@ -348,12 +413,16 @@ class ArcProPreferencesWidget(QWidget):
     def _on_service_state_changed(self, _running: bool) -> None:
         if not shiboken6.isValid(self):
             return
+        self._sync_service_active_checkbox()
+        self._update_action_states()
         self.refresh_devices()
         self._update_service_status_badge(self._engine.get_status_summary())
 
     def _on_summary_changed(self, summary: dict[str, Any]) -> None:
         if not shiboken6.isValid(self):
             return
+        self._sync_service_active_checkbox()
+        self._update_action_states()
         self._update_service_status_badge(summary)
 
     def _on_rename_clicked(self) -> None:

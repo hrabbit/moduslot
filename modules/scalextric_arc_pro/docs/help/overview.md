@@ -15,12 +15,15 @@ The **Scalextric ARC PRO** module is a headless Bluetooth Low Energy (BLE) hardw
 ## Preferences (`Preferences → Scalextric ARC PRO`)
 
 - **Bluetooth Adapter Health Warning Banner**: Alerts you immediately if the system Bluetooth adapter is unavailable or powered off.
-- **Startup Autostart (`scalextric_arc_pro.autostart`)**: Automatically starts the BLE bridge whenever the MQTT broker reaches the `"connected"` state.
+- **BLE Service (Live Toggle & Status)**:
+  - Displays live BLE service status (**Running**, **Stopped (Offline)**, **Connecting...**, or **Bluetooth Adapter Unavailable**) synchronized in real time with the Status Bar pill.
+  - **`BLE Service Active`**: Directly starts or stops the live BLE service.
+  - **`Auto-start BLE service when ModuSlot launches`** (`scalextric_arc_pro.autostart`): Automatically starts the BLE bridge whenever the Message service connects at launch.
 - **Configured Devices List**: View paired real and virtual ARC PRO powerbases, toggle each device's **Enabled** checkbox, **Rename** devices for clarity, or **Remove Device** from the module's SQLite store.
   - Disabling a device immediately disconnects its BLE link (if real), excludes it from Status Bar health counts, and clears its retained Message service (MQTT) discovery manifest so it no longer appears in **Track Designer** or **IO Simulator**.
 - **`Configured Powerbases`** (top action row above the list):
-  - **`Add Powerbase...`**: Opens the BLE scan dialog listing nearby peripherals with signal strength (**RSSI**) and hardware addresses, excluding already-configured MAC addresses, with a **`Refresh / Rescan`** button.
-  - **`+ Add Virtual Device`**: Available directly above the **Configured Powerbases** list alongside `Add Powerbase...` (even when no host Bluetooth adapter is present) to create a **Virtual ARC PRO** powerbase immediately for offline desk testing with **IO Simulator** and **Track Designer**. Virtual devices skip BLE connections, advertise `optical_lane_1`, `optical_lane_2`, and `track_power` over the Message service (MQTT) when enabled, and track power commands in memory.
+  - **`Add Powerbase...`**: Requires a host Bluetooth adapter **and** the live BLE service to be running (`BLE Service Active` checked). Opens the BLE scan dialog listing nearby peripherals with signal strength (**RSSI**) and hardware addresses, excluding already-configured MAC addresses, with a **`Refresh / Rescan`** button.
+  - **`+ Add Virtual Device`**: Always available directly above the **Configured Powerbases** list—even when Bluetooth is unavailable or the BLE service is stopped—to create a **Virtual ARC PRO** powerbase immediately for offline desk testing with **IO Simulator** and **Track Designer**. Virtual devices skip BLE connections, advertise `optical_lane_1`, `optical_lane_2`, and `track_power` over the Message service (MQTT) when enabled, and track power commands in memory.
 
 ## Automatic Message service (MQTT) I/O Discovery & Track Designer Bindings
 

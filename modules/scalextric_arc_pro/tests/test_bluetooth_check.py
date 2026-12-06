@@ -73,21 +73,24 @@ def test_preferences_widget_degrades_when_bluetooth_absent(
     qtbot.addWidget(widget)
     widget.show()
 
-    # Absent adapter: warning banner visible & autostart disabled, virtual device controls enabled
+    # Absent adapter: warning banner visible, Add Powerbase disabled, Add Virtual enabled
     assert widget.warning_banner.isVisible() is True
     assert widget.warning_label.text() == MISSING_ADAPTER_WARNING
     assert widget.device_list.isEnabled() is True
-    assert widget.add_powerbase_btn.isEnabled() is True
+    assert widget.add_powerbase_btn.isEnabled() is False
+    assert widget.add_virtual_btn.isEnabled() is True
     assert widget.autostart_checkbox.isEnabled() is False
     assert widget.rename_btn.isEnabled() is True
     assert widget.remove_btn.isEnabled() is True
 
-    # Present adapter: warning banner hides and controls enable
+    # Present adapter: warning hides, BLE toggle enables (Add Powerbase gated on running)
     checker.set_probe_fn(lambda: (True, ""))
     checker.check_adapter()
     assert widget.warning_banner.isVisible() is False
     assert widget.device_list.isEnabled() is True
-    assert widget.add_powerbase_btn.isEnabled() is True
+    assert widget.service_active_checkbox.isEnabled() is True
+    assert widget.add_powerbase_btn.isEnabled() is False
+    assert widget.add_virtual_btn.isEnabled() is True
     assert widget.autostart_checkbox.isEnabled() is True
     assert widget.rename_btn.isEnabled() is True
     assert widget.remove_btn.isEnabled() is True
