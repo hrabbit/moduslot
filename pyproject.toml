@@ -29,7 +29,7 @@ moduslot = "moduslot.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-moduslot = ["assets/i18n/*.json", "ui/assets/icons/*.svg"]
+moduslot = ["assets/i18n/*.json", "ui/assets/icons/*.svg", "docs/*.md"]
 
 [tool.ruff]
 line-length = 100

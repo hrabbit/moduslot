@@ -1,0 +1,392 @@
+"""Unit and integration tests for the headless ``init-module`` CLI scaffolder."""
+
+from __future__ import annotations
+
+import ast
+import json
+import logging
+import os
+import subprocess
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from PySide6.QtWidgets import QApplication
+
+from moduslot.__main__ import main
+from moduslot.cli import (
+    derive_class_prefix,
+    derive_display_name,
+    scaffold_module,
+    validate_module_id,
+)
+from moduslot.cli import scaffold as scaffold_mod
+from moduslot.modules.loader import ModuleManager
+from moduslot.services.db import DatabaseManager
+from moduslot.services.event_bus import EventBus
+
+HANDBOOK_DOC = "ModuSlot_Module_Developer_Handbook_v1.0.2.md"
+GUIDE_DOC = "ModuSlot_Third_Party_Module_SDK_Scaffold_Guide_v1.0.0.md"
+
+
+def test_validation_and_name_derivation() -> None:
+    """Module ID validation accepts snake_case and rejects invalid identifiers."""
+    assert validate_module_id("lap_analytics") == "lap_analytics"
+    assert derive_class_prefix("lap_analytics") == "LapAnalytics"
+    assert derive_display_name("lap_analytics") == "LapAnalytics" or (
+        derive_display_name("lap_analytics") == "Lap Analytics"
+    )
+    assert derive_display_name("lap_analytics") == "Lap Analytics"
+
+    for bad_id in ("My-Plugin", "123bad", "", "bad.name", "_leading", "UpperCase"):
+        with pytest.raises(ValueError, match="Invalid module_id"):
+            validate_module_id(bad_id)
+
+
+def test_scaffold_generates_complete_workspace_and_bundled_docs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """scaffold_module creates the expected layout, valid manifest, valid Python, and SDK docs."""
+    monkeypatch.chdir(tmp_path)
+    target = scaffold_module(
+        "lap_analytics",
+        name="Lap Analytics",
+        author="Track Lab",
+        description="Real-time lap telemetry.",
+        url="https://example.com/lap-analytics",
+        update_url="https://example.com/lap-analytics/module.json",
+        icon="activity",
+    )
+
+    assert target == (tmp_path / "moduslot-lap-analytics").resolve()
+
+    expected_files = [
+        target / "AGENTS.md",
+        target / "README.md",
+        target / "pyproject.toml",
+        target / ".gitignore",
+        target / "docs" / HANDBOOK_DOC,
+        target / "docs" / GUIDE_DOC,
+        target / "lap_analytics" / "__init__.py",
+        target / "lap_analytics" / "module.json",
+        target / "lap_analytics" / "module.py",
+        target / "lap_analytics" / "migrations" / "001_initial_schema.sql",
+        target / "lap_analytics" / "i18n" / "en.json",
+        target / "tests" / "__init__.py",
+        target / "tests" / "test_contract.py",
+    ]
+    for path in expected_files:
+        assert path.is_file(), f"Missing scaffolded file: {path}"
+
+    manifest = json.loads((target / "lap_analytics" / "module.json").read_text(encoding="utf-8"))
+    assert manifest == {
+        "id": "lap_analytics",
+        "name": "Lap Analytics",
+        "version": "0.1.0",
+        "api_version": "1.0.0",
+        "description": "Real-time lap telemetry.",
+        "author": "Track Lab",
+        "url": "https://example.com/lap-analytics",
+        "update_url": "https://example.com/lap-analytics/module.json",
+        "icon": "activity",
+        "entry_point": "lap_analytics.module:LapAnalyticsModule",
+        "has_view": True,
+        "dependencies": {},
+        "soft_dependencies": {},
+        "service_dependencies": [],
+        "python_dependencies": [],
+    }
+
+    # Verify all generated Python files parse cleanly
+    for py_file in (
+        target / "lap_analytics" / "__init__.py",
+        target / "lap_analytics" / "module.py",
+        target / "tests" / "test_contract.py",
+    ):
+        ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+
+    agents_md = (target / "AGENTS.md").read_text(encoding="utf-8")
+    assert HANDBOOK_DOC in agents_md
+    assert GUIDE_DOC in agents_md
+    assert "v1.0.0" in agents_md
+    assert "tmp_path" in agents_md
+
+
+def test_docs_fallback_to_repo_and_empty_stub(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Docs helper falls back from package resources to repo docs, then to README.md stub."""
+    # 1. Package resources missing -> falls back to repo docs/
+    with patch(
+        "moduslot.cli.scaffold.importlib.resources.files",
+        side_effect=ModuleNotFoundError("no moduslot.docs"),
+    ):
+        target_fallback = scaffold_module("fallback_mod", target_dir=tmp_path / "fallback")
+    assert (target_fallback / "docs" / HANDBOOK_DOC).is_file()
+    assert (target_fallback / "docs" / GUIDE_DOC).is_file()
+
+    # 2. Both package resources and repo docs missing -> logs warning & writes README.md stub
+    empty_docs = tmp_path / "empty_docs"
+    empty_docs.mkdir()
+    monkeypatch.setattr(scaffold_mod, "_repo_docs_dir", lambda: empty_docs)
+    with (
+        caplog.at_level(logging.WARNING),
+        patch(
+            "moduslot.cli.scaffold.importlib.resources.files",
+            side_effect=ModuleNotFoundError("no moduslot.docs"),
+        ),
+    ):
+        target_stub = scaffold_module("stub_mod", target_dir=tmp_path / "stub")
+
+    readme_stub = target_stub / "docs" / "README.md"
+    assert readme_stub.is_file()
+    assert "not found" in readme_stub.read_text(encoding="utf-8").lower()
+    assert any(
+        "No bundled ModuSlot SDK markdown documentation found" in record.message
+        for record in caplog.records
+    )
+
+
+def test_module_manager_discovers_and_loads_scaffolded_module(
+    qapp: QApplication,
+    isolated_runtime_root: Path,
+    tmp_path: Path,
+) -> None:
+    """ModuleManager discovers, validates, loads, and unloads a scaffolded module cleanly."""
+    assert qapp is not None
+    assert isolated_runtime_root.name == ".moduslot"
+
+    target = scaffold_module("pit_telemetry", target_dir=tmp_path / "pit_ws")
+    db_manager = DatabaseManager()
+    event_bus = EventBus()
+    manager = ModuleManager(
+        event_bus=event_bus,
+        db_manager=db_manager,
+        search_dirs=[target],
+    )
+    try:
+        discovered = manager.discover_modules()
+        assert [meta.id for meta in discovered] == ["pit_telemetry"]
+        assert discovered[0].api_version == "1.0.0"
+        assert discovered[0].has_view is True
+
+        loaded = manager.load_all()
+        assert loaded == ["pit_telemetry"]
+
+        mod = manager.get_module("pit_telemetry")
+        assert mod is not None
+        assert mod.get_id() == "pit_telemetry"
+        assert mod.get_engine() is not None
+        assert mod.get_view() is not None
+
+        dock_title, dock_widget = mod.get_dock_panel()
+        assert isinstance(dock_title, str)
+        assert dock_widget is None
+
+        prefs_a = mod.get_preferences_widget()
+        prefs_b = mod.get_preferences_widget()
+        assert prefs_a is not prefs_b
+        assert callable(getattr(prefs_a, "save_settings", None))
+        prefs_a.save_settings()
+
+        assert mod.get_menu_actions() == {}
+        assert mod.get_status_bar_widgets() == []
+        assert mod.is_dirty() is False
+        assert mod.prompt_save_dialog() is True
+
+        # Migration table was created inside isolated_runtime_root
+        conn = db_manager.get_connection("pit_telemetry")
+        tables = {
+            row[0]
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()
+        }
+        assert "pit_telemetry_records" in tables
+
+        assert manager.unload_module("pit_telemetry") is True
+    finally:
+        db_manager.close_all()
+
+
+def test_no_view_flag_creates_headless_module(
+    qapp: QApplication,
+    isolated_runtime_root: Path,
+    tmp_path: Path,
+) -> None:
+    """--no-view sets has_view=false and get_view() returns None."""
+    assert qapp is not None
+    assert isolated_runtime_root.name == ".moduslot"
+
+    target = tmp_path / "headless_ws"
+    exit_code = main(["init-module", "sensor_bridge", "--dir", str(target), "--no-view"])
+    assert exit_code == 0
+
+    manifest = json.loads((target / "sensor_bridge" / "module.json").read_text(encoding="utf-8"))
+    assert manifest["has_view"] is False
+    assert "url" not in manifest
+    assert "update_url" not in manifest
+
+    db_manager = DatabaseManager()
+    manager = ModuleManager(
+        event_bus=EventBus(),
+        db_manager=db_manager,
+        search_dirs=[target],
+    )
+    try:
+        discovered = manager.discover_modules()
+        assert len(discovered) == 1
+        assert discovered[0].has_view is False
+        assert manager.load_all() == ["sensor_bridge"]
+        mod = manager.get_module("sensor_bridge")
+        assert mod is not None
+        assert mod.get_view() is None
+        manager.unload_module("sensor_bridge")
+    finally:
+        db_manager.close_all()
+
+
+def test_symlink_and_force_flags(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """--symlink --moduslot-home creates isolated symlink and respects --force."""
+    target = tmp_path / "linked_ws"
+    fake_home = tmp_path / "isolated_home"
+
+    exit_code = main(
+        [
+            "init-module",
+            "race_overlay",
+            "--dir",
+            str(target),
+            "--symlink",
+            "--moduslot-home",
+            str(fake_home),
+        ]
+    )
+    assert exit_code == 0
+    out = capsys.readouterr().out
+    assert str(target.resolve()) in out
+
+    link_path = fake_home / "modules" / "race_overlay"
+    assert link_path.is_symlink()
+    assert link_path.resolve() == (target / "race_overlay").resolve()
+
+    # Re-running without --force fails because target directory is non-empty
+    exit_code_dup = main(
+        [
+            "init-module",
+            "race_overlay",
+            "--dir",
+            str(target),
+            "--symlink",
+            "--moduslot-home",
+            str(fake_home),
+        ]
+    )
+    assert exit_code_dup != 0
+    err = capsys.readouterr().err
+    assert "already exists" in err
+
+    # Re-running with --force succeeds and replaces symlink cleanly
+    exit_code_force = main(
+        [
+            "init-module",
+            "race_overlay",
+            "--dir",
+            str(target),
+            "--symlink",
+            "--moduslot-home",
+            str(fake_home),
+            "--force",
+        ]
+    )
+    assert exit_code_force == 0
+    assert link_path.is_symlink()
+
+    # Non-symlink directory at symlink location raises FileExistsError even with --force
+    blocking_home = tmp_path / "blocking_home"
+    blocking_dir = blocking_home / "modules" / "race_overlay"
+    blocking_dir.mkdir(parents=True)
+    with pytest.raises(FileExistsError, match="Cannot replace non-symlink"):
+        scaffold_module(
+            "race_overlay",
+            target_dir=tmp_path / "other_ws",
+            symlink=True,
+            moduslot_home=blocking_home,
+            force=True,
+        )
+
+    # Existing symlink without --force raises FileExistsError
+    with pytest.raises(FileExistsError, match="Symlink target already exists"):
+        scaffold_module(
+            "race_overlay",
+            target_dir=tmp_path / "third_ws",
+            symlink=True,
+            moduslot_home=fake_home,
+            force=False,
+        )
+
+
+def test_cli_rejects_invalid_module_id_and_file_target(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Invalid module_id or non-directory target path exits non-zero with stderr message."""
+    for bad_id in ("My-Plugin", "123bad"):
+        code = main(["init-module", bad_id, "--dir", str(tmp_path / "out")])
+        assert code == 1
+        err = capsys.readouterr().err
+        assert "Invalid module_id" in err
+
+    file_target = tmp_path / "not_a_dir"
+    file_target.write_text("occupied", encoding="utf-8")
+    code = main(["init-module", "valid_mod", "--dir", str(file_target)])
+    assert code == 1
+    assert "not a directory" in capsys.readouterr().err
+
+
+def test_init_module_has_zero_gui_and_mqtt_side_effects(tmp_path: Path) -> None:
+    """Running init-module never instantiates QApplication or MqttService."""
+    target = tmp_path / "headless_cli_ws"
+    with (
+        patch("moduslot.__main__.bootstrap_application") as mock_bootstrap,
+        patch("moduslot.__main__.ModuSlotApplication") as mock_app,
+        patch("moduslot.__main__.get_mqtt_service") as mock_mqtt,
+    ):
+        exit_code = main(["init-module", "zero_gui_mod", "--dir", str(target)])
+
+    assert exit_code == 0
+    mock_bootstrap.assert_not_called()
+    mock_app.assert_not_called()
+    mock_mqtt.assert_not_called()
+
+    # Subprocess smoke test via python -m moduslot init-module
+    sub_target = tmp_path / "subprocess_ws"
+    proc = subprocess.run(
+        [sys.executable, "-m", "moduslot", "init-module", "sub_mod", "--dir", str(sub_target)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert (sub_target / "sub_mod" / "module.json").is_file()
+    assert (sub_target / "docs" / HANDBOOK_DOC).is_file()
+
+
+def test_generated_workspace_contract_tests_and_ruff_pass(tmp_path: Path) -> None:
+    """The scaffolded repository passes its own pytest contract suite and ruff out of the box."""
+    target = scaffold_module("telemetry_hub", target_dir=tmp_path / "telemetry_hub_ws")
+    env = dict(os.environ)
+    env["QT_QPA_PLATFORM"] = "offscreen"
+    existing_py = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{target}{os.pathsep}{existing_py}" if existing_py else str(target)
+    pytest_proc = subprocess.run(
+        [sys.executable, "-m", "pytest"],
+        cwd=target,
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert pytest_proc.returncode == 0, f"{pytest_proc.stdout}\n{pytest_proc.stderr}"

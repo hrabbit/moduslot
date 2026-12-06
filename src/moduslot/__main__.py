@@ -11,6 +11,7 @@ from pathlib import Path
 from PySide6.QtWidgets import QApplication
 
 from moduslot import __version__
+from moduslot.cli.scaffold import scaffold_module_detailed
 from moduslot.core.app import (
     ModuSlotApplication,
     apply_configured_theme,
@@ -80,7 +81,118 @@ def build_parser() -> argparse.ArgumentParser:
         action="version",
         version=f"%(prog)s {__version__}",
     )
+
+    subparsers = parser.add_subparsers(dest="command")
+    init_parser = subparsers.add_parser(
+        "init-module",
+        help="Scaffold a standalone third-party ModuSlot module workspace.",
+    )
+    init_parser.add_argument(
+        "module_id",
+        type=str,
+        help="Lowercase snake_case module identifier (e.g. lap_analytics).",
+    )
+    init_parser.add_argument(
+        "--dir",
+        dest="target_dir",
+        type=Path,
+        default=None,
+        help="Target workspace directory (default: ./moduslot-<module-slug>).",
+    )
+    init_parser.add_argument(
+        "--name",
+        type=str,
+        default=None,
+        help="Human-readable module display name.",
+    )
+    init_parser.add_argument(
+        "--author",
+        type=str,
+        default=None,
+        help="Module author name.",
+    )
+    init_parser.add_argument(
+        "--description",
+        type=str,
+        default=None,
+        help="Short module description.",
+    )
+    init_parser.add_argument(
+        "--url",
+        type=str,
+        default=None,
+        help="Optional project homepage or repository URL.",
+    )
+    init_parser.add_argument(
+        "--update-url",
+        dest="update_url",
+        type=str,
+        default=None,
+        help="Optional HTTPS manifest URL for update checks.",
+    )
+    init_parser.add_argument(
+        "--icon",
+        type=str,
+        default=None,
+        help="Optional icon name for module.json (default: puzzle).",
+    )
+    init_parser.add_argument(
+        "--no-view",
+        action="store_true",
+        default=False,
+        help="Generate a headless module (has_view=false, get_view() returns None).",
+    )
+    init_parser.add_argument(
+        "--symlink",
+        action="store_true",
+        default=False,
+        help="Create a symlink inside <moduslot-home>/modules/<module_id>.",
+    )
+    init_parser.add_argument(
+        "--moduslot-home",
+        dest="moduslot_home",
+        type=Path,
+        default=None,
+        help="Override ~/.moduslot when creating a module symlink.",
+    )
+    init_parser.add_argument(
+        "--force",
+        action="store_true",
+        default=False,
+        help="Overwrite an existing non-empty target directory or existing symlink.",
+    )
     return parser
+
+
+def _run_init_module(args: argparse.Namespace) -> int:
+    """Execute the headless ``init-module`` subcommand without starting Qt."""
+    try:
+        result = scaffold_module_detailed(
+            args.module_id,
+            target_dir=args.target_dir,
+            name=args.name,
+            author=args.author,
+            description=args.description,
+            url=args.url,
+            update_url=args.update_url,
+            icon=args.icon,
+            has_view=not bool(args.no_view),
+            symlink=bool(args.symlink),
+            moduslot_home=args.moduslot_home,
+            force=bool(args.force),
+        )
+    except (ValueError, FileExistsError, OSError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    print(f"Created ModuSlot module workspace at: {result.target_dir}")
+    if result.symlink_path is not None:
+        print(f"Linked module into: {result.symlink_path}")
+    print("Next steps:")
+    print(f"  cd {result.target_dir}")
+    print("  QT_QPA_PLATFORM=offscreen pytest")
+    print("  ruff check . && ruff format --check .")
+    return 0
 
 
 def bootstrap_application(
@@ -205,6 +317,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Parse CLI arguments and launch the ModuSlot desktop application."""
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if getattr(args, "command", None) == "init-module":
+        return _run_init_module(args)
 
     debug_enabled = bool(args.debug or is_env_truthy(ENV_DEBUG))
     headless_enabled = bool(args.no_gui or is_env_truthy(ENV_HEADLESS))
