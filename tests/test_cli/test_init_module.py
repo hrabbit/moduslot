@@ -26,8 +26,8 @@ from moduslot.modules.loader import ModuleManager
 from moduslot.services.db import DatabaseManager
 from moduslot.services.event_bus import EventBus
 
-HANDBOOK_DOC = "ModuSlot_Module_Developer_Handbook_v1.0.2.md"
-GUIDE_DOC = "ModuSlot_Third_Party_Module_SDK_Scaffold_Guide_v1.0.0.md"
+HANDBOOK_DOC = "ModuSlot_Module_Developer_Handbook_v1.0.4.md"
+GUIDE_DOC = "ModuSlot_Third_Party_Module_SDK_Scaffold_Guide_v1.0.2.md"
 
 
 def test_validation_and_name_derivation() -> None:
@@ -72,7 +72,7 @@ def test_scaffold_generates_complete_workspace_and_bundled_docs(
         target / "lap_analytics" / "__init__.py",
         target / "lap_analytics" / "module.json",
         target / "lap_analytics" / "module.py",
-        target / "lap_analytics" / "documents" / "README.md",
+        target / "lap_analytics" / "docs" / "README.md",
         target / "lap_analytics" / "migrations" / "001_initial_schema.sql",
         target / "lap_analytics" / "i18n" / "en.json",
         target / "tests" / "__init__.py",
@@ -111,14 +111,14 @@ def test_scaffold_generates_complete_workspace_and_bundled_docs(
     agents_md = (target / "AGENTS.md").read_text(encoding="utf-8")
     assert HANDBOOK_DOC in agents_md
     assert GUIDE_DOC in agents_md
-    assert "lap_analytics/documents/" in agents_md
+    assert "lap_analytics/docs/" in agents_md
     assert "v1.0.0" in agents_md
     assert "tmp_path" in agents_md
 
-    module_docs_readme = (target / "lap_analytics" / "documents" / "README.md").read_text(
+    module_docs_readme = (target / "lap_analytics" / "docs" / "README.md").read_text(
         encoding="utf-8"
     )
-    assert "lap_analytics/documents/" in module_docs_readme
+    assert "lap_analytics/docs/" in module_docs_readme
     assert "docs/" in module_docs_readme
 
 

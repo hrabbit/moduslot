@@ -1,7 +1,7 @@
-# ModuSlot Third-Party Module SDK & Scaffold Guide (v1.0.0)
+# ModuSlot Third-Party Module SDK & Scaffold Guide (v1.0.2)
 
 **Target API**: ModuSlot Module API `v1.0.0`  
-**Companion Reference**: `ModuSlot_Module_Developer_Handbook_v1.0.2.md`  
+**Companion Reference**: `ModuSlot_Module_Developer_Handbook_v1.0.4.md`  
 **Recommended Setup**: Importable `moduslot` package in an isolated virtual environment (Option A)
 
 This guide gives a developer or AI coding agent (`agy`) everything needed to bootstrap, develop, test, and smoke-test a standalone third-party ModuSlot module from a clean directory—**without modifying or having write access to the main ModuSlot framework repository**.
@@ -19,12 +19,14 @@ moduslot-<module-slug>/
 ├── pyproject.toml                                 # ruff + pytest + coverage config
 ├── .gitignore
 ├── docs/
-│   ├── ModuSlot_Module_Developer_Handbook_v1.0.2.md
-│   └── ModuSlot_Third_Party_Module_SDK_Scaffold_Guide_v1.0.0.md
+│   ├── ModuSlot_Module_Developer_Handbook_v1.0.4.md
+│   └── ModuSlot_Third_Party_Module_SDK_Scaffold_Guide_v1.0.2.md
 ├── <module_id>/                                   # Distributable plugin directory
 │   ├── __init__.py
 │   ├── module.json
 │   ├── module.py
+│   ├── docs/                                      # Module-owned specs, manuals, file formats
+│   │   └── README.md
 │   ├── migrations/
 │   │   └── 001_initial_schema.sql
 │   └── i18n/
@@ -36,6 +38,10 @@ moduslot-<module-slug>/
 
 **Why keep `<module_id>/` as a subfolder?**  
 When `<module_id>/` is linked into `~/.moduslot/modules/<module_id>`, ModuSlot only sees the clean plugin package—not `.git/`, `.venv/`, `tests/`, or `docs/`.
+
+**Repo-root `docs/` vs. `<module_id>/docs/`**:
+* `docs/` (repo root) holds **host framework** references (`ModuSlot_Module_Developer_Handbook_v1.0.4.md`, `ModuSlot_Third_Party_Module_SDK_Scaffold_Guide_v1.0.2.md`).
+* `<module_id>/docs/` holds **module-owned** documentation (file format specs, catalog manuals, architecture notes), matching built-in `modules/<module_id>/docs/`.
 
 ---
 
@@ -97,7 +103,7 @@ Inspect `<temp_home>/.moduslot/logs/moduslot.log` to confirm:
 
 ### 5.1 `AGENTS.md` (Place at Repo Root)
 Include scoped guidelines for `agy` at the root of the plugin repository:
-- Target **ModuSlot Module API `v1.0.0`** and reference `docs/ModuSlot_Module_Developer_Handbook_v1.0.2.md`.
+- Target **ModuSlot Module API `v1.0.0`** and reference `docs/ModuSlot_Module_Developer_Handbook_v1.0.4.md`.
 - Keep all edits strictly inside the plugin repository (do not touch installed `moduslot` packages).
 - Isolate all tests with `tmp_path` / `monkeypatch` rather than `~/.moduslot/`.
 - Use ModuSlot QSS CSS variables (`var(--bg-surface)`, `var(--text-primary)`) rather than hardcoded hex colors, and return a fresh widget on every `get_preferences_widget()` call.
@@ -231,7 +237,7 @@ def test_lifecycle_and_contracts(qtbot, tmp_path: Path) -> None:
 ## 6. Agent Bootstrapping Checklist
 
 When handing a fresh directory to `agy`, confirm these four items are present before starting:
-1. `docs/ModuSlot_Module_Developer_Handbook_v1.0.2.md` and this guide in `docs/`.
+1. `docs/ModuSlot_Module_Developer_Handbook_v1.0.4.md` and this guide in `docs/`.
 2. `AGENTS.md` and `pyproject.toml` at the repository root.
 3. `.venv/` activated with `moduslot`, `pytest`, `pytest-qt`, `pytest-cov`, and `ruff` installed.
 4. `QT_QPA_PLATFORM=offscreen pytest` passes on the initial scaffold before any feature work begins.

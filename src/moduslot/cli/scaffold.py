@@ -102,8 +102,8 @@ def _copy_reference_docs(docs_dir: Path) -> list[str]:
         stub = (
             "# ModuSlot Module Documentation\n\n"
             "Bundled ModuSlot SDK documentation files were not found in this installation.\n"
-            "Place `ModuSlot_Module_Developer_Handbook_v1.0.2.md` and\n"
-            "`ModuSlot_Third_Party_Module_SDK_Scaffold_Guide_v1.0.0.md` in this directory.\n"
+            "Place `ModuSlot_Module_Developer_Handbook_v1.0.4.md` and\n"
+            "`ModuSlot_Third_Party_Module_SDK_Scaffold_Guide_v1.0.2.md` in this directory.\n"
         )
         (docs_dir / "README.md").write_text(stub, encoding="utf-8")
 
@@ -330,14 +330,14 @@ def _render_agents_md(module_id: str, display_name: str) -> str:
 
 ## 1. Required Reading
 Before modifying any code, read both bundled reference documents in `docs/`:
-- `docs/ModuSlot_Third_Party_Module_SDK_Scaffold_Guide_v1.0.0.md`
-- `docs/ModuSlot_Module_Developer_Handbook_v1.0.2.md`
+- `docs/ModuSlot_Third_Party_Module_SDK_Scaffold_Guide_v1.0.2.md`
+- `docs/ModuSlot_Module_Developer_Handbook_v1.0.4.md`
 
 ## 2. Repository Boundaries & Target API
 - Stay strictly inside this standalone plugin repository; never edit installed `moduslot`
   packages in `site-packages`.
 - Place module-specific specifications, user manuals, and file format docs in
-  `{module_id}/documents/`.
+  `{module_id}/docs/`.
 - Target **ModuSlot Module API `v1.0.0`** (`api_version = "1.0.0"` in `{module_id}/module.json`).
 - Keep `BaseEngine` strictly decoupled from PySide6 widgets; all UI belongs in `BaseView`
   and Qt widgets on the main thread.
@@ -354,13 +354,13 @@ Before modifying any code, read both bundled reference documents in `docs/`:
 """
 
 
-def _render_module_documents_readme(module_id: str, display_name: str) -> str:
-    """Render ``<module_id>/documents/README.md`` explaining module-owned documentation."""
-    return f"""# {display_name} Documents
+def _render_module_docs_readme(module_id: str, display_name: str) -> str:
+    """Render ``<module_id>/docs/README.md`` explaining module-owned documentation."""
+    return f"""# {display_name} Documentation
 
-`{module_id}/documents/` is the standard home for module-specific specifications,
+`{module_id}/docs/` is the standard home for module-specific specifications,
 user manuals, architecture notes, and file format documentation for `{module_id}`
-(mirroring `modules/<module_id>/documents/` in built-in ModuSlot modules).
+(mirroring `modules/<module_id>/docs/` in built-in ModuSlot modules).
 
 Host framework reference guides (the ModuSlot Module Developer Handbook and
 Third-Party Module SDK & Scaffold Guide) live in `docs/` at the workspace root.
@@ -386,8 +386,8 @@ ruff format --check .
 
 ## Documentation
 
-See `docs/ModuSlot_Third_Party_Module_SDK_Scaffold_Guide_v1.0.0.md` and
-`docs/ModuSlot_Module_Developer_Handbook_v1.0.2.md` for Module API `v1.0.0` guidance.
+See `docs/ModuSlot_Third_Party_Module_SDK_Scaffold_Guide_v1.0.2.md` and
+`docs/ModuSlot_Module_Developer_Handbook_v1.0.4.md` for Module API `v1.0.0` guidance.
 """
 
 
@@ -636,7 +636,7 @@ def scaffold_module_detailed(
 
     destination.mkdir(parents=True, exist_ok=True)
     module_dir = destination / validated_id
-    module_documents_dir = module_dir / "documents"
+    module_docs_dir = module_dir / "docs"
     migrations_dir = module_dir / "migrations"
     i18n_dir = module_dir / "i18n"
     tests_dir = destination / "tests"
@@ -644,7 +644,7 @@ def scaffold_module_detailed(
 
     for directory in (
         module_dir,
-        module_documents_dir,
+        module_docs_dir,
         migrations_dir,
         i18n_dir,
         tests_dir,
@@ -694,8 +694,8 @@ def scaffold_module_detailed(
         ),
         encoding="utf-8",
     )
-    (module_documents_dir / "README.md").write_text(
-        _render_module_documents_readme(validated_id, display_name),
+    (module_docs_dir / "README.md").write_text(
+        _render_module_docs_readme(validated_id, display_name),
         encoding="utf-8",
     )
     (migrations_dir / "001_initial_schema.sql").write_text(

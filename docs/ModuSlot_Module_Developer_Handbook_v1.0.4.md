@@ -1,6 +1,6 @@
-# ModuSlot Module Developer Handbook & API Reference (v1.0.2)
+# ModuSlot Module Developer Handbook & API Reference (v1.0.4)
 
-**Document Version**: `1.0.2`  
+**Document Version**: `1.0.4`  
 **Target API**: ModuSlot Module API `v1.0.0`  
 **Minimum Runtime**: Python `>= 3.11`, PySide6 (Qt 6), SQLite 3 (WAL mode)
 
@@ -345,7 +345,7 @@ The following table summarizes every method on `BaseModule` in **Module API `v1.
 
 ### 7.3 Minimal Starter Module Template
 
-A minimal compliant third-party module under `~/.moduslot/modules/my_plugin/` requires `module.json`, `module.py`, `migrations/001_initial_schema.sql`, and `tests/test_contract.py`:
+A minimal compliant third-party module under `~/.moduslot/modules/my_plugin/` includes `module.json`, `module.py`, `migrations/001_initial_schema.sql`, `i18n/en.json`, and `docs/` (for module-owned specifications, file format docs, and user/developer manuals, mirroring built-in `modules/<module_id>/docs/`), alongside `tests/test_contract.py`:
 
 ```python
 # ~/.moduslot/modules/my_plugin/module.py
