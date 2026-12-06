@@ -1,0 +1,12 @@
+{
+  "topics": [
+    {
+      "id": "overview",
+      "title": "Parts Catalog & Blueprint Inspector",
+      "file": "help/overview.md",
+      "category": "Parts Manager",
+      "order": 10,
+      "keywords": ["catalog", "parts", "sku", "blueprint", "reload", "overlay"]
+    }
+  ]
+}

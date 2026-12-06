@@ -23,6 +23,7 @@ from moduslot import __version__
 from moduslot.core import paths
 from moduslot.core.app import ModuSlotApplication, perform_safe_shutdown
 from moduslot.core.config import DEFAULT_RIBBON_STYLE, ConfigManager, get_config_manager
+from moduslot.core.help import HelpRegistry, get_help_registry
 from moduslot.core.i18n import I18nManager, get_i18n
 from moduslot.core.theme import ThemeManager, get_theme_manager
 from moduslot.modules.base import BaseView
@@ -31,6 +32,7 @@ from moduslot.services.db import DatabaseManager, get_db_manager
 from moduslot.services.event_bus import EventBus, get_event_bus
 from moduslot.services.mqtt_service import MqttService, get_mqtt_service
 from moduslot.ui.button_bar import SFButtonBar
+from moduslot.ui.help_dialog import HelpDialog
 from moduslot.ui.icons import IconManager, get_icon_manager
 from moduslot.ui.preferences.dialog import PreferencesDialog
 from moduslot.ui.widgets.inspector_drawer import MessageInspectorDrawer
@@ -54,6 +56,7 @@ class MainWindow(QMainWindow):
         theme_manager: ThemeManager | None = None,
         config_manager: ConfigManager | None = None,
         i18n: I18nManager | None = None,
+        help_registry: HelpRegistry | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -72,7 +75,15 @@ class MainWindow(QMainWindow):
             config_manager if config_manager is not None else get_config_manager()
         )
         self._i18n = i18n if i18n is not None else get_i18n()
+        self._help_registry = (
+            help_registry
+            if help_registry is not None
+            else getattr(self._module_manager, "help_registry", get_help_registry())
+        )
+        if not self._help_registry.get_core_topics():
+            self._help_registry.register_core_topics(HelpRegistry.discover_core_help())
         self._icon_manager: IconManager = get_icon_manager()
+        self._help_dialog: HelpDialog | None = None
 
         self._active_module_id: str | None = None
         self._active_view: BaseView | None = None
@@ -773,21 +784,32 @@ class MainWindow(QMainWindow):
     def _toggle_inspector(self) -> None:
         self._event_bus.message_inspector_toggled.emit(not self.inspector_drawer.is_open)
 
-    def _show_help_dialog(self) -> None:
-        """Display ModuSlot documentation and global keyboard shortcut reference."""
-        QMessageBox.information(
-            self,
-            "ModuSlot Help",
-            (
-                f"ModuSlot v{__version__}\n\n"
-                "Global Shortcuts:\n"
-                "  Ctrl+Q — Exit\n"
-                "  Ctrl+, — ModuSlot Preferences\n"
-                "  Ctrl+Alt+T — Toggle Toolbar\n"
-                "  F11 — Toggle Fullscreen\n"
-                "  F1 — ModuSlot Help"
-            ),
+    def open_help(
+        self,
+        topic_id: str | None = None,
+        active_module_id: str | None = None,
+    ) -> HelpDialog:
+        """Open the modeless Help Browser, defaulting to the currently active module."""
+        if self._help_dialog is None or not shiboken6.isValid(self._help_dialog):
+            self._help_dialog = HelpDialog(
+                help_registry=self._help_registry,
+                module_manager=self._module_manager,
+                theme_manager=self._theme_manager,
+                icon_manager=self._icon_manager,
+                event_bus=self._event_bus,
+                parent=self,
+            )
+        resolved_module_id = (
+            active_module_id
+            if active_module_id is not None
+            else (self._active_module_id if topic_id is None else None)
         )
+        self._help_dialog.open_help(topic_id=topic_id, active_module_id=resolved_module_id)
+        return self._help_dialog
+
+    def _show_help_dialog(self) -> None:
+        """Open the unified, context-sensitive ModuSlot Help Browser."""
+        self.open_help()
 
     def _show_about_dialog(self) -> None:
         QMessageBox.about(
@@ -858,6 +880,8 @@ class MainWindow(QMainWindow):
                 for module_id, view in dirty_views:
                     view.save_document(docs_dir / f"{module_id}.moduslot")
 
+        if self._help_dialog is not None and shiboken6.isValid(self._help_dialog):
+            self._help_dialog.close()
         self._persist_ui_visibility()
         if not self._shutdown_performed:
             self._shutdown_performed = True

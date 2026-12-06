@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication
 
 from moduslot import MODUSLOT_VERSION, __version__
 from moduslot.core.config import ConfigManager, get_config_manager
+from moduslot.core.help import HelpRegistry, get_help_registry
 from moduslot.core.logger import ROOT_LOGGER_NAME, get_logger
 from moduslot.core.theme import (
     DEFAULT_COLOR_MODE,
@@ -97,12 +98,14 @@ class ModuSlotApplication(QApplication):
         module_manager: ModuleManager | None = None,
         mqtt_service: MqttService | None = None,
         db_manager: DatabaseManager | None = None,
+        help_registry: HelpRegistry | None = None,
     ) -> None:
         super().__init__(list(argv) if argv is not None else sys.argv)
         self._event_bus: EventBus | None = event_bus
         self._module_manager: ModuleManager | None = module_manager
         self._mqtt_service: MqttService | None = mqtt_service
         self._db_manager: DatabaseManager | None = db_manager
+        self._help_registry: HelpRegistry | None = help_registry
         self._gui_initialized = event_bus is not None
         self._shutting_down = False
         self._shutdown_complete = False
@@ -111,6 +114,13 @@ class ModuSlotApplication(QApplication):
         configure_application_metadata(self)
         self.install_exception_hook()
         self.aboutToQuit.connect(self.safe_shutdown)
+
+    @property
+    def help_registry(self) -> HelpRegistry:
+        """Return the active ``HelpRegistry`` instance."""
+        if self._help_registry is None:
+            self._help_registry = get_help_registry()
+        return self._help_registry
 
     @property
     def shutdown_complete(self) -> bool:
@@ -129,6 +139,7 @@ class ModuSlotApplication(QApplication):
         module_manager: ModuleManager | None = None,
         mqtt_service: MqttService | None = None,
         db_manager: DatabaseManager | None = None,
+        help_registry: HelpRegistry | None = None,
     ) -> None:
         """Attach initialized core services for crash notifications and ordered teardown."""
         if event_bus is not None:
@@ -140,6 +151,8 @@ class ModuSlotApplication(QApplication):
             self._mqtt_service = mqtt_service
         if db_manager is not None:
             self._db_manager = db_manager
+        if help_registry is not None:
+            self._help_registry = help_registry
 
     def install_exception_hook(self) -> None:
         """Install the global uncaught exception handler on ``sys.excepthook``."""

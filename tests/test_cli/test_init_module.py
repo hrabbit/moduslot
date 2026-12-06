@@ -73,6 +73,8 @@ def test_scaffold_generates_complete_workspace_and_bundled_docs(
         target / "lap_analytics" / "module.json",
         target / "lap_analytics" / "module.py",
         target / "lap_analytics" / "docs" / "README.md",
+        target / "lap_analytics" / "docs" / "help.json",
+        target / "lap_analytics" / "docs" / "help" / "overview.md",
         target / "lap_analytics" / "migrations" / "001_initial_schema.sql",
         target / "lap_analytics" / "i18n" / "en.json",
         target / "tests" / "__init__.py",
@@ -184,6 +186,7 @@ def test_module_manager_discovers_and_loads_scaffolded_module(
 
         loaded = manager.load_all()
         assert loaded == ["pit_telemetry"]
+        assert manager.help_registry.get_topic("pit_telemetry.overview") is not None
 
         mod = manager.get_module("pit_telemetry")
         assert mod is not None

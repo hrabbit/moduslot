@@ -1,0 +1,12 @@
+{
+  "topics": [
+    {
+      "id": "overview",
+      "title": "Spaces & Room Boundary Designer",
+      "file": "help/overview.md",
+      "category": "Spaces",
+      "order": 10,
+      "keywords": ["spaces", "room", "boundary", "draw", "select", "arc", "weld", "pdf"]
+    }
+  ]
+}

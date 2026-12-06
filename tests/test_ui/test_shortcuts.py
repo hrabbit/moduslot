@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import QLineEdit, QMessageBox, QTreeWidget, QTreeWidgetItem, QVBoxLayout
+from PySide6.QtWidgets import QLineEdit, QTreeWidget, QTreeWidgetItem, QVBoxLayout
 from pytestqt.qtbot import QtBot
 
 from moduslot.modules.base import BaseView
@@ -168,8 +168,8 @@ def test_fullscreen_f11_and_help_f1_actions(
             window.toggle_fullscreen_action.trigger()
             mock_normal.assert_called_once()
 
-        with patch.object(QMessageBox, "information") as mock_info:
-            window.help_action.trigger()
-            mock_info.assert_called_once()
+        window.help_action.trigger()
+        assert window._help_dialog is not None
+        assert window._help_dialog.isVisible()
     finally:
         window.close()

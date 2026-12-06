@@ -15,6 +15,7 @@ from typing import Any
 from PySide6.QtCore import QObject, QThread, Signal
 
 from moduslot.core import paths
+from moduslot.core.help import HelpRegistry, get_help_registry
 from moduslot.core.i18n import I18nManager, get_i18n
 from moduslot.core.logger import get_logger
 from moduslot.core.resolver import (
@@ -171,6 +172,7 @@ class ModuleManager(QObject):
         search_dirs: list[Path] | None = None,
         venv_manager: VenvManager | None = None,
         resolver: DependencyResolver | None = None,
+        help_registry: HelpRegistry | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -179,10 +181,16 @@ class ModuleManager(QObject):
         self._i18n = i18n if i18n is not None else get_i18n()
         self._venv_manager = venv_manager if venv_manager is not None else get_venv_manager()
         self._resolver = resolver if resolver is not None else DependencyResolver()
+        self._help_registry = help_registry if help_registry is not None else get_help_registry()
         self._custom_search_dirs = search_dirs
         self._discovered: dict[str, _DiscoveredEntry] = {}
         self._loaded: dict[str, _LoadedEntry] = {}
         self._disabled: dict[str, str] = {}
+
+    @property
+    def help_registry(self) -> HelpRegistry:
+        """Return the ``HelpRegistry`` managed alongside loaded modules."""
+        return self._help_registry
 
     def _get_search_dirs(self) -> list[Path]:
         if self._custom_search_dirs is not None:
@@ -434,6 +442,24 @@ class ModuleManager(QObject):
                         dynamic_translations,
                     )
 
+    def _register_module_help(
+        self,
+        entry: _DiscoveredEntry,
+        module: BaseModule,
+    ) -> None:
+        """Register programmatic or declarative help topics for ``module``."""
+        get_topics = getattr(module, "get_help_topics", None)
+        topics = list(get_topics()) if callable(get_topics) else []
+        if not topics:
+            topics = HelpRegistry.discover_module_help(entry.directory, entry.metadata.id)
+        if topics:
+            self._help_registry.register_module_topics(
+                entry.metadata.id,
+                entry.metadata.name,
+                topics,
+                icon=entry.metadata.icon or "puzzle",
+            )
+
     def _ensure_package_import_root(self, entry: _DiscoveredEntry) -> None:
         """Ensure the parent package root is on ``sys.path`` for bundled/package modules."""
         parent_dir = entry.directory.parent
@@ -558,6 +584,7 @@ class ModuleManager(QObject):
                 view=view,
                 thread=thread,
             )
+            self._register_module_help(entry, module)
             self._disabled.pop(module_id, None)
             self.module_loaded.emit(module_id)
             return True
@@ -588,6 +615,7 @@ class ModuleManager(QObject):
         loaded.engine.teardown()
         loaded.module.state = ModuleState.UNLOADED
         self._i18n.unregister_module_dictionary(module_id)
+        self._help_registry.unregister_module_topics(module_id)
         self.module_unloaded.emit(module_id)
         return True
 
@@ -643,6 +671,7 @@ class ModuleManager(QObject):
         else:
             module.teardown()
         module.state = ModuleState.DISABLED
+        self._help_registry.unregister_module_topics(module_id)
         self._disabled[module_id] = "Disabled by user"
         self.module_state_changed.emit(module_id, ModuleState.DISABLED)
 
@@ -711,6 +740,9 @@ class ModuleManager(QObject):
             loaded.engine = engine
             loaded.view = view
             loaded.thread = thread
+            entry = self._discovered.get(module_id)
+            if entry is not None:
+                self._register_module_help(entry, module)
             self._disabled.pop(module_id, None)
             self.module_state_changed.emit(module_id, ModuleState.ENABLED)
             return True

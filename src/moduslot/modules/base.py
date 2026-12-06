@@ -13,6 +13,7 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QDockWidget, QWidget
 
+from moduslot.core.help import HelpTopic
 from moduslot.core.resolver import normalize_dependency_map
 from moduslot.services.db import DatabaseManager
 from moduslot.services.event_bus import EventBus
@@ -366,6 +367,14 @@ class BaseModule(ABC):
     def get_default_config(self) -> dict[str, Any]:
         """Return optional default configuration settings for this module's namespace."""
         return {}
+
+    def get_help_topics(self) -> list[HelpTopic]:
+        """Return optional ``HelpTopic`` entries contributed by this module."""
+        return []
+
+    def get_active_help_topic_id(self) -> str | None:
+        """Return a context-sensitive ``HelpTopic`` ID for ``F1`` when this module is active."""
+        return None
 
     def get_dock_panel(self) -> tuple[str, QWidget | None]:
         """Return ``(panel_title, panel_widget)`` to populate the single right-hand side dock.

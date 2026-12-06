@@ -367,6 +367,36 @@ Third-Party Module SDK & Scaffold Guide) live in `docs/` at the workspace root.
 """
 
 
+def _render_module_help_json(module_id: str, display_name: str) -> str:
+    """Render starter ``<module_id>/docs/help.json`` for ModuSlot Help integration."""
+    data = {
+        "topics": [
+            {
+                "id": "overview",
+                "title": f"{display_name} Overview",
+                "file": "help/overview.md",
+                "category": display_name,
+                "order": 10,
+                "keywords": [module_id, "overview"],
+            }
+        ]
+    }
+    return json.dumps(data, indent=2) + "\n"
+
+
+def _render_module_help_overview(display_name: str, description: str) -> str:
+    """Render starter ``<module_id>/docs/help/overview.md``."""
+    return f"""# {display_name}
+
+{description}
+
+## Getting Started
+
+Add user-facing guides and reference topics in this folder and register them in
+`docs/help.json` (or override `BaseModule.get_help_topics()` in `module.py`).
+"""
+
+
 def _render_readme(display_name: str, description: str) -> str:
     """Render starter ``README.md`` for the plugin repository."""
     return f"""# {display_name}
@@ -637,6 +667,7 @@ def scaffold_module_detailed(
     destination.mkdir(parents=True, exist_ok=True)
     module_dir = destination / validated_id
     module_docs_dir = module_dir / "docs"
+    module_help_dir = module_docs_dir / "help"
     migrations_dir = module_dir / "migrations"
     i18n_dir = module_dir / "i18n"
     tests_dir = destination / "tests"
@@ -645,6 +676,7 @@ def scaffold_module_detailed(
     for directory in (
         module_dir,
         module_docs_dir,
+        module_help_dir,
         migrations_dir,
         i18n_dir,
         tests_dir,
@@ -696,6 +728,14 @@ def scaffold_module_detailed(
     )
     (module_docs_dir / "README.md").write_text(
         _render_module_docs_readme(validated_id, display_name),
+        encoding="utf-8",
+    )
+    (module_docs_dir / "help.json").write_text(
+        _render_module_help_json(validated_id, display_name),
+        encoding="utf-8",
+    )
+    (module_help_dir / "overview.md").write_text(
+        _render_module_help_overview(display_name, resolved_description),
         encoding="utf-8",
     )
     (migrations_dir / "001_initial_schema.sql").write_text(
