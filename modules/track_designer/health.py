@@ -370,6 +370,7 @@ def _build_directed_slot_graph(
     graph: TrackCircuitGraph,
     lookup: PartLookupFn | None,
     slop_bridge: tuple[OpenPortInfo, OpenPortInfo] | None = None,
+    virtual_terminal_bridges: Sequence[MatchedTerminalGap] = (),
 ) -> tuple[
     dict[_NodeState, set[_NodeState]],
     dict[_NodeState, set[_NodeState]],
@@ -469,8 +470,21 @@ def _build_directed_slot_graph(
                 mated_terminals.add((iid, tid_a))
                 mated_terminals.add((other_id, tid_b))
 
-    # 4. Optional virtual slop bridge between two opposing open ports
-    if slop_bridge is not None:
+    # 4. Optional virtual slop bridges between matched within-tolerance Layer 3 terminals
+    for bridge in virtual_terminal_bridges:
+        ta = bridge.terminal_a
+        tb = bridge.terminal_b
+        key_a = (ta.instance_id, ta.terminal_id)
+        key_b = (tb.instance_id, tb.terminal_id)
+        if key_a in mated_terminals or key_b in mated_terminals:
+            continue
+        _add_edge((ta.instance_id, ta.terminal_id, "out"), (tb.instance_id, tb.terminal_id, "in"))
+        _add_edge((tb.instance_id, tb.terminal_id, "out"), (ta.instance_id, ta.terminal_id, "in"))
+        mated_terminals.add(key_a)
+        mated_terminals.add(key_b)
+
+    # 5. Optional legacy port-level virtual slop bridge between two opposing open ports
+    if slop_bridge is not None and not virtual_terminal_bridges:
         pa, pb = slop_bridge
         terms_a = [
             item
@@ -621,12 +635,14 @@ def _select_best_reachability(
     powerbase_ids: list[str],
     lookup: PartLookupFn | None,
     slop_bridge: tuple[OpenPortInfo, OpenPortInfo] | None = None,
+    virtual_terminal_bridges: Sequence[MatchedTerminalGap] = (),
 ) -> tuple[_ReachabilityResult, dict[tuple[str, str], str]]:
     """Run directed reachability for candidate Powerbase polarities and return the best."""
     fwd, rev, term_to_port, mated_terminals = _build_directed_slot_graph(
         graph,
         lookup,
         slop_bridge=slop_bridge,
+        virtual_terminal_bridges=virtual_terminal_bridges,
     )
     candidates = _powerbase_root_sets(graph, powerbase_ids, lookup)
     if not candidates:
@@ -880,10 +896,52 @@ class CircuitHealthAnalyzer:
                 active_open_terminals,
                 active_open_ports,
             )
+
+            # Virtually bridge all opposing Layer 3 terminal pairs that fall within tolerance
+            all_terminal_pairs = pair_open_terminals(all_open_terminals)
+            within_tol_bridges = [
+                gap
+                for gap in all_terminal_pairs
+                if gap.gap_mm <= allowed_gap_mm and gap.angle_deflection_deg <= allowed_angle_deg
+            ]
+
             bridged_closed = False
             bridged_pieces = reach.reachable_piece_ids
-            if (
-                best_pair is not None
+            bridged_gap_mm = cand_gap_mm
+            bridged_angle_deg = cand_angle_deg
+            bridged_anchor = best_pair
+
+            if within_tol_bridges:
+                bridged_reach, _ = _select_best_reachability(
+                    graph,
+                    powerbase_ids,
+                    lookup,
+                    virtual_terminal_bridges=within_tol_bridges,
+                )
+                if bridged_reach.is_closed:
+                    used_bridges = [
+                        g
+                        for g in within_tol_bridges
+                        if g.terminal_a.instance_id in bridged_reach.reachable_piece_ids
+                        and g.terminal_b.instance_id in bridged_reach.reachable_piece_ids
+                    ]
+                    if used_bridges:
+                        governing = max(
+                            used_bridges,
+                            key=lambda g: (g.gap_mm, g.angle_deflection_deg),
+                        )
+                        bridged_closed = True
+                        bridged_pieces = bridged_reach.reachable_piece_ids
+                        bridged_gap_mm = governing.gap_mm
+                        bridged_angle_deg = governing.angle_deflection_deg
+                        bridged_anchor = (
+                            _terminal_to_port_anchor(governing.terminal_a),
+                            _terminal_to_port_anchor(governing.terminal_b),
+                        )
+                        matched_terminal_gaps = tuple(used_bridges)
+            elif (
+                not active_open_terminals
+                and best_pair is not None
                 and cand_gap_mm <= allowed_gap_mm
                 and cand_angle_deg <= allowed_angle_deg
             ):
@@ -897,16 +955,16 @@ class CircuitHealthAnalyzer:
                     bridged_closed = True
                     bridged_pieces = bridged_reach.reachable_piece_ids
 
-            if bridged_closed and best_pair is not None:
+            if bridged_closed and bridged_anchor is not None:
                 state = CircuitHealthState.CLOSED_CIRCUIT_WITH_SLOP
                 status = "Closed Circuit (Slop)"
                 status_chip = "✓ Closed Circuit (Slop)"
-                subtitle = f"Gap: {cand_gap_mm:.1f} mm | Deflection: {cand_angle_deg:.1f}°"
+                subtitle = f"Gap: {bridged_gap_mm:.1f} mm | Deflection: {bridged_angle_deg:.1f}°"
                 is_closed = True
                 is_slop_closed = True
-                slop_bridge = best_pair
-                gap_mm = cand_gap_mm
-                angle_deg = cand_angle_deg
+                slop_bridge = bridged_anchor
+                gap_mm = bridged_gap_mm
+                angle_deg = bridged_angle_deg
                 open_port_count = len(active_open_ports)
                 reachable_pieces = bridged_pieces
             else:

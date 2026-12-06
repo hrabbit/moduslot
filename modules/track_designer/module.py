@@ -443,6 +443,8 @@ class TrackDesignerModule(BaseModule):
         """Reactively recalculate circuit health when preferences change."""
         if isinstance(self._engine, TrackDesignerEngine):
             self._engine.reload_tolerance_settings()
+        if isinstance(self._view, TrackDesignerView):
+            self._view.flush_circuit_analysis()
 
     @override
     def get_preferences_widget(

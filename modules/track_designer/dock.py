@@ -640,6 +640,7 @@ class TrackPropertiesDock(QWidget):
             self.health_status_label.setText("No pieces placed")
             self.health_detail_label.setText("")
             self.health_detail_label.hide()
+            self.btn_locate_gap.setEnabled(False)
             self.btn_locate_gap.hide()
             return
 
@@ -664,6 +665,7 @@ class TrackPropertiesDock(QWidget):
                     f"{threshold_subtitle}"
                 )
             self.health_detail_label.show()
+            self.btn_locate_gap.setEnabled(False)
             self.btn_locate_gap.hide()
             return
 
@@ -678,6 +680,7 @@ class TrackPropertiesDock(QWidget):
                     f"{status_text} ({piece_count} pieces) • {subtitle}"
                 )
             self.health_detail_label.show()
+            self.btn_locate_gap.setEnabled(False)
             self.btn_locate_gap.hide()
             return
 
@@ -700,6 +703,7 @@ class TrackPropertiesDock(QWidget):
             self.health_warning_label.show()
             self.health_detail_label.setToolTip(warning_text)
 
+        self.btn_locate_gap.setEnabled(has_open_gap)
         self.btn_locate_gap.setVisible(has_open_gap)
 
     def _refresh_global_metrics(self) -> None:
