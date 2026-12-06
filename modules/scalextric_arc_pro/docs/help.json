@@ -1,0 +1,12 @@
+{
+  "topics": [
+    {
+      "id": "overview",
+      "title": "Scalextric ARC PRO Hardware Bridge & BLE Setup",
+      "file": "help/overview.md",
+      "category": "Scalextric ARC PRO",
+      "order": 10,
+      "keywords": ["arc pro", "scalextric", "ble", "bluetooth", "headless", "status bar", "powerbase", "mqtt", "scan"]
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "topics": [
+    {
+      "id": "overview",
+      "title": "Space-First Drafting & Turn Radii",
+      "file": "help/overview.md",
+      "category": "Sketcher",
+      "order": 10,
+      "keywords": ["sketcher", "space", "pen", "eraser", "grid", "turn radii", "loop closure", "clear"]
+    },
+    {
+      "id": "dock_profiles_and_files",
+      "title": "Properties, Profiles, Solver Parameters & Files",
+      "file": "help/dock_profiles_and_files.md",
+      "category": "Sketcher",
+      "order": 20,
+      "parent_id": "overview",
+      "keywords": ["profiles", "default", "presets", "generate", "sectional", "continuous", "dejitter", "bom", "export", "mssketch"]
+    }
+  ]
+}

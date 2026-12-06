@@ -1,19 +1,25 @@
-# Parts Catalog & Blueprint Inspector
+# Parts Catalog & 5-Tier Hierarchy
 
-The **Parts Manager** module provides the authoritative Four-Layer slot car track catalog and dual 2D/3D technical blueprint inspector used across ModuSlot.
+The **Parts Manager** is the authoritative catalog and technical blueprint inspector supplying track geometry to **Track Designer**, **Sketcher**, and **Inventory**.
 
-## Catalog Hierarchy
+## 5-Tier Catalog Hierarchy
 
-Parts are organized into a 3-tier inheritance hierarchy:
+Browse and filter parts in the left Catalog Tree across five canonical tiers:
 
-1. **Brand** (e.g., Scalextric, Carrera, Tomy AFX)
-2. **Track System** (shared roadbed geometry, slot profile, rail spacing, and electrical baseline)
-3. **Track Part / Boxed Set** (Layer 1–4 physical geometry, ports, guide slots, and electrical attributes)
+1. **Tier 1 — Brands**: Manufacturer metadata (e.g., Scalextric, Carrera, Tomy AFX).
+2. **Tier 2 — Track Systems**: Shared cascading defaults for roadbed width, thickness, slot profile, conductor rails, latch mechanism, surface finish, and electrical baseline.
+3. **Tier 3 — Atomic Parts**: Individual track pieces (straights, curves, chicanes, crossovers, powerbases, borders) inheriting defaults from their parent Track System.
+4. **Tier 4 — Assemblies**: Multi-part composite track assemblies.
+5. **Tier 5 — Commercial Boxed Sets**: Official retail sets with full Bill-of-Materials (BOM) SKU counts.
 
-## User Catalog Overlay (`~/.moduslot/catalog/`)
+Custom parts loaded from your user overlay are marked with a **`[ User ]`** badge in the catalog tree.
 
-You can add custom track pieces or override bundled definitions by placing JSON files under `~/.moduslot/catalog/`. Custom entries that share a bundled SKU are safely namespaced with `user:` to prevent collisions.
+## Toolbar & Viewport Modes
 
-## Reloading the Catalog
+| Control | Shortcut | Description |
+| --- | --- | --- |
+| **`[ 2D \| 3D \| Split ]`** | — | Segmented viewport switcher toggling between 2D CAD Schematic, 3D Isometric Extrusion (32° elevation, -60° azimuth), or side-by-side Split view. |
+| **Open User Catalog Folder** | — | Opens `~/.moduslot/catalog/` in your system file manager. |
+| **Reload Catalog** | `Ctrl+R` | Rescans bundled and user catalog directories and refreshes all downstream modules. |
 
-Press **`Ctrl+R`** (or click **Reload Catalog** on the toolbar) to rescan bundled and user catalog directories without restarting ModuSlot.
+See also: [4-Layer Properties Dock & Custom User Catalog](moduslot-help://parts_manager.properties_and_custom_catalog).

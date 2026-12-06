@@ -2,11 +2,20 @@
   "topics": [
     {
       "id": "overview",
-      "title": "Parts Catalog & Blueprint Inspector",
+      "title": "Parts Catalog & 5-Tier Hierarchy",
       "file": "help/overview.md",
       "category": "Parts Manager",
       "order": 10,
-      "keywords": ["catalog", "parts", "sku", "blueprint", "reload", "overlay"]
+      "keywords": ["catalog", "parts", "hierarchy", "brands", "systems", "sets", "2d", "3d", "split", "reload"]
+    },
+    {
+      "id": "properties_and_custom_catalog",
+      "title": "4-Layer Properties Dock & Custom User Catalog",
+      "file": "help/properties_and_custom_catalog.md",
+      "category": "Parts Manager",
+      "order": 20,
+      "parent_id": "overview",
+      "keywords": ["layers", "ports", "slots", "electrical", "pdf", "blueprint", "user catalog", "override"]
     }
   ]
 }

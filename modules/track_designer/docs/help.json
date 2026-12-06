@@ -2,11 +2,20 @@
   "topics": [
     {
       "id": "overview",
-      "title": "Track Designer Workflow",
+      "title": "Toolbar, Track Head & Piece Placement",
       "file": "help/overview.md",
       "category": "Track Designer",
       "order": 10,
-      "keywords": ["track", "head", "snapping", "flip", "layers", "powerbase", "closure"]
+      "keywords": ["track designer", "toolbar", "brand", "scale", "underlay", "track head", "flip", "snap", "z-index", "island"]
+    },
+    {
+      "id": "ruler_solver_and_prefs",
+      "title": "Ruler Tool, Circuit Solver, Dock & Preferences",
+      "file": "help/ruler_solver_and_prefs.md",
+      "category": "Track Designer",
+      "order": 20,
+      "parent_id": "overview",
+      "keywords": ["ruler", "measure", "powerbase", "closure", "tolerance", "power overlay", "bom", "show in part manager", "preferences"]
     }
   ]
 }

@@ -63,6 +63,8 @@ No task is considered complete until all quality gates pass without exception:
   - Automated tests must NEVER modify or pollute the user's real `~/.moduslot/` directory. Always isolate filesystem fixtures using `tmp_path` or `monkeypatch`.
 * **Runtime Safety**:
   - Never trigger destructive prompts on tab/view swaps. Dirty checks (`is_dirty()`) must trigger ONLY when closing a document file or during application exit (`closeEvent`).
+* **UI & Feature Documentation Sync**:
+  - Whenever a task adds, removes, renames, or modifies any menu item, toolbar button, keyboard shortcut, dock control, dialog, preference setting, CLI flag, or environment variable, the corresponding Markdown help file in `src/moduslot/docs/help/` or `modules/<module_id>/docs/help/` **must** be updated in the same commit.
 
 ---
 

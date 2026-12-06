@@ -2,11 +2,20 @@
   "topics": [
     {
       "id": "overview",
-      "title": "Spaces & Room Boundary Designer",
+      "title": "Spaces Modes, Topology & Cutouts",
       "file": "help/overview.md",
       "category": "Spaces",
       "order": 10,
-      "keywords": ["spaces", "room", "boundary", "draw", "select", "arc", "weld", "pdf"]
+      "keywords": ["spaces", "room", "select", "draw", "pen", "grid", "snap", "weld", "dissolve", "arc", "bow", "cutout"]
+    },
+    {
+      "id": "properties_files_and_prefs",
+      "title": "Properties Dock, File Menu & Preferences",
+      "file": "help/properties_files_and_prefs.md",
+      "category": "Spaces",
+      "order": 20,
+      "parent_id": "overview",
+      "keywords": ["properties", "mini preview", "flip anchor", "pdf", "export", "save", "recent", "preferences", "colors"]
     }
   ]
 }

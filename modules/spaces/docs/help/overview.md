@@ -1,18 +1,28 @@
-# Spaces & Room Boundary Designer
+# Spaces Modes, Topology & Cutouts
 
-The **Spaces** module lets you draft accurate 2D room and table boundaries (`.msspace`) that serve as live underlays and overhang collision guides inside Track Designer and Sketcher.
+The **Spaces** module drafts exact 2D room and table boundaries (`.msspace`) that act as live underlays and overhang collision guides inside **Track Designer** and **Sketcher**.
 
-## Select vs. Draw Modes
+## Toolbar Controls & Modes
 
-- **Draw Mode**: Click on the canvas to place consecutive wall vertices. Press **`Esc`** or right-click to finish an open chain, or click the starting handle to close the boundary polygon.
-- **Select Mode**: Click segments or vertices to inspect dimensions in the **Space Properties** dock, drag vertices to reposition walls, or select closed loops.
+- **`[ Select / Pan | Draw (Pen) ]`**: Switch between selecting/repositioning vertices and drafting new boundary chains.
+- **`[ Grid ]`** & **`[ Snap ]`**: Toggle the background measurement grid and grid-intersection snapping.
+- **`[ Zoom to Fit | Center on Space ]`**: Fit the full room boundary into view or center on the `(0, 0)` origin crosshair.
+- **Exiting Pen Mode**: Right-click anywhere on the canvas or press **`Esc`** to exit Draw (Pen) mode cleanly.
 
-## Handle Welding, Dissolving & Circular Arcs
+## Editing & Manifold Topology
 
-- **Welding**: Dragging an endpoint onto another open endpoint welds them into a single shared vertex (enforcing manifold degree $\le 2$).
-- **Dissolve vs. Hard Delete**: Dissolving removes a vertex while bridging its adjacent edges; hard deleting removes the vertex and its incident segments.
-- **Circular Arc Bow Handle**: Drag the midpoint bow handle on any wall segment (or edit sagitta/radius in the Properties dock) to model curved tables and bay windows.
+- **Degree $\le 2$ Rule**: Every vertex handle enforces manifold topology (at most two incident wall segments).
+- **Handle Welding**: Dragging an open endpoint onto another open endpoint welds them into a single shared vertex to close loops seamlessly.
+- **Segment Subdivision**: Double-click any wall segment to insert a new vertex handle at that point.
+- **Dissolve vs. Hard Delete**:
+  - **`Delete`** or **`Backspace`** (**Dissolve**): Removes the selected vertex while bridging its two neighboring vertices with a single continuous segment.
+  - **`Shift+Delete`** (**Hard Delete**): Deletes the vertex and removes both incident wall segments.
+- **Circular Arc Midpoint Bow Handle**: Drag the midpoint handle along any wall segment to bow it into an exact circular arc (for bay windows, curved tables, or L-shaped cutouts).
 
-## Vector PDF Export
+## Validation & Boolean Cutouts
 
-Export your finalized room boundary as a single-page scaled vector PDF blueprint from **File → Export PDF Blueprint**.
+- **Open / Invalid Loops**: Unclosed or self-intersecting chains render with a red warning highlight.
+- **Valid Closed Loops**: Properly closed boundaries render with a filled interior.
+- **Nested Cutouts & Pillars**: Drawing a closed loop completely inside an outer boundary automatically subtracts it as a Boolean hole (e.g., central room pillars or access wells).
+
+See also: [Properties Dock, File Menu & Preferences](moduslot-help://spaces.properties_files_and_prefs).

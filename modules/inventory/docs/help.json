@@ -1,0 +1,12 @@
+{
+  "topics": [
+    {
+      "id": "overview",
+      "title": "Physical Inventory Management & Export",
+      "file": "help/overview.md",
+      "category": "Inventory",
+      "order": 10,
+      "keywords": ["inventory", "stock", "quantity", "catalog", "filter", "search", "csv", "json", "export", "location"]
+    }
+  ]
+}

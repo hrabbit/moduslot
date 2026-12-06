@@ -1,0 +1,12 @@
+{
+  "topics": [
+    {
+      "id": "overview",
+      "title": "Home Dashboard Overview",
+      "file": "help/overview.md",
+      "category": "Dashboard",
+      "order": 10,
+      "keywords": ["dashboard", "home", "cards", "status", "mqtt", "recent", "quick actions"]
+    }
+  ]
+}
