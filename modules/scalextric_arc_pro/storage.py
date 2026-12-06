@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,7 @@ def normalize_mac_address(mac_address: str) -> str:
 
 
 def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    keys = set(row.keys())
     return {
         "id": str(row["id"]),
         "name": str(row["name"]),
@@ -36,6 +38,8 @@ def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
         "firmware_version": row["firmware_version"],
         "last_connected_at": row["last_connected_at"],
         "created_at": row["created_at"],
+        "enabled": bool(row["enabled"]) if "enabled" in keys else True,
+        "is_virtual": bool(row["is_virtual"]) if "is_virtual" in keys else False,
     }
 
 
@@ -65,8 +69,22 @@ class DeviceRepository:
         """Return all configured ARC PRO devices ordered by creation time and name."""
         rows = self.connection.execute(
             """
-            SELECT id, name, mac_address, firmware_version, last_connected_at, created_at
+            SELECT id, name, mac_address, firmware_version, last_connected_at, created_at,
+                   enabled, is_virtual
             FROM configured_devices
+            ORDER BY created_at ASC, name ASC;
+            """
+        ).fetchall()
+        return [_row_to_dict(row) for row in rows]
+
+    def get_enabled_devices(self) -> list[dict[str, Any]]:
+        """Return all configured ARC PRO devices where ``enabled`` is True."""
+        rows = self.connection.execute(
+            """
+            SELECT id, name, mac_address, firmware_version, last_connected_at, created_at,
+                   enabled, is_virtual
+            FROM configured_devices
+            WHERE enabled = 1
             ORDER BY created_at ASC, name ASC;
             """
         ).fetchall()
@@ -76,7 +94,8 @@ class DeviceRepository:
         """Return a single configured device by ``device_id``, or ``None``."""
         row = self.connection.execute(
             """
-            SELECT id, name, mac_address, firmware_version, last_connected_at, created_at
+            SELECT id, name, mac_address, firmware_version, last_connected_at, created_at,
+                   enabled, is_virtual
             FROM configured_devices
             WHERE id = ?;
             """,
@@ -89,7 +108,8 @@ class DeviceRepository:
         normalized = normalize_mac_address(mac_address)
         row = self.connection.execute(
             """
-            SELECT id, name, mac_address, firmware_version, last_connected_at, created_at
+            SELECT id, name, mac_address, firmware_version, last_connected_at, created_at,
+                   enabled, is_virtual
             FROM configured_devices
             WHERE UPPER(mac_address) = ?;
             """,
@@ -141,6 +161,9 @@ class DeviceRepository:
         name: str,
         mac_address: str,
         firmware_version: str | None = None,
+        *,
+        is_virtual: bool = False,
+        enabled: bool = True,
     ) -> dict[str, Any]:
         """Insert a new configured ARC PRO device and return the persisted record."""
         cleaned_id = device_id.strip()
@@ -153,16 +176,74 @@ class DeviceRepository:
 
         self.connection.execute(
             """
-            INSERT INTO configured_devices (id, name, mac_address, firmware_version)
-            VALUES (?, ?, ?, ?);
+            INSERT INTO configured_devices (
+                id, name, mac_address, firmware_version, enabled, is_virtual
+            )
+            VALUES (?, ?, ?, ?, ?, ?);
             """,
-            (cleaned_id, cleaned_name, normalized_mac, cleaned_fw or None),
+            (
+                cleaned_id,
+                cleaned_name,
+                normalized_mac,
+                cleaned_fw or None,
+                1 if enabled else 0,
+                1 if is_virtual else 0,
+            ),
         )
         created = self.get_device(cleaned_id)
         if created is None:  # pragma: no cover - defensive invariant
             msg = f"Failed to retrieve newly inserted device {cleaned_id!r}."
             raise RuntimeError(msg)
         return created
+
+    def generate_unique_virtual_name(self) -> str:
+        """Return the next available ``'Virtual ARC PRO <N>'`` name."""
+        existing_lower = {dev["name"].strip().lower() for dev in self.get_all_devices()}
+        counter = 1
+        while f"Virtual ARC PRO {counter}".lower() in existing_lower:
+            counter += 1
+        return f"Virtual ARC PRO {counter}"
+
+    def add_virtual_device(self, name: str | None = None) -> dict[str, Any]:
+        """Create and persist a virtual ARC PRO device with unique ID and synthetic MAC."""
+        resolved_name = (
+            name.strip()
+            if isinstance(name, str) and name.strip()
+            else self.generate_unique_virtual_name()
+        )
+        existing_macs = self.get_configured_mac_addresses()
+        idx = 1
+        while True:
+            synthetic_mac = f"VIRTUAL:00:00:00:00:{idx:02X}"
+            if synthetic_mac not in existing_macs:
+                break
+            idx += 1
+        device_id = f"arcpro_virtual_{uuid.uuid4().hex[:6]}"
+        while self.get_device(device_id) is not None:
+            device_id = f"arcpro_virtual_{uuid.uuid4().hex[:6]}"
+        return self.add_device(
+            device_id=device_id,
+            name=resolved_name,
+            mac_address=synthetic_mac,
+            firmware_version="virtual-1.0",
+            is_virtual=True,
+            enabled=True,
+        )
+
+    def set_device_enabled(self, device_id: str, enabled: bool) -> dict[str, Any]:
+        """Persist ``enabled`` state for ``device_id`` and return the updated record."""
+        if self.get_device(device_id) is None:
+            msg = f"Configured device {device_id!r} does not exist."
+            raise KeyError(msg)
+        self.connection.execute(
+            "UPDATE configured_devices SET enabled = ? WHERE id = ?;",
+            (1 if enabled else 0, device_id),
+        )
+        updated = self.get_device(device_id)
+        if updated is None:  # pragma: no cover - defensive invariant
+            msg = f"Failed to retrieve updated device {device_id!r}."
+            raise RuntimeError(msg)
+        return updated
 
     def update_device_name(self, device_id: str, new_name: str) -> None:
         """Rename an existing configured device, enforcing non-empty unique names."""

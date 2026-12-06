@@ -149,7 +149,7 @@ class ScalextricArcProModule(BaseModule):
         if not isinstance(self._engine, ArcProEngine):
             return
         mqtt_service = self._get_mqtt_service()
-        devices = self._engine.repository.get_all_devices()
+        devices = self._engine.repository.get_enabled_devices()
         current_ids: set[str] = set()
         for device in devices:
             dev_id = str(device["id"]).strip()

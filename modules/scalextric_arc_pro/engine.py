@@ -54,6 +54,7 @@ class ArcProEngine(BaseEngine):
             if ble_service is not None
             else ArcProService(mqtt_service=self._mqtt_service)
         )
+        self._virtual_power_states: dict[str, bool] = {}
 
         self.adapter_checker.adapter_status_changed.connect(self._on_adapter_status_changed)
         self.ble_service.connection_state_changed.connect(self._on_device_connection_changed)
@@ -82,13 +83,25 @@ class ArcProEngine(BaseEngine):
         self._emit_summary()
 
     def get_status_summary(self) -> dict[str, Any]:
-        """Return aggregated Bluetooth adapter and configured device connection summary."""
-        devices = self.repository.get_all_devices()
+        """Return aggregated Bluetooth adapter and enabled device connection summary."""
+        devices = self.repository.get_enabled_devices()
         states = self.ble_service.device_states
         total = len(devices)
-        connected = sum(1 for dev in devices if states.get(dev["id"]) == "connected")
-        connecting = sum(1 for dev in devices if states.get(dev["id"]) == "connecting")
-        failed = sum(1 for dev in devices if states.get(dev["id"]) == "error")
+        connected = sum(
+            1
+            for dev in devices
+            if dev.get("is_virtual", False) or states.get(dev["id"]) == "connected"
+        )
+        connecting = sum(
+            1
+            for dev in devices
+            if not dev.get("is_virtual", False) and states.get(dev["id"]) == "connecting"
+        )
+        failed = sum(
+            1
+            for dev in devices
+            if not dev.get("is_virtual", False) and states.get(dev["id"]) == "error"
+        )
         return {
             "adapter_available": self.adapter_checker.is_available,
             "adapter_error": self.adapter_checker.error_message,
@@ -133,8 +146,9 @@ class ArcProEngine(BaseEngine):
             self.ble_service.start()
             self.ble_service.wait_until_ready(timeout=1.0)
         if auto_connect:
-            for device in self.repository.get_all_devices():
-                self.ble_service.connect_device(device["id"], device["mac_address"])
+            for device in self.repository.get_enabled_devices():
+                if not device.get("is_virtual", False):
+                    self.ble_service.connect_device(device["id"], device["mac_address"])
         self._emit_summary()
 
     def stop_ble_service(self) -> None:
@@ -154,9 +168,28 @@ class ArcProEngine(BaseEngine):
         super().teardown()
 
     # Downstream driver APIs for race_manager
+    def get_virtual_track_power(self, device_id: str) -> bool:
+        """Return the in-memory track power state for a virtual ARC PRO device."""
+        return bool(self._virtual_power_states.get(device_id, False))
+
     def set_track_power(self, device_id: str, enabled: bool) -> None:
-        """Enable or disable track power on ``device_id``."""
+        """Enable or disable track power on ``device_id`` (virtual or real BLE)."""
+        device = self.repository.get_device(device_id)
+        if device is not None and device.get("is_virtual", False):
+            self._virtual_power_states[device_id] = bool(enabled)
+            return
         self.ble_service.set_track_power(device_id, enabled)
+
+    def set_device_enabled(self, device_id: str, enabled: bool) -> dict[str, Any]:
+        """Toggle ``enabled`` for ``device_id``, sync BLE connections, and emit change signals."""
+        updated = self.repository.set_device_enabled(device_id, enabled)
+        if not updated.get("is_virtual", False):
+            if not enabled:
+                self.ble_service.disconnect_device(device_id)
+            elif self.is_ble_service_running():
+                self.ble_service.connect_device(device_id, updated["mac_address"])
+        self.notify_devices_changed()
+        return updated
 
     def set_lane_power_limit(self, device_id: str, lane_id: int, max_power_percent: int) -> None:
         """Configure maximum power percentage (0..100) for ``lane_id`` on ``device_id``."""

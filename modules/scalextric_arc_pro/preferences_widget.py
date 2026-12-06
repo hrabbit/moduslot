@@ -165,6 +165,11 @@ class ArcProPreferencesWidget(QWidget):
         self.last_seen_label.setObjectName("lbl_arcpro_last_seen")
         detail_form.addRow("Last Seen:", self.last_seen_label)
 
+        self.enabled_checkbox = QCheckBox("Enabled", self.detail_group)
+        self.enabled_checkbox.setObjectName("chk_arcpro_device_enabled")
+        self.enabled_checkbox.toggled.connect(self._on_device_enabled_toggled)
+        detail_form.addRow("Status:", self.enabled_checkbox)
+
         remove_row = QHBoxLayout()
         remove_row.addStretch(1)
         self.remove_btn = QPushButton("Remove Device", self.detail_group)
@@ -193,14 +198,14 @@ class ArcProPreferencesWidget(QWidget):
         self._update_service_status_badge(self._engine.get_status_summary())
 
     def apply_adapter_status(self, is_available: bool, _error_message: str = "") -> None:
-        """Show/hide Bluetooth warning banner and enable/disable interactive controls."""
+        """Show/hide Bluetooth warning banner while keeping virtual device management enabled."""
         if not shiboken6.isValid(self):
             return
         self._adapter_available = bool(is_available)
         self.warning_banner.setVisible(not self._adapter_available)
         self.autostart_checkbox.setEnabled(self._adapter_available)
-        self.device_list.setEnabled(self._adapter_available)
-        self.add_powerbase_btn.setEnabled(self._adapter_available)
+        self.device_list.setEnabled(True)
+        self.add_powerbase_btn.setEnabled(True)
         self._update_detail_controls_enabled()
         self._update_service_status_badge(self._engine.get_status_summary())
 
@@ -228,10 +233,10 @@ class ArcProPreferencesWidget(QWidget):
 
     def _update_detail_controls_enabled(self) -> None:
         has_selection = self._selected_device_id() is not None
-        enabled = self._adapter_available and has_selection
-        self.name_edit.setEnabled(enabled)
-        self.rename_btn.setEnabled(enabled)
-        self.remove_btn.setEnabled(enabled)
+        self.name_edit.setEnabled(has_selection)
+        self.rename_btn.setEnabled(has_selection)
+        self.remove_btn.setEnabled(has_selection)
+        self.enabled_checkbox.setEnabled(has_selection)
 
     def _selected_device_id(self) -> str | None:
         item = self.device_list.currentItem()
@@ -257,10 +262,22 @@ class ArcProPreferencesWidget(QWidget):
             dev_id = device["id"]
             self._devices_by_id[dev_id] = device
             fw = device.get("firmware_version") or "Unknown"
-            state = states.get(dev_id, "disconnected") if service_running else "disconnected"
-            badge = _STATUS_BADGE_LABELS.get(state, "Offline")
-            label = f"{device['name']} ({device['mac_address']}) — FW: {fw} [{badge}]"
-            dot_color = _STATUS_DOT_COLORS.get(state, "#6B7280")
+            is_enabled = bool(device.get("enabled", True))
+            is_virtual = bool(device.get("is_virtual", False))
+            if not is_enabled:
+                state = "disconnected"
+                badge = "Disabled"
+                dot_color = "#6B7280"
+            elif is_virtual:
+                state = "connected"
+                badge = "Virtual"
+                dot_color = "#22C55E"
+            else:
+                state = states.get(dev_id, "disconnected") if service_running else "disconnected"
+                badge = _STATUS_BADGE_LABELS.get(state, "Offline")
+                dot_color = _STATUS_DOT_COLORS.get(state, "#6B7280")
+            tags = f"[Virtual] [{badge}]" if is_virtual and not is_enabled else f"[{badge}]"
+            label = f"{device['name']} ({device['mac_address']}) — FW: {fw} {tags}"
 
             item = QListWidgetItem(_make_status_dot_icon(dot_color), label)
             item.setData(_ROLE_DEVICE_ID, dev_id)
@@ -304,7 +321,16 @@ class ArcProPreferencesWidget(QWidget):
         self.mac_value_label.setText(device["mac_address"])
         self.fw_value_label.setText(device.get("firmware_version") or "Unknown")
         self.last_seen_label.setText(device.get("last_connected_at") or "Never")
+        self.enabled_checkbox.blockSignals(True)
+        self.enabled_checkbox.setChecked(bool(device.get("enabled", True)))
+        self.enabled_checkbox.blockSignals(False)
         self._update_detail_controls_enabled()
+
+    def _on_device_enabled_toggled(self, checked: bool) -> None:
+        dev_id = self._selected_device_id()
+        if dev_id is None:
+            return
+        self._engine.set_device_enabled(dev_id, bool(checked))
 
     def _on_device_connection_changed(self, _device_id: str, _state: str) -> None:
         if not shiboken6.isValid(self):
@@ -356,12 +382,14 @@ class ArcProPreferencesWidget(QWidget):
         self._engine.notify_devices_changed()
 
     def open_scan_dialog(self) -> int:
-        """Launch the modal ``ArcProScanDialog`` to discover and pair a powerbase."""
+        """Launch the modal ``ArcProScanDialog`` to discover BLE or add virtual powerbases."""
         dialog = ArcProScanDialog(
             repository=self._engine.repository,
             event_bus=self._event_bus,
             scanner_fn=self._scanner_fn,
             handshake_fn=self._handshake_fn,
+            driver_available=False if not self._adapter_available else None,
+            auto_scan=self._adapter_available,
             parent=self,
         )
         dialog.device_added.connect(lambda _dev: self._engine.notify_devices_changed())

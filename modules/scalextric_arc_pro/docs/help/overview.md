@@ -16,10 +16,11 @@ The **Scalextric ARC PRO** module is a headless Bluetooth Low Energy (BLE) hardw
 
 - **Bluetooth Adapter Health Warning Banner**: Alerts you immediately if the system Bluetooth adapter is unavailable or powered off.
 - **Startup Autostart (`scalextric_arc_pro.autostart`)**: Automatically starts the BLE bridge whenever the MQTT broker reaches the `"connected"` state.
-- **Configured Devices List**: View paired ARC PRO powerbases, **Rename** devices for clarity, or **Remove Device** from the module's SQLite store.
-- **`[ Add Powerbase... ]` (BLE Scan Dialog)**:
-  - Scans nearby BLE peripherals and lists signal strength (**RSSI**) and hardware addresses.
-  - Automatically excludes already-configured MAC addresses and provides a **`Refresh / Rescan`** button to discover newly powered-on powerbases.
+- **Configured Devices List**: View paired real and virtual ARC PRO powerbases, toggle each device's **Enabled** checkbox, **Rename** devices for clarity, or **Remove Device** from the module's SQLite store.
+  - Disabling a device immediately disconnects its BLE link (if real), excludes it from Status Bar health counts, and clears its retained MQTT discovery manifest so it no longer appears in **Track Designer** or **ESP32 IO Simulator**.
+- **`[ Add Powerbase... ]` (BLE Scan & Virtual Device Dialog)**:
+  - Scans nearby BLE peripherals and lists signal strength (**RSSI**) and hardware addresses, excluding already-configured MAC addresses, with a **`Refresh / Rescan`** button.
+  - **`+ Add Virtual Device`**: Create one or more **Virtual ARC PRO** powerbases alongside real hardware—even when no host Bluetooth adapter is present—for offline desk testing with **ESP32 IO Simulator** and **Track Designer**. Virtual devices skip BLE connections, advertise `optical_lane_1`, `optical_lane_2`, and `track_power` over MQTT when enabled, and track power commands in memory.
 
 ## Automatic MQTT I/O Discovery & Track Designer Bindings
 

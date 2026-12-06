@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QProgressBar,
     QPushButton,
@@ -271,6 +272,20 @@ class ArcProScanDialog(QDialog):
         self.device_table.itemSelectionChanged.connect(self._update_add_button_state)
         root.addWidget(self.device_table, 1)
 
+        # Virtual ARC PRO device creation (always available even without Bluetooth)
+        virtual_row = QHBoxLayout()
+        self.virtual_name_edit = QLineEdit(self)
+        self.virtual_name_edit.setObjectName("edit_arcpro_virtual_name")
+        self.virtual_name_edit.setPlaceholderText(
+            "Virtual device name (optional, e.g. Virtual ARC PRO 1)"
+        )
+        self.add_virtual_btn = QPushButton("+ Add Virtual Device", self)
+        self.add_virtual_btn.setObjectName("btn_arcpro_add_virtual")
+        self.add_virtual_btn.clicked.connect(self._on_add_virtual_clicked)
+        virtual_row.addWidget(self.virtual_name_edit, 1)
+        virtual_row.addWidget(self.add_virtual_btn)
+        root.addLayout(virtual_row)
+
         # Footer action buttons
         footer = QHBoxLayout()
         footer.addStretch(1)
@@ -320,6 +335,23 @@ class ArcProScanDialog(QDialog):
     def added_device(self) -> dict[str, Any] | None:
         """Return the newly added device record once saved, or ``None``."""
         return self._added_device
+
+    def _on_add_virtual_clicked(self) -> None:
+        """Create a virtual ARC PRO powerbase without requiring BLE hardware."""
+        custom_name = self.virtual_name_edit.text().strip() or None
+        try:
+            record = self._repository.add_virtual_device(name=custom_name)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Add Virtual Device", str(exc))
+            return
+        self._added_device = record
+        self.device_added.emit(record)
+        self._event_bus.toast_requested.emit(
+            "Scalextric ARC PRO",
+            f"Virtual ARC PRO '{record['name']}' added.",
+            "success",
+        )
+        self.accept()
 
     def start_scan(self) -> None:
         """Begin an asynchronous BLE scan in a background worker thread."""

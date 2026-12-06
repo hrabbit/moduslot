@@ -1,0 +1,2 @@
+ALTER TABLE configured_devices ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE configured_devices ADD COLUMN is_virtual INTEGER NOT NULL DEFAULT 0;

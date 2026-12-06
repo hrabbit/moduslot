@@ -22,11 +22,12 @@ def build_arc_pro_manifest(device: dict[str, Any], *, online: bool = True) -> Io
     """Build an ``IoDeviceManifest`` for a configured Scalextric ARC PRO powerbase."""
     device_id = str(device["id"]).strip()
     device_name = str(device.get("name", "")).strip() or device_id
+    is_virtual = bool(device.get("is_virtual", False))
     return IoDeviceManifest(
         module_id=ARC_PRO_MODULE_ID,
         device_id=device_id,
         device_name=device_name,
-        hardware_type=ARC_PRO_MODULE_ID,
+        hardware_type=f"{ARC_PRO_MODULE_ID}_virtual" if is_virtual else ARC_PRO_MODULE_ID,
         online=online,
         endpoints=[
             IoEndpoint(
