@@ -8,6 +8,7 @@ import socket
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -142,6 +143,7 @@ class MqttService(QObject):
         self._last_error: str | None = None
         self._connected_event = threading.Event()
         self._subscriptions: dict[str, int] = {}
+        self._topic_callbacks: dict[str, list[Callable[[str, bytes], None]]] = {}
 
         self.status_changed.connect(self._event_bus.mqtt_status_changed.emit)
 
@@ -389,7 +391,12 @@ class MqttService(QObject):
         if client is not None or broker is not None:
             self._set_status("disconnected")
 
-    def subscribe(self, topic: str, qos: int = 0) -> bool:
+    def subscribe(
+        self,
+        topic: str,
+        qos: int = 0,
+        callback: Callable[[str, bytes], None] | None = None,
+    ) -> bool:
         """Subscribe to ``topic`` immediately if connected, or queue for connection."""
         cleaned = topic.strip()
         if not cleaned:
@@ -398,12 +405,50 @@ class MqttService(QObject):
 
         with self._lock:
             self._subscriptions[cleaned] = qos
+            if callback is not None:
+                callbacks = self._topic_callbacks.setdefault(cleaned, [])
+                if callback not in callbacks:
+                    callbacks.append(callback)
             client = self._client
 
         if client is not None:
             client.subscribe(cleaned, qos=qos)
             return True
         return False
+
+    def unsubscribe(
+        self,
+        topic: str,
+        callback: Callable[[str, bytes], None] | None = None,
+    ) -> None:
+        """Unsubscribe ``callback`` (or all callbacks) from ``topic`` safely and idempotently."""
+        cleaned = topic.strip()
+        if not cleaned:
+            return
+
+        with self._lock:
+            should_unsub = False
+            if callback is not None:
+                callbacks = self._topic_callbacks.get(cleaned)
+                if callbacks is not None:
+                    with contextlib.suppress(ValueError):
+                        callbacks.remove(callback)
+                    if not callbacks:
+                        self._topic_callbacks.pop(cleaned, None)
+                        self._subscriptions.pop(cleaned, None)
+                        should_unsub = True
+            else:
+                existed_sub = self._subscriptions.pop(cleaned, None) is not None
+                existed_cb = self._topic_callbacks.pop(cleaned, None) is not None
+                should_unsub = existed_sub or existed_cb
+
+            client = self._client if self._status == "connected" else None
+
+        if should_unsub and client is not None:
+            try:
+                client.unsubscribe(cleaned)
+            except Exception as exc:
+                _logger.debug("Ignoring MQTT unsubscribe error for %r: %s", cleaned, exc)
 
     def publish(
         self,
@@ -508,6 +553,20 @@ class MqttService(QObject):
         if _is_toast_topic(mqtt_msg.topic):
             title, body, level = _parse_toast_payload(payload_text)
             self._event_bus.toast_requested.emit(title, body, level)
+
+        raw_bytes = payload if isinstance(payload, bytes) else payload_text.encode("utf-8")
+        with self._lock:
+            matched_callbacks = [
+                cb
+                for sub_topic, cbs in self._topic_callbacks.items()
+                if mqtt.topic_matches_sub(sub_topic, mqtt_msg.topic)
+                for cb in cbs
+            ]
+        for cb in matched_callbacks:
+            try:
+                cb(mqtt_msg.topic, raw_bytes)
+            except Exception as exc:
+                _logger.warning("MQTT topic callback failed for %r: %s", mqtt_msg.topic, exc)
 
         return mqtt_msg
 

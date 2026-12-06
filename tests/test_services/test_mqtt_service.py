@@ -545,3 +545,46 @@ def test_publish_toast_roundtrip_via_embedded_broker(qapp: QApplication) -> None
         assert ("MQTT Notification", "Plain toast alert", "info") in toasts
     finally:
         service.stop()
+
+
+def test_mqtt_unsubscribe_callbacks_and_idempotency() -> None:
+    """unsubscribe() removes single or all callbacks, handles unknown topics, and works offline."""
+    bus = EventBus()
+    service = MqttService(event_bus=bus)
+    fake_client = MagicMock()
+    service._client = fake_client
+    service._set_status("connected")
+
+    received_a: list[tuple[str, bytes]] = []
+    received_b: list[tuple[str, bytes]] = []
+
+    def _cb_a(topic: str, payload: bytes) -> None:
+        received_a.append((topic, payload))
+
+    def _cb_b(topic: str, payload: bytes) -> None:
+        received_b.append((topic, payload))
+
+    service.subscribe("moduslot/io/command/#", callback=_cb_a)
+    service.subscribe("moduslot/io/command/#", callback=_cb_b)
+    service._handle_message("moduslot/io/command/dev/ep", b'{"state":"on"}')
+    assert len(received_a) == 1
+    assert len(received_b) == 1
+
+    # Unsubscribing only _cb_a keeps _cb_b active and does not unsubscribe broker yet
+    service.unsubscribe("moduslot/io/command/#", callback=_cb_a)
+    fake_client.unsubscribe.assert_not_called()
+    service._handle_message("moduslot/io/command/dev/ep", b'{"state":"off"}')
+    assert len(received_a) == 1
+    assert len(received_b) == 2
+
+    # Unsubscribing with callback=None removes remaining callbacks and unsubscribes client
+    service.unsubscribe("moduslot/io/command/#")
+    fake_client.unsubscribe.assert_called_once_with("moduslot/io/command/#")
+    service._handle_message("moduslot/io/command/dev/ep", b'{"state":"on"}')
+    assert len(received_b) == 2
+
+    # Unknown / empty topics and disconnected state are safe no-ops
+    service.unsubscribe("nonexistent/topic")
+    service.unsubscribe("")
+    service._set_status("disconnected")
+    service.unsubscribe("moduslot/io/command/#")

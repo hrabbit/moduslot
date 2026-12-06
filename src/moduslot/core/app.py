@@ -82,10 +82,21 @@ def perform_safe_shutdown(
     active_db = db_manager if db_manager is not None else get_db_manager()
 
     _logger.info("Starting ModuSlot safe shutdown sequence.")
-    active_modules.teardown_all()
-    active_mqtt.stop()
-    active_db.close_all()
-    flush_log_handlers()
+    try:
+        try:
+            active_modules.teardown_all()
+        except Exception:
+            _logger.exception("Error tearing down modules during safe shutdown.")
+        try:
+            active_mqtt.stop()
+        except Exception:
+            _logger.exception("Error stopping MQTT service during safe shutdown.")
+        try:
+            active_db.close_all()
+        except Exception:
+            _logger.exception("Error closing SQLite databases during safe shutdown.")
+    finally:
+        flush_log_handlers()
 
 
 class ModuSlotApplication(QApplication):

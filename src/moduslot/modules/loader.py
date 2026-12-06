@@ -605,14 +605,24 @@ class ModuleManager(QObject):
         if loaded is None:
             return False
 
-        if loaded.engine.is_running:
-            loaded.engine.stop()
+        try:
+            if loaded.engine.is_running:
+                loaded.engine.stop()
+        except Exception:
+            _logger.exception("Error stopping engine for module %r", module_id)
 
-        if loaded.thread.isRunning():
-            loaded.thread.quit()
-            loaded.thread.wait(2000)
+        try:
+            if loaded.thread.isRunning():
+                loaded.thread.quit()
+                loaded.thread.wait(2000)
+        except Exception:
+            _logger.exception("Error stopping worker thread for module %r", module_id)
 
-        loaded.engine.teardown()
+        try:
+            loaded.engine.teardown()
+        except Exception:
+            _logger.exception("Error tearing down engine for module %r", module_id)
+
         loaded.module.state = ModuleState.UNLOADED
         self._i18n.unregister_module_dictionary(module_id)
         self._help_registry.unregister_module_topics(module_id)
@@ -794,9 +804,12 @@ class ModuleManager(QObject):
         return module_id in self._disabled
 
     def teardown_all(self) -> None:
-        """Unload all active modules in reverse load order."""
+        """Unload all active modules in reverse load order, isolating teardown errors."""
         for module_id in list(reversed(list(self._loaded.keys()))):
-            self.unload_module(module_id)
+            try:
+                self.unload_module(module_id)
+            except Exception:
+                _logger.exception("Unhandled error unloading module %r during teardown", module_id)
 
 
 _manager_lock = threading.Lock()
