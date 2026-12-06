@@ -15,12 +15,14 @@ from PySide6.QtCore import QSize, Qt, Signal, Slot
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QComboBox,
     QDoubleSpinBox,
     QFormLayout,
     QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLineEdit,
     QPushButton,
     QScrollArea,
     QSlider,
@@ -32,9 +34,12 @@ from PySide6.QtWidgets import (
 )
 
 from modules.track_designer.engine import TrackDesignerEngine
+from modules.track_designer.models import ALL_IO_ROLES, IoNode
 from moduslot.core.i18n import get_i18n
+from moduslot.core.io_discovery import IoDiscoveryRegistry, get_io_registry
 from moduslot.core.theme import ThemeManager, get_theme_manager
 from moduslot.services.event_bus import EventBus, get_event_bus
+from moduslot.services.mqtt_service import MqttService, get_mqtt_service
 from moduslot.ui.icons import IconManager, get_icon_manager
 
 
@@ -60,15 +65,20 @@ class TrackPropertiesDock(QWidget):
     flip_requested = Signal()
     delete_requested = Signal()
     locate_gap_requested = Signal()
+    io_node_updated = Signal(str, dict)
+    io_node_delete_requested = Signal(str)
 
     GLOBAL_PAGE_INDEX = 0
     SELECTION_PAGE_INDEX = 1
+    IO_MARKER_PAGE_INDEX = 2
 
     def __init__(
         self,
         engine: TrackDesignerEngine,
         theme_manager: ThemeManager | None = None,
         event_bus: EventBus | None = None,
+        io_registry: IoDiscoveryRegistry | None = None,
+        mqtt_service: MqttService | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -76,12 +86,15 @@ class TrackPropertiesDock(QWidget):
         self._engine = engine
         self._theme_manager = theme_manager if theme_manager is not None else get_theme_manager()
         self._event_bus = event_bus
+        self._io_registry = io_registry if io_registry is not None else get_io_registry()
+        self._mqtt_service = mqtt_service if mqtt_service is not None else get_mqtt_service()
         self._icon_manager: IconManager = get_icon_manager()
         self._tokens: dict[str, str] = self._theme_manager.get_tokens()
         self._base_angle_deg: float = 0.0
         self._is_updating: bool = False
         self._refreshing: bool = False
         self._power_overlay_active: bool = False
+        self._active_io_node_id: str | None = None
 
         outer_layout = QVBoxLayout(self)
         outer_layout.setContentsMargins(0, 0, 0, 0)
@@ -96,9 +109,14 @@ class TrackPropertiesDock(QWidget):
 
         self.global_page = self._build_global_page()
         self.selection_page = self._build_selection_page()
+        self.io_marker_page = self._build_io_marker_page()
 
         self.mode_stack.addWidget(self.global_page)
         self.mode_stack.addWidget(self.selection_page)
+        self.mode_stack.addWidget(self.io_marker_page)
+
+        self._io_registry.devices_changed.connect(self._refresh_io_endpoints_combo)
+        self._engine.io_node_selected.connect(self._on_io_node_selected)
 
         scroll.setWidget(self.mode_stack)
         outer_layout.addWidget(scroll)
@@ -237,6 +255,13 @@ class TrackPropertiesDock(QWidget):
 
         self.electrical_card.hide()
         layout.addWidget(self.electrical_card)
+
+        # Compact Configured I/O & Sectors Summary
+        self.io_summary_label = QLabel("", page)
+        self.io_summary_label.setObjectName("lbl_configured_io_summary")
+        self.io_summary_label.setWordWrap(True)
+        self.io_summary_label.hide()
+        layout.addWidget(self.io_summary_label)
 
         # Live Bill of Materials (BOM) Section
         self.bom_header = QLabel("BILL OF MATERIALS (BOM)", page)
@@ -707,6 +732,207 @@ class TrackPropertiesDock(QWidget):
             self.bom_table.setItem(row_idx, 1, name_item)
             self.bom_table.setItem(row_idx, 2, qty_item)
 
+        self._refresh_io_summary()
+
+    def _refresh_io_summary(self) -> None:
+        nodes = self._engine.list_io_nodes()
+        if not nodes:
+            self.io_summary_label.hide()
+            return
+        gates = sum(1 for n in nodes if n.role in {"lap_gate", "sector_gate"})
+        outputs = sum(1 for n in nodes if n.direction == "output")
+        self.io_summary_label.setText(
+            f"Configured I/O & Sectors: {len(nodes)} markers ({gates} gates, {outputs} outputs)"
+        )
+        self.io_summary_label.show()
+
+    def _build_io_marker_page(self) -> QWidget:
+        page = QWidget(self.mode_stack)
+        page.setObjectName("TrackPropertiesIoMarkerPage")
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(10)
+
+        hdr = QLabel("I/O MARKER INSPECTOR", page)
+        hdr_font = QFont()
+        hdr_font.setBold(True)
+        hdr.setFont(hdr_font)
+        layout.addWidget(hdr)
+
+        form = QFormLayout()
+        form.setSpacing(6)
+
+        self.io_label_edit = QLineEdit(page)
+        self.io_label_edit.setObjectName("edit_io_label")
+        self.io_label_edit.editingFinished.connect(self._emit_io_node_update)
+        form.addRow("Label:", self.io_label_edit)
+
+        self.io_role_combo = QComboBox(page)
+        self.io_role_combo.setObjectName("combo_io_role")
+        for role in ALL_IO_ROLES:
+            self.io_role_combo.addItem(role, role)
+        self.io_role_combo.currentIndexChanged.connect(self._on_io_role_changed)
+        form.addRow("Role:", self.io_role_combo)
+
+        self.io_lane_combo = QComboBox(page)
+        self.io_lane_combo.setObjectName("combo_io_lane")
+        for label_text, val in (("All", "all"), ("L0", "L0"), ("L1", "L1")):
+            self.io_lane_combo.addItem(label_text, val)
+        self.io_lane_combo.currentIndexChanged.connect(self._emit_io_node_update)
+        form.addRow("Lane:", self.io_lane_combo)
+
+        self.io_offset_spin = QDoubleSpinBox(page)
+        self.io_offset_spin.setObjectName("spin_io_offset")
+        self.io_offset_spin.setRange(-1000.0, 1000.0)
+        self.io_offset_spin.setDecimals(1)
+        self.io_offset_spin.setSuffix(" mm")
+        self.io_offset_spin.valueChanged.connect(self._emit_io_node_update)
+        form.addRow("Offset (mm):", self.io_offset_spin)
+
+        self.io_endpoint_combo = QComboBox(page)
+        self.io_endpoint_combo.setObjectName("combo_io_endpoint")
+        self.io_endpoint_combo.currentIndexChanged.connect(self._on_io_endpoint_changed)
+        form.addRow("Bound Endpoint:", self.io_endpoint_combo)
+
+        layout.addLayout(form)
+
+        # Output-only test panel
+        self.io_output_test_container = QWidget(page)
+        test_layout = QVBoxLayout(self.io_output_test_container)
+        test_layout.setContentsMargins(0, 6, 0, 0)
+        test_layout.setSpacing(6)
+        self.io_command_combo = QComboBox(self.io_output_test_container)
+        self.io_command_combo.setObjectName("combo_io_test_command")
+        test_layout.addWidget(QLabel("Test Command:", self.io_output_test_container))
+        test_layout.addWidget(self.io_command_combo)
+        self.btn_io_test_output = QPushButton("⚡ Test Output", self.io_output_test_container)
+        self.btn_io_test_output.setObjectName("btn_io_test_output")
+        self.btn_io_test_output.clicked.connect(self._on_io_test_output_clicked)
+        test_layout.addWidget(self.btn_io_test_output)
+        self.io_output_test_container.hide()
+        layout.addWidget(self.io_output_test_container)
+
+        self.btn_io_delete = QPushButton("🗑 Delete Marker", page)
+        self.btn_io_delete.setObjectName("btn_io_delete")
+        self.btn_io_delete.clicked.connect(self._on_io_delete_clicked)
+        layout.addWidget(self.btn_io_delete)
+        layout.addStretch(1)
+        return page
+
+    def _on_io_node_selected(self, node_id: object) -> None:
+        if isinstance(node_id, str) and node_id:
+            self.show_io_node(node_id)
+        else:
+            self._active_io_node_id = None
+            self.refresh_from_selection()
+
+    def show_io_node(self, node_id: str) -> None:
+        """Display the I/O Marker Inspector for ``node_id``."""
+        node = self._engine.get_io_node(node_id)
+        if node is None:
+            self._active_io_node_id = None
+            self.mode_stack.setCurrentIndex(self.GLOBAL_PAGE_INDEX)
+            return
+        self._active_io_node_id = node.node_id
+        self._is_updating = True
+        try:
+            self.io_label_edit.setText(node.label)
+            role_idx = self.io_role_combo.findData(node.role)
+            if role_idx >= 0:
+                self.io_role_combo.setCurrentIndex(role_idx)
+            lane_idx = self.io_lane_combo.findData(node.lane)
+            if lane_idx >= 0:
+                self.io_lane_combo.setCurrentIndex(lane_idx)
+            self.io_offset_spin.setValue(float(node.offset_mm))
+            self._populate_io_endpoints_for_node(node)
+        finally:
+            self._is_updating = False
+        self.mode_stack.setCurrentIndex(self.IO_MARKER_PAGE_INDEX)
+
+    def _populate_io_endpoints_for_node(self, node: IoNode) -> None:
+        self.io_endpoint_combo.blockSignals(True)
+        self.io_endpoint_combo.clear()
+        self.io_endpoint_combo.addItem("(Unbound / Virtual)", "")
+        matched_index = 0
+        for manifest, ep, key in self._io_registry.list_endpoints(direction=node.direction):
+            self.io_endpoint_combo.addItem(f"{manifest.device_name}: {ep.label}", key)
+            if key == node.bound_endpoint:
+                matched_index = self.io_endpoint_combo.count() - 1
+        if node.bound_endpoint and matched_index == 0:
+            self.io_endpoint_combo.addItem(f"{node.bound_endpoint} (Offline)", node.bound_endpoint)
+            matched_index = self.io_endpoint_combo.count() - 1
+        self.io_endpoint_combo.setCurrentIndex(matched_index)
+        self.io_endpoint_combo.blockSignals(False)
+
+        self._refresh_io_output_commands(node)
+
+    def _refresh_io_output_commands(self, node: IoNode) -> None:
+        if node.direction != "output":
+            self.io_output_test_container.hide()
+            return
+        self.io_command_combo.clear()
+        commands: list[str] = []
+        if node.bound_endpoint:
+            resolved = self._io_registry.get_endpoint(node.bound_endpoint)
+            if resolved is not None:
+                commands = list(resolved[1].commands)
+        if not commands:
+            commands = ["on", "off", "green", "yellow", "red_1", "red_5"]
+        for cmd in commands:
+            self.io_command_combo.addItem(cmd, cmd)
+        self.io_output_test_container.show()
+
+    def _refresh_io_endpoints_combo(self) -> None:
+        if self._active_io_node_id is None:
+            return
+        node = self._engine.get_io_node(self._active_io_node_id)
+        if node is not None:
+            self._populate_io_endpoints_for_node(node)
+
+    def _on_io_role_changed(self, _index: int) -> None:
+        self._emit_io_node_update()
+        if self._active_io_node_id:
+            node = self._engine.get_io_node(self._active_io_node_id)
+            if node is not None:
+                self._populate_io_endpoints_for_node(node)
+
+    def _on_io_endpoint_changed(self, _index: int) -> None:
+        self._emit_io_node_update()
+        if self._active_io_node_id:
+            node = self._engine.get_io_node(self._active_io_node_id)
+            if node is not None:
+                self._refresh_io_output_commands(node)
+
+    def _emit_io_node_update(self, *_args: object) -> None:
+        if self._is_updating or self._active_io_node_id is None:
+            return
+        updates = {
+            "label": self.io_label_edit.text().strip(),
+            "role": str(self.io_role_combo.currentData() or "sector_gate"),
+            "lane": str(self.io_lane_combo.currentData() or "all"),
+            "offset_mm": float(self.io_offset_spin.value()),
+            "bound_endpoint": str(self.io_endpoint_combo.currentData() or ""),
+        }
+        self.io_node_updated.emit(self._active_io_node_id, updates)
+
+    def _on_io_test_output_clicked(self) -> None:
+        if self._active_io_node_id is None:
+            return
+        node = self._engine.get_io_node(self._active_io_node_id)
+        if node is None or not node.bound_endpoint:
+            return
+        cmd = str(self.io_command_combo.currentData() or self.io_command_combo.currentText())
+        payload: dict[str, Any] = (
+            {"power": cmd.lower() == "on"}
+            if cmd.lower() in {"on", "off"} and node.role == "power_relay"
+            else {"state": cmd}
+        )
+        self._io_registry.send_output_command(self._mqtt_service, node.bound_endpoint, payload)
+
+    def _on_io_delete_clicked(self) -> None:
+        if self._active_io_node_id is not None:
+            self.io_node_delete_requested.emit(self._active_io_node_id)
+
     def _refresh_electrical_telemetry(self) -> None:
         """Populate and toggle the Electrical Telemetry Card when Power Overlay is active."""
         if not self._power_overlay_active:
@@ -740,6 +966,9 @@ class TrackPropertiesDock(QWidget):
         self._is_updating = True
         try:
             if not ids:
+                if self._engine.selected_io_node_id is not None:
+                    self.show_io_node(self._engine.selected_io_node_id)
+                    return
                 self._base_angle_deg = 0.0
                 self.selection_summary_label.setText("No pieces selected")
                 self.btn_view_in_catalog.hide()

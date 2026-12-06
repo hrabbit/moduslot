@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 from pathlib import Path
-from typing import override
+from typing import Any, override
 
 import shiboken6
 from PySide6.QtCore import QFileSystemWatcher, QSize, Qt, QTimer
@@ -21,10 +21,12 @@ from PySide6.QtWidgets import (
 from modules.track_designer.canvas import CIRCUIT_ANALYSIS_DEBOUNCE_MS, TrackCanvas
 from modules.track_designer.commands import (
     ChangeLayerCommand,
+    DeleteIoNodeCommand,
     DeletePartsCommand,
     FlipPartCommand,
     PlacePartCommand,
     RotatePartsCommand,
+    UpdateIoNodeCommand,
 )
 from modules.track_designer.dock import TrackPropertiesDock
 from modules.track_designer.engine import DEFAULT_GRID_SPACING_MM, TrackDesignerEngine
@@ -173,6 +175,8 @@ class TrackDesignerView(BaseView):
         self.properties_widget.flip_requested.connect(self._on_flip_requested)
         self.properties_widget.delete_requested.connect(self._on_delete_requested)
         self.properties_widget.locate_gap_requested.connect(self.canvas.locate_gap)
+        self.properties_widget.io_node_updated.connect(self._on_io_node_updated)
+        self.properties_widget.io_node_delete_requested.connect(self._on_io_node_delete_requested)
 
         # Create Toolbar & Menu Actions
         self._create_actions()
@@ -477,6 +481,23 @@ class TrackDesignerView(BaseView):
         self.action_save_track_as.triggered.connect(self.save_track_as_dialog)
         self.addAction(self.action_save_track_as)
 
+        self.action_add_io_marker = QAction("Add I/O Marker", self)
+        self.action_add_io_marker.setObjectName("action_add_io_marker")
+        self.action_add_io_marker.setCheckable(True)
+        self.action_add_io_marker.setChecked(False)
+        self.action_add_io_marker.setToolTip(
+            "Place a logical I/O sensor or actuator marker on a placed track piece."
+        )
+        self.action_add_io_marker.setProperty("sf_icon_name", "cpu")
+        self.action_add_io_marker.toggled.connect(self.canvas.set_io_marker_mode)
+        self.addAction(self.action_add_io_marker)
+
+    def _on_io_node_updated(self, node_id: str, updates: dict[str, Any]) -> None:
+        self.undo_stack.push(UpdateIoNodeCommand(self._td_engine, node_id, updates))
+
+    def _on_io_node_delete_requested(self, node_id: str) -> None:
+        self.undo_stack.push(DeleteIoNodeCommand(self._td_engine, node_id))
+
     def _refresh_action_icons(self) -> None:
         """Apply or re-tint toolbar action icons from ``IconManager``."""
         if not shiboken6.isValid(self):
@@ -485,6 +506,7 @@ class TrackDesignerView(BaseView):
         for action in (
             self.action_select_tool,
             self.action_measure_tool,
+            self.action_add_io_marker,
             self.action_grid,
             self.action_snap,
             self.action_power_overlay,

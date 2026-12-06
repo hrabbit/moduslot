@@ -16,6 +16,15 @@
       "order": 20,
       "parent_id": "overview",
       "keywords": ["ruler", "measure", "powerbase", "closure", "tolerance", "power overlay", "bom", "show in part manager", "preferences"]
+    },
+    {
+      "id": "io_markers",
+      "title": "I/O Markers, Endpoint Binding & Live Testing",
+      "file": "help/io_markers.md",
+      "category": "Track Designer",
+      "order": 30,
+      "parent_id": "overview",
+      "keywords": ["io", "marker", "mqtt", "sensor", "sector", "lap gate", "lights", "relay", "test output", "pulse"]
     }
   ]
 }

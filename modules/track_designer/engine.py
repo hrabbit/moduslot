@@ -17,12 +17,14 @@ from modules.track_designer.health import (
     CircuitHealthReport,
 )
 from modules.track_designer.models import (
+    IoNode,
     OpenPortInfo,
     OpenTerminalInfo,
     PlacedPiece,
     TrackCircuitGraph,
     TrackHead,
     compute_mated_transform,
+    io_direction_for_role,
 )
 from modules.track_designer.placement import (
     compute_strict_port_mating,
@@ -134,6 +136,8 @@ class TrackDesignerEngine(BaseEngine):
     selection_changed = Signal(object)
     ghost_preview_changed = Signal(object)
     dirty_changed = Signal(bool)
+    io_nodes_changed = Signal()
+    io_node_selected = Signal(object)
 
     def __init__(
         self,
@@ -149,6 +153,7 @@ class TrackDesignerEngine(BaseEngine):
         self._track_head: TrackHead | None = None
         self._selected_piece_id: str | None = None
         self._selected_piece_ids: set[str] = set()
+        self._selected_io_node_id: str | None = None
         self._candidate_part_number: str | None = None
         self._candidate_flipped: bool = False
         self._ghost_preview: GhostPreview | None = None
@@ -1835,10 +1840,111 @@ class TrackDesignerEngine(BaseEngine):
             else:
                 self._set_track_head(None)
             self._set_dirty(False)
+            self._selected_io_node_id = None
             self.selection_changed.emit(None)
+            self.io_node_selected.emit(None)
+            self.io_nodes_changed.emit()
             self.circuit_changed.emit()
             self._refresh_ghost_preview()
             return True
         except (OSError, json.JSONDecodeError, ValueError) as exc:
             _logger.error("Failed to load track layout from %s: %s", path, exc)
             return False
+
+    # ------------------------------------------------------------------
+    # Logical I/O Markers (MQTT I/O Discovery Binding)
+    # ------------------------------------------------------------------
+    @property
+    def selected_io_node_id(self) -> str | None:
+        """Return the currently selected ``IoNode`` ID, or ``None``."""
+        return self._selected_io_node_id
+
+    def list_io_nodes(self) -> list[IoNode]:
+        """Return all logical I/O markers currently attached to the circuit."""
+        return list(self._graph.io_nodes.values())
+
+    def get_io_node(self, node_id: str) -> IoNode | None:
+        """Return the ``IoNode`` for ``node_id``, or ``None``."""
+        return self._graph.get_io_node(node_id)
+
+    def select_io_node(self, node_id: str | None) -> None:
+        """Select an I/O marker by ID (or clear I/O selection when ``None``)."""
+        resolved = node_id if (node_id and self._graph.get_io_node(node_id) is not None) else None
+        if resolved == self._selected_io_node_id:
+            return
+        self._selected_io_node_id = resolved
+        if resolved is not None:
+            self._selected_piece_id = None
+            self._selected_piece_ids.clear()
+        self.io_node_selected.emit(resolved)
+
+    def add_io_node(
+        self,
+        instance_id: str,
+        *,
+        label: str | None = None,
+        role: str = "sector_gate",
+        lane: str = "all",
+        offset_mm: float = 0.0,
+        bound_endpoint: str = "",
+    ) -> IoNode | None:
+        """Attach a new logical I/O marker to placed piece ``instance_id``."""
+        if self._graph.get_piece(instance_id) is None:
+            return None
+        node_id = self._graph.next_io_node_id()
+        direction = io_direction_for_role(role)
+        resolved_label = (label or "").strip() or f"{role.replace('_', ' ').title()} ({node_id})"
+        node = IoNode(
+            node_id=node_id,
+            label=resolved_label,
+            direction=direction,
+            role=role,
+            instance_id=instance_id,
+            lane=lane,
+            offset_mm=float(offset_mm),
+            bound_endpoint=bound_endpoint.strip(),
+        )
+        self._graph.add_io_node(node)
+        self._set_dirty(True)
+        self.io_nodes_changed.emit()
+        self.circuit_changed.emit()
+        self.select_io_node(node.node_id)
+        return node
+
+    def update_io_node(self, node_id: str, updates: dict[str, Any]) -> IoNode | None:
+        """Update editable properties on ``node_id`` and emit change signals."""
+        node = self._graph.get_io_node(node_id)
+        if node is None:
+            return None
+        if "label" in updates:
+            node.label = str(updates["label"]).strip() or node.label
+        if "role" in updates:
+            new_role = str(updates["role"]).strip() or node.role
+            new_dir = io_direction_for_role(new_role)
+            if new_dir != node.direction:
+                node.bound_endpoint = ""
+            node.role = new_role
+            node.direction = new_dir
+        if "lane" in updates:
+            node.lane = str(updates["lane"]).strip() or "all"
+        if "offset_mm" in updates:
+            node.offset_mm = float(updates["offset_mm"])
+        if "bound_endpoint" in updates:
+            node.bound_endpoint = str(updates["bound_endpoint"]).strip()
+        self._set_dirty(True)
+        self.io_nodes_changed.emit()
+        self.circuit_changed.emit()
+        return node
+
+    def remove_io_node(self, node_id: str) -> bool:
+        """Delete an I/O marker by ID."""
+        removed = self._graph.remove_io_node(node_id)
+        if removed is None:
+            return False
+        if self._selected_io_node_id == node_id:
+            self._selected_io_node_id = None
+            self.io_node_selected.emit(None)
+        self._set_dirty(True)
+        self.io_nodes_changed.emit()
+        self.circuit_changed.emit()
+        return True

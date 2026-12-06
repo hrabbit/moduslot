@@ -1,0 +1,15 @@
+{
+  "id": "iosimulator",
+  "name": "ESP32 IO Simulator",
+  "version": "1.0.0",
+  "api_version": "1.0.0",
+  "description": "Simulates an ESP32 MQTT track controller for testing sector sensors and circuit lights.",
+  "author": "ModuSlot Team",
+  "icon": "cpu",
+  "entry_point": "modules.iosimulator.module:IoSimulatorModule",
+  "has_view": false,
+  "dependencies": {},
+  "soft_dependencies": {},
+  "service_dependencies": ["mqtt"],
+  "python_dependencies": []
+}

@@ -46,6 +46,7 @@ from PySide6.QtWidgets import (
 
 from modules.parts_manager.geometry import geometry_from_dict
 from modules.track_designer.commands import (
+    AddIoNodeCommand,
     DeletePartsCommand,
     FlipPartCommand,
     MovePartsCommand,
@@ -63,6 +64,7 @@ from modules.track_designer.gap_indicator import (
     GapIndicatorItem,
 )
 from modules.track_designer.health import CircuitHealthState
+from modules.track_designer.io_marker import IoMarkerItem
 from modules.track_designer.models import (
     OpenPortInfo,
     PlacedPiece,
@@ -96,6 +98,7 @@ from modules.track_designer.space_selector import (
 )
 from moduslot.core.graphics import create_optimal_viewport
 from moduslot.core.i18n import get_i18n
+from moduslot.core.io_discovery import IoDiscoveryRegistry, get_io_registry
 from moduslot.core.theme import ThemeManager, get_theme_manager
 
 MIME_TYPE_MODUSLOT_PART = "application/x-moduslot-part"
@@ -508,6 +511,10 @@ class TrackCanvas(QGraphicsView):
 
         # Scene item registries synced with TrackCircuitGraph and active snap candidates
         self._piece_items: dict[str, TrackPieceGraphicsItem] = {}
+        self._io_marker_items: dict[str, IoMarkerItem] = {}
+        self._io_marker_mode: bool = False
+        self._io_registry: IoDiscoveryRegistry = get_io_registry()
+        self._io_registry.io_event_received.connect(self._on_io_event_received)
         self._snap_indicator_items: list[SnapIndicatorItem] = []
 
         # Visual open-circuit gap highlighter & electrical power overlay state
@@ -1221,7 +1228,56 @@ class TrackCanvas(QGraphicsView):
         if not self._dragging_pieces:
             self._recompute_space_overhangs()
             self.schedule_circuit_analysis()
+        self._sync_io_markers()
         self.viewport().update()
+
+    @property
+    def io_marker_items(self) -> dict[str, IoMarkerItem]:
+        """Return mapping of ``node_id -> IoMarkerItem`` currently on the scene."""
+        return self._io_marker_items
+
+    def set_io_marker_mode(self, enabled: bool) -> None:
+        """Enable or disable click-to-place I/O marker mode on the canvas."""
+        self._io_marker_mode = bool(enabled)
+        if self._io_marker_mode:
+            self.setCursor(Qt.CursorShape.CrossCursor)
+        else:
+            self.unsetCursor()
+
+    def _sync_io_markers(self) -> None:
+        """Keep ``IoMarkerItem`` overlays synchronized with ``engine.graph.io_nodes``."""
+        live_nodes = self._engine.graph.io_nodes
+        for stale_id in list(self._io_marker_items.keys()):
+            if stale_id not in live_nodes:
+                item = self._io_marker_items.pop(stale_id)
+                self._scene.removeItem(item)
+
+        selected_io_id = self._engine.selected_io_node_id
+        for node_id, node in live_nodes.items():
+            piece = self._engine.graph.get_piece(node.instance_id)
+            if piece is None:
+                stale = self._io_marker_items.pop(node_id, None)
+                if stale is not None:
+                    self._scene.removeItem(stale)
+                continue
+            part_def = self._engine.get_part_definition(piece.part_number)
+            marker = self._io_marker_items.get(node_id)
+            if marker is None:
+                marker = IoMarkerItem(node)
+                self._scene.addItem(marker)
+                self._io_marker_items[node_id] = marker
+            marker.update_node(node, piece, part_def)
+            should_sel = node_id == selected_io_id
+            if marker.isSelected() != should_sel:
+                marker.setSelected(should_sel)
+
+    def _on_io_event_received(self, endpoint_key: str, _payload: dict[str, Any]) -> None:
+        """Flash any bound input ``IoMarkerItem`` whose endpoint fires an MQTT event."""
+        for node_id, node in self._engine.graph.io_nodes.items():
+            if node.direction == "input" and node.bound_endpoint == endpoint_key:
+                marker = self._io_marker_items.get(node_id)
+                if marker is not None:
+                    marker.trigger_pulse(600)
 
     def schedule_circuit_analysis(self) -> None:
         """(Re)start the trailing debounce timer for gap & power overlay analysis."""
@@ -1874,6 +1930,27 @@ class TrackCanvas(QGraphicsView):
                 return
 
         if event.button() == Qt.MouseButton.LeftButton:
+            if self._io_marker_mode:
+                hit_for_io = self.hit_test_piece(scene_pos)
+                if hit_for_io is not None:
+                    cmd = AddIoNodeCommand(self._engine, hit_for_io.instance_id)
+                    if self._undo_stack is not None:
+                        self._undo_stack.push(cmd)
+                    else:
+                        cmd.redo()
+                    self.set_io_marker_mode(False)
+                    self._sync_io_markers()
+                    event.accept()
+                    return
+
+            # 0. Check I/O marker hit before pieces
+            for scene_item in self._scene.items(scene_pos):
+                if isinstance(scene_item, IoMarkerItem):
+                    self._engine.select_io_node(scene_item.node_id)
+                    self._sync_io_markers()
+                    event.accept()
+                    return
+
             # 1. Check rotation handle hit first
             handle_geom = self.get_rotation_handle_geometry()
             if handle_geom is not None and hit_test_rotation_handle(handle_geom, scene_pos):
@@ -1888,6 +1965,7 @@ class TrackCanvas(QGraphicsView):
 
             # 2. Check track piece hit
             hit = self.hit_test_piece(scene_pos)
+            self._engine.select_io_node(None)
             shift_held = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
             if hit is not None:
                 if shift_held:

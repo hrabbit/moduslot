@@ -8,7 +8,7 @@ from typing import Any, override
 from PySide6.QtGui import QUndoCommand
 
 from modules.track_designer.engine import TrackDesignerEngine
-from modules.track_designer.models import PlacedPiece
+from modules.track_designer.models import IoNode, PlacedPiece
 from modules.track_designer.snapping import TerminalSnapCandidate
 
 
@@ -208,3 +208,68 @@ class PastePartsCommand(_TrackSnapshotCommand):
             self._anchor_pos,
             snap=self._snap,
         )
+
+
+class AddIoNodeCommand(_TrackSnapshotCommand):
+    """Attach a logical I/O marker to a placed track piece."""
+
+    def __init__(
+        self,
+        engine: TrackDesignerEngine,
+        instance_id: str,
+        *,
+        label: str | None = None,
+        role: str = "sector_gate",
+        lane: str = "all",
+        offset_mm: float = 0.0,
+        bound_endpoint: str = "",
+    ) -> None:
+        super().__init__(engine, "Add I/O Marker")
+        self._instance_id = instance_id
+        self._label = label
+        self._role = role
+        self._lane = lane
+        self._offset_mm = float(offset_mm)
+        self._bound_endpoint = bound_endpoint
+        self.created_node: IoNode | None = None
+
+    @override
+    def _apply_initial(self) -> None:
+        self.created_node = self._engine.add_io_node(
+            self._instance_id,
+            label=self._label,
+            role=self._role,
+            lane=self._lane,
+            offset_mm=self._offset_mm,
+            bound_endpoint=self._bound_endpoint,
+        )
+
+
+class UpdateIoNodeCommand(_TrackSnapshotCommand):
+    """Update properties or endpoint binding on an existing I/O marker."""
+
+    def __init__(
+        self,
+        engine: TrackDesignerEngine,
+        node_id: str,
+        updates: dict[str, Any],
+    ) -> None:
+        super().__init__(engine, "Update I/O Marker")
+        self._node_id = node_id
+        self._updates = dict(updates)
+
+    @override
+    def _apply_initial(self) -> None:
+        self._engine.update_io_node(self._node_id, self._updates)
+
+
+class DeleteIoNodeCommand(_TrackSnapshotCommand):
+    """Remove an I/O marker from the circuit graph."""
+
+    def __init__(self, engine: TrackDesignerEngine, node_id: str) -> None:
+        super().__init__(engine, "Delete I/O Marker")
+        self._node_id = node_id
+
+    @override
+    def _apply_initial(self) -> None:
+        self._engine.remove_io_node(self._node_id)

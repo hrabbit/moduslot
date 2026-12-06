@@ -1,0 +1,5 @@
+{
+  "iosimulator.title": "ESP32 IO Simulator",
+  "iosimulator.open_action": "Open ESP32 IO Simulator...",
+  "iosimulator.status_pill": "ESP32 Sim"
+}

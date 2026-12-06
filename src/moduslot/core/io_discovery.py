@@ -1,0 +1,349 @@
+"""Generic MQTT I/O Discovery contract and registry for ModuSlot hardware bridges."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from PySide6.QtCore import QObject, Signal
+
+from moduslot.core.logger import get_logger
+from moduslot.services.event_bus import EventBus, get_event_bus
+from moduslot.services.mqtt_service import MqttMessage, MqttService, get_mqtt_service
+
+_logger = get_logger("core.io_discovery")
+
+IO_DISCOVERY_PREFIX = "moduslot/io/discovery"
+IO_EVENT_PREFIX = "moduslot/io/event"
+IO_COMMAND_PREFIX = "moduslot/io/command"
+
+IO_DISCOVERY_WILDCARD = f"{IO_DISCOVERY_PREFIX}/#"
+IO_EVENT_WILDCARD = f"{IO_EVENT_PREFIX}/#"
+
+
+def endpoint_key(module_id: str, device_id: str, endpoint_id: str) -> str:
+    """Return the canonical ``'<module_id>/<device_id>/<endpoint_id>'`` endpoint key."""
+    return f"{module_id.strip()}/{device_id.strip()}/{endpoint_id.strip()}"
+
+
+def discovery_topic(module_id: str, device_id: str) -> str:
+    """Return the retained MQTT discovery topic for a device."""
+    return f"{IO_DISCOVERY_PREFIX}/{module_id.strip()}/{device_id.strip()}"
+
+
+def event_topic(module_id: str, device_id: str, endpoint_id: str) -> str:
+    """Return the non-retained MQTT input event topic for an endpoint."""
+    return f"{IO_EVENT_PREFIX}/{module_id.strip()}/{device_id.strip()}/{endpoint_id.strip()}"
+
+
+def command_topic(module_id: str, device_id: str, endpoint_id: str) -> str:
+    """Return the non-retained MQTT output command topic for an endpoint."""
+    return f"{IO_COMMAND_PREFIX}/{module_id.strip()}/{device_id.strip()}/{endpoint_id.strip()}"
+
+
+@dataclass(slots=True)
+class IoEndpoint:
+    """Descriptor for a single logical input sensor or output actuator on a device."""
+
+    endpoint_id: str
+    label: str
+    direction: Literal["input", "output"]
+    kind: str = "trigger"
+    commands: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize endpoint metadata to a JSON-compatible dictionary."""
+        return {
+            "endpoint_id": self.endpoint_id,
+            "label": self.label,
+            "direction": self.direction,
+            "kind": self.kind,
+            "commands": list(self.commands),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> IoEndpoint | None:
+        """Deserialize an ``IoEndpoint`` from a manifest entry, or ``None`` if invalid."""
+        ep_id = str(data.get("endpoint_id", "")).strip()
+        label = str(data.get("label", "")).strip() or ep_id
+        direction = str(data.get("direction", "")).strip().lower()
+        if not ep_id or direction not in {"input", "output"}:
+            return None
+        kind = str(data.get("kind", "trigger")).strip() or "trigger"
+        raw_cmds = data.get("commands", [])
+        commands = (
+            [str(c).strip() for c in raw_cmds if str(c).strip()]
+            if isinstance(raw_cmds, list)
+            else []
+        )
+        typed_direction: Literal["input", "output"] = "input" if direction == "input" else "output"
+        return cls(
+            endpoint_id=ep_id,
+            label=label,
+            direction=typed_direction,
+            kind=kind,
+            commands=commands,
+        )
+
+
+@dataclass(slots=True)
+class IoDeviceManifest:
+    """Retained discovery manifest advertised by a hardware bridge or microcontroller."""
+
+    module_id: str
+    device_id: str
+    device_name: str
+    hardware_type: str
+    online: bool = True
+    endpoints: list[IoEndpoint] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this device manifest to a JSON-compatible dictionary."""
+        return {
+            "module_id": self.module_id,
+            "device_id": self.device_id,
+            "device_name": self.device_name,
+            "hardware_type": self.hardware_type,
+            "online": bool(self.online),
+            "endpoints": [ep.to_dict() for ep in self.endpoints],
+        }
+
+    @classmethod
+    def from_dict(
+        cls,
+        data: dict[str, Any],
+        *,
+        fallback_module_id: str = "",
+        fallback_device_id: str = "",
+    ) -> IoDeviceManifest | None:
+        """Deserialize an ``IoDeviceManifest`` from JSON payload data."""
+        module_id = str(data.get("module_id", fallback_module_id)).strip()
+        device_id = str(data.get("device_id", fallback_device_id)).strip()
+        if not module_id or not device_id:
+            return None
+        device_name = str(data.get("device_name", "")).strip() or device_id
+        hardware_type = str(data.get("hardware_type", "generic")).strip() or "generic"
+        online = bool(data.get("online", True))
+        raw_endpoints = data.get("endpoints", [])
+        endpoints: list[IoEndpoint] = []
+        if isinstance(raw_endpoints, list):
+            for entry in raw_endpoints:
+                if isinstance(entry, dict):
+                    ep = IoEndpoint.from_dict(entry)
+                    if ep is not None:
+                        endpoints.append(ep)
+        return cls(
+            module_id=module_id,
+            device_id=device_id,
+            device_name=device_name,
+            hardware_type=hardware_type,
+            online=online,
+            endpoints=endpoints,
+        )
+
+
+class IoDiscoveryRegistry(QObject):
+    """Tracks discovered MQTT I/O devices and relays incoming sensor events."""
+
+    devices_changed = Signal()
+    io_event_received = Signal(str, dict)
+
+    def __init__(
+        self,
+        event_bus: EventBus | None = None,
+        mqtt_service: MqttService | None = None,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._event_bus = event_bus if event_bus is not None else get_event_bus()
+        self._mqtt_service = mqtt_service if mqtt_service is not None else get_mqtt_service()
+        self._devices: dict[tuple[str, str], IoDeviceManifest] = {}
+
+        self._event_bus.mqtt_status_changed.connect(self._on_mqtt_status_changed)
+        self._mqtt_service.message_received.connect(self._on_mqtt_message)
+
+        if self._mqtt_service.is_connected:
+            self._subscribe_topics()
+
+    def _subscribe_topics(self) -> None:
+        if not self._mqtt_service.is_connected:
+            return
+        self._mqtt_service.subscribe(IO_DISCOVERY_WILDCARD)
+        self._mqtt_service.subscribe(IO_EVENT_WILDCARD)
+
+    def _on_mqtt_status_changed(self, status: str) -> None:
+        if status == "connected":
+            self._subscribe_topics()
+        elif status in {"disconnected", "offline", "error"} and self._devices:
+            self._devices.clear()
+            self.devices_changed.emit()
+
+    def _on_mqtt_message(self, message: MqttMessage) -> None:
+        topic = message.topic.strip()
+        if topic.startswith(f"{IO_DISCOVERY_PREFIX}/"):
+            self._handle_discovery_message(topic, message.payload)
+        elif topic.startswith(f"{IO_EVENT_PREFIX}/"):
+            self._handle_event_message(topic, message.payload)
+
+    def _handle_discovery_message(self, topic: str, payload: str) -> None:
+        parts = topic[len(IO_DISCOVERY_PREFIX) + 1 :].split("/")
+        if len(parts) != 2 or not parts[0] or not parts[1]:
+            return
+        module_id, device_id = parts
+        device_key = (module_id, device_id)
+
+        cleaned = payload.strip()
+        if not cleaned:
+            if device_key in self._devices:
+                del self._devices[device_key]
+                self.devices_changed.emit()
+            return
+
+        try:
+            raw = json.loads(cleaned)
+        except json.JSONDecodeError as exc:
+            _logger.warning("Ignoring malformed IO discovery JSON on %s: %s", topic, exc)
+            return
+
+        if not isinstance(raw, dict):
+            return
+
+        manifest = IoDeviceManifest.from_dict(
+            raw,
+            fallback_module_id=module_id,
+            fallback_device_id=device_id,
+        )
+        if manifest is None:
+            return
+
+        self._devices[device_key] = manifest
+        self.devices_changed.emit()
+
+    def _handle_event_message(self, topic: str, payload: str) -> None:
+        parts = topic[len(IO_EVENT_PREFIX) + 1 :].split("/")
+        if len(parts) != 3 or not all(parts):
+            return
+        key = endpoint_key(parts[0], parts[1], parts[2])
+        cleaned = payload.strip()
+        if not cleaned:
+            parsed: dict[str, Any] = {}
+        else:
+            try:
+                loaded = json.loads(cleaned)
+                parsed = loaded if isinstance(loaded, dict) else {"value": loaded}
+            except json.JSONDecodeError:
+                parsed = {"raw": cleaned}
+        self.io_event_received.emit(key, parsed)
+
+    def list_devices(self, online_only: bool = True) -> list[IoDeviceManifest]:
+        """Return discovered device manifests sorted deterministically."""
+        devices = [
+            manifest for manifest in self._devices.values() if (manifest.online or not online_only)
+        ]
+        return sorted(devices, key=lambda m: (m.device_name.lower(), m.module_id, m.device_id))
+
+    def list_endpoints(
+        self,
+        direction: str | None = None,
+        *,
+        online_only: bool = True,
+    ) -> list[tuple[IoDeviceManifest, IoEndpoint, str]]:
+        """Return ``(manifest, endpoint, endpoint_key)`` tuples filtered by optional direction."""
+        results: list[tuple[IoDeviceManifest, IoEndpoint, str]] = []
+        for manifest in self.list_devices(online_only=online_only):
+            for ep in manifest.endpoints:
+                if direction is not None and ep.direction != direction:
+                    continue
+                key = endpoint_key(manifest.module_id, manifest.device_id, ep.endpoint_id)
+                results.append((manifest, ep, key))
+        return results
+
+    def get_endpoint(self, key: str) -> tuple[IoDeviceManifest, IoEndpoint] | None:
+        """Look up ``(manifest, endpoint)`` for a canonical ``endpoint_key``."""
+        parts = key.strip().split("/")
+        if len(parts) != 3:
+            return None
+        manifest = self._devices.get((parts[0], parts[1]))
+        if manifest is None:
+            return None
+        for ep in manifest.endpoints:
+            if ep.endpoint_id == parts[2]:
+                return manifest, ep
+        return None
+
+    def clear(self) -> None:
+        """Clear all cached discovered devices."""
+        if self._devices:
+            self._devices.clear()
+            self.devices_changed.emit()
+
+    @staticmethod
+    def publish_device_manifest(
+        mqtt_service: MqttService,
+        manifest: IoDeviceManifest,
+    ) -> bool:
+        """Publish a retained discovery manifest when ``mqtt_service`` is connected."""
+        if not mqtt_service.is_connected:
+            return False
+        topic = discovery_topic(manifest.module_id, manifest.device_id)
+        return mqtt_service.publish(topic, json.dumps(manifest.to_dict()), qos=0, retain=True)
+
+    @staticmethod
+    def clear_device_manifest(
+        mqtt_service: MqttService,
+        module_id: str,
+        device_id: str,
+    ) -> bool:
+        """Clear a retained discovery manifest by publishing an empty retained payload."""
+        if not mqtt_service.is_connected:
+            return False
+        topic = discovery_topic(module_id, device_id)
+        return mqtt_service.publish(topic, "", qos=0, retain=True)
+
+    @staticmethod
+    def publish_input_event(
+        mqtt_service: MqttService,
+        module_id: str,
+        device_id: str,
+        endpoint_id: str,
+        payload: dict[str, Any],
+    ) -> bool:
+        """Publish a non-retained sensor input event when ``mqtt_service`` is connected."""
+        if not mqtt_service.is_connected:
+            return False
+        topic = event_topic(module_id, device_id, endpoint_id)
+        return mqtt_service.publish(topic, json.dumps(payload), qos=0, retain=False)
+
+    @staticmethod
+    def send_output_command(
+        mqtt_service: MqttService,
+        key: str,
+        payload: dict[str, Any],
+    ) -> bool:
+        """Publish a non-retained actuator command for canonical endpoint ``key``."""
+        if not mqtt_service.is_connected:
+            return False
+        parts = key.strip().split("/")
+        if len(parts) != 3 or not all(parts):
+            _logger.warning("Invalid IO endpoint key for output command: %r", key)
+            return False
+        topic = command_topic(parts[0], parts[1], parts[2])
+        return mqtt_service.publish(topic, json.dumps(payload), qos=0, retain=False)
+
+
+_IO_REGISTRY: IoDiscoveryRegistry | None = None
+
+
+def get_io_registry() -> IoDiscoveryRegistry:
+    """Return the process-wide ``IoDiscoveryRegistry`` singleton."""
+    global _IO_REGISTRY
+    if _IO_REGISTRY is None:
+        _IO_REGISTRY = IoDiscoveryRegistry()
+    return _IO_REGISTRY
+
+
+def reset_io_registry() -> None:
+    """Reset the process-wide ``IoDiscoveryRegistry`` singleton (primarily for tests)."""
+    global _IO_REGISTRY
+    _IO_REGISTRY = None

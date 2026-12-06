@@ -503,6 +503,7 @@ def test_discover_all_workspace_modules_without_sys_path(
     expected_ids = {
         "dashboard",
         "inventory",
+        "iosimulator",
         "parts_manager",
         "scalextric_arc_pro",
         "sketcher",

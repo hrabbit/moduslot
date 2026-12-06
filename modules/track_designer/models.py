@@ -14,6 +14,70 @@ from PySide6.QtCore import QPointF
 
 PartLookupFn = Callable[[str], dict[str, Any] | None]
 
+IO_INPUT_ROLES: tuple[str, ...] = (
+    "lap_gate",
+    "sector_gate",
+    "pit_entry",
+    "pit_exit",
+    "speed_trap",
+)
+IO_OUTPUT_ROLES: tuple[str, ...] = (
+    "start_lights",
+    "flag_indicator",
+    "power_relay",
+)
+ALL_IO_ROLES: tuple[str, ...] = (*IO_INPUT_ROLES, *IO_OUTPUT_ROLES)
+
+
+def io_direction_for_role(role: str) -> str:
+    """Return ``'output'`` for actuator roles and ``'input'`` for sensor roles."""
+    return "output" if role in IO_OUTPUT_ROLES else "input"
+
+
+@dataclass
+class IoNode:
+    """Logical I/O sensor or actuator marker anchored to a ``PlacedPiece``."""
+
+    node_id: str
+    label: str
+    direction: str
+    role: str
+    instance_id: str
+    lane: str = "all"
+    offset_mm: float = 0.0
+    bound_endpoint: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this I/O node to a JSON-compatible dictionary."""
+        return {
+            "node_id": self.node_id,
+            "label": self.label,
+            "direction": self.direction,
+            "role": self.role,
+            "instance_id": self.instance_id,
+            "lane": self.lane,
+            "offset_mm": float(self.offset_mm),
+            "bound_endpoint": self.bound_endpoint,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> IoNode:
+        """Deserialize an ``IoNode`` from a saved track dictionary entry."""
+        role = str(data.get("role", "sector_gate")).strip() or "sector_gate"
+        raw_dir = str(data.get("direction", "")).strip().lower()
+        direction = raw_dir if raw_dir in {"input", "output"} else io_direction_for_role(role)
+        lane = str(data.get("lane", "all")).strip() or "all"
+        return cls(
+            node_id=str(data.get("node_id") or f"io_{uuid.uuid4().hex[:8]}"),
+            label=str(data.get("label", "I/O Marker")).strip() or "I/O Marker",
+            direction=direction,
+            role=role,
+            instance_id=str(data.get("instance_id", "")).strip(),
+            lane=lane,
+            offset_mm=float(data.get("offset_mm", 0.0)),
+            bound_endpoint=str(data.get("bound_endpoint", "")).strip(),
+        )
+
 
 def transform_local_point(
     lx: float,
@@ -237,8 +301,41 @@ class TrackCircuitGraph:
     def __init__(self) -> None:
         self._pieces: dict[str, PlacedPiece] = {}
         self._seq: int = 0
+        self._io_nodes: dict[str, IoNode] = {}
+        self._io_seq: int = 0
         self.space_underlay_path: str | None = None
         self.part_lookup: PartLookupFn | None = None
+
+    def next_io_node_id(self) -> str:
+        """Generate a unique sequential I/O node identifier (``io_1``, ``io_2``, ...)."""
+        self._io_seq += 1
+        candidate = f"io_{self._io_seq}"
+        while candidate in self._io_nodes:
+            self._io_seq += 1
+            candidate = f"io_{self._io_seq}"
+        return candidate
+
+    @property
+    def io_nodes(self) -> dict[str, IoNode]:
+        """Return the internal mapping of ``node_id -> IoNode``."""
+        return self._io_nodes
+
+    def add_io_node(self, node: IoNode) -> IoNode:
+        """Insert or replace an ``IoNode`` in the circuit graph."""
+        self._io_nodes[node.node_id] = node
+        return node
+
+    def get_io_node(self, node_id: str) -> IoNode | None:
+        """Return the ``IoNode`` for ``node_id``, or ``None``."""
+        return self._io_nodes.get(node_id)
+
+    def remove_io_node(self, node_id: str) -> IoNode | None:
+        """Remove and return the ``IoNode`` for ``node_id``, or ``None``."""
+        return self._io_nodes.pop(node_id, None)
+
+    def get_io_nodes_for_piece(self, instance_id: str) -> list[IoNode]:
+        """Return all ``IoNode`` markers attached to ``instance_id``."""
+        return [node for node in self._io_nodes.values() if node.instance_id == instance_id]
 
     def next_instance_id(self) -> str:
         """Generate a unique sequential instance identifier (``piece_1``, ``piece_2``, ...)."""
@@ -300,12 +397,18 @@ class TrackCircuitGraph:
                     del other.connected_terminals[t_id]
         piece.connected_ports.clear()
         piece.connected_terminals.clear()
+        for node_id in [
+            nid for nid, node in self._io_nodes.items() if node.instance_id == instance_id
+        ]:
+            del self._io_nodes[node_id]
         return piece
 
     def clear(self) -> None:
-        """Remove all pieces from the circuit graph."""
+        """Remove all pieces and I/O nodes from the circuit graph."""
         self._pieces.clear()
         self._seq = 0
+        self._io_nodes.clear()
+        self._io_seq = 0
         self.space_underlay_path = None
 
     def connect_ports(
@@ -577,6 +680,7 @@ class TrackCircuitGraph:
             "schema_version": "1.0",
             "space_underlay_path": self.space_underlay_path,
             "pieces": [piece.to_dict() for piece in self._pieces.values()],
+            "io_nodes": [node.to_dict() for node in self._io_nodes.values()],
         }
 
     @classmethod
@@ -592,5 +696,12 @@ class TrackCircuitGraph:
                 if isinstance(entry, dict):
                     piece = PlacedPiece.from_dict(copy.deepcopy(entry))
                     graph.add_piece(piece)
+        raw_io_nodes = data.get("io_nodes", [])
+        if isinstance(raw_io_nodes, list):
+            for entry in raw_io_nodes:
+                if isinstance(entry, dict):
+                    node = IoNode.from_dict(copy.deepcopy(entry))
+                    graph.add_io_node(node)
         graph._seq = len(graph._pieces)
+        graph._io_seq = len(graph._io_nodes)
         return graph

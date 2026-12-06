@@ -20,6 +20,7 @@ from moduslot.core.app import (
 from moduslot.core.config import get_config_manager
 from moduslot.core.help import HelpRegistry, get_help_registry
 from moduslot.core.i18n import get_i18n
+from moduslot.core.io_discovery import get_io_registry
 from moduslot.core.logger import get_logger, setup_logging
 from moduslot.core.paths import (
     ENV_DEBUG,
@@ -232,6 +233,7 @@ def bootstrap_application(
     venv_manager.mount_site_packages()
     help_registry = get_help_registry()
     help_registry.register_core_topics(HelpRegistry.discover_core_help())
+    io_registry = get_io_registry()
 
     apply_configured_theme(
         app,
@@ -264,6 +266,7 @@ def bootstrap_application(
             mqtt_service=mqtt_service,
             db_manager=db_manager,
             help_registry=help_registry,
+            io_registry=io_registry,
         )
 
     window = MainWindow(

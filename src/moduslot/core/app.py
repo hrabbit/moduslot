@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QApplication
 from moduslot import MODUSLOT_VERSION, __version__
 from moduslot.core.config import ConfigManager, get_config_manager
 from moduslot.core.help import HelpRegistry, get_help_registry
+from moduslot.core.io_discovery import IoDiscoveryRegistry, get_io_registry
 from moduslot.core.logger import ROOT_LOGGER_NAME, get_logger
 from moduslot.core.theme import (
     DEFAULT_COLOR_MODE,
@@ -99,6 +100,7 @@ class ModuSlotApplication(QApplication):
         mqtt_service: MqttService | None = None,
         db_manager: DatabaseManager | None = None,
         help_registry: HelpRegistry | None = None,
+        io_registry: IoDiscoveryRegistry | None = None,
     ) -> None:
         super().__init__(list(argv) if argv is not None else sys.argv)
         self._event_bus: EventBus | None = event_bus
@@ -106,6 +108,7 @@ class ModuSlotApplication(QApplication):
         self._mqtt_service: MqttService | None = mqtt_service
         self._db_manager: DatabaseManager | None = db_manager
         self._help_registry: HelpRegistry | None = help_registry
+        self._io_registry: IoDiscoveryRegistry | None = io_registry
         self._gui_initialized = event_bus is not None
         self._shutting_down = False
         self._shutdown_complete = False
@@ -121,6 +124,13 @@ class ModuSlotApplication(QApplication):
         if self._help_registry is None:
             self._help_registry = get_help_registry()
         return self._help_registry
+
+    @property
+    def io_registry(self) -> IoDiscoveryRegistry:
+        """Return the active ``IoDiscoveryRegistry`` instance."""
+        if self._io_registry is None:
+            self._io_registry = get_io_registry()
+        return self._io_registry
 
     @property
     def shutdown_complete(self) -> bool:
@@ -140,6 +150,7 @@ class ModuSlotApplication(QApplication):
         mqtt_service: MqttService | None = None,
         db_manager: DatabaseManager | None = None,
         help_registry: HelpRegistry | None = None,
+        io_registry: IoDiscoveryRegistry | None = None,
     ) -> None:
         """Attach initialized core services for crash notifications and ordered teardown."""
         if event_bus is not None:
@@ -153,6 +164,8 @@ class ModuSlotApplication(QApplication):
             self._db_manager = db_manager
         if help_registry is not None:
             self._help_registry = help_registry
+        if io_registry is not None:
+            self._io_registry = io_registry
 
     def install_exception_hook(self) -> None:
         """Install the global uncaught exception handler on ``sys.excepthook``."""

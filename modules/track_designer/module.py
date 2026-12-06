@@ -214,6 +214,7 @@ class TrackDesignerModule(BaseModule):
         return [
             self._view.action_select_tool,
             self._view.action_measure_tool,
+            self._view.action_add_io_marker,
             make_toolbar_separator(self._view),
             self._view.action_grid,
             self._view.action_snap,
