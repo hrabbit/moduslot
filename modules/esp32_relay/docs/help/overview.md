@@ -10,10 +10,11 @@ The **ESP32 Relay** (`esp32_relay`) is a headless hardware bridge module (`has_v
 
 ## Preferences (`Preferences → ESP32 Relay`)
 
-- **`+ Add ESP32 Device...`**: Register a physical MQTT-bridged ESP32 controller with a display name and topic prefix (e.g. `esp32/track_01`).
-- **`+ Add Virtual Device`**: Create a virtual ESP32 controller immediately for offline testing alongside **IO Simulator** and **Track Designer**.
-- **Per-Device Enable / Disable**: Toggle each controller's checkbox to immediately publish or clear its retained `IoDeviceManifest` in `IoDiscoveryRegistry`.
-- **Rename / Remove**: Manage configured controllers stored in `~/.moduslot/data/esp32_relay.db`.
+- **`Configured ESP32s`**:
+  - **`+ Add ESP32 Device...`**: Located above the device list; registers a physical MQTT-bridged ESP32 controller with a display name and topic prefix (e.g. `esp32/track_01`).
+  - **`+ Add Virtual Device`**: Located directly beside `+ Add ESP32 Device...` above the list; creates a virtual ESP32 controller immediately for offline testing alongside **IO Simulator** and **Track Designer**.
+- **`Device Details`** (bottom inspector panel for the selected controller):
+  - Edit **`Custom Name`** inline and click **`Rename`**, view **`Device ID`**, **`Topic Prefix`**, and **`Type`** (`Virtual ESP32` / `MQTT Bridge`), toggle **`Status` (`Enabled`)** to immediately publish or clear its retained `IoDeviceManifest`, or click **`Remove Device`** to delete it from `~/.moduslot/data/esp32_relay.db`.
 
 ## Advertised Endpoints
 

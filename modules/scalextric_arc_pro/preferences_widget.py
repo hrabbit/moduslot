@@ -104,7 +104,7 @@ class ArcProPreferencesWidget(QWidget):
         root.addWidget(self.warning_banner)
 
         # 2. Startup Autostart Control
-        service_group = QGroupBox("BLE Service & Startup", self)
+        service_group = QGroupBox("BLE Service Startup", self)
         service_layout = QVBoxLayout(service_group)
         service_layout.setSpacing(8)
         self.service_status_label = QLabel("Service Status: Offline", service_group)
@@ -129,6 +129,12 @@ class ArcProPreferencesWidget(QWidget):
         self.add_powerbase_btn.setObjectName("btn_arcpro_add_powerbase")
         self.add_powerbase_btn.clicked.connect(self.open_scan_dialog)
         toolbar_row.addWidget(self.add_powerbase_btn)
+
+        self.add_virtual_btn = QPushButton("+ Add Virtual Device", devices_group)
+        self.add_virtual_btn.setObjectName("btn_arcpro_add_virtual")
+        self.add_virtual_btn.clicked.connect(self._on_add_virtual_clicked)
+        toolbar_row.addWidget(self.add_virtual_btn)
+
         toolbar_row.addStretch(1)
         devices_layout.addLayout(toolbar_row)
 
@@ -206,6 +212,7 @@ class ArcProPreferencesWidget(QWidget):
         self.autostart_checkbox.setEnabled(self._adapter_available)
         self.device_list.setEnabled(True)
         self.add_powerbase_btn.setEnabled(True)
+        self.add_virtual_btn.setEnabled(True)
         self._update_detail_controls_enabled()
         self._update_service_status_badge(self._engine.get_status_summary())
 
@@ -380,6 +387,22 @@ class ArcProPreferencesWidget(QWidget):
         self._engine.ble_service.disconnect_device(dev_id)
         self._engine.repository.remove_device(dev_id)
         self._engine.notify_devices_changed()
+
+    def _on_add_virtual_clicked(self) -> dict[str, Any]:
+        """Create and select a virtual ARC PRO powerbase directly from the preferences list."""
+        device = self._engine.repository.add_virtual_device()
+        self._engine.notify_devices_changed()
+        for idx in range(self.device_list.count()):
+            item = self.device_list.item(idx)
+            if item is not None and item.data(_ROLE_DEVICE_ID) == device["id"]:
+                self.device_list.setCurrentRow(idx)
+                break
+        self._event_bus.toast_requested.emit(
+            "Scalextric ARC PRO",
+            f"Added virtual device '{device['name']}'.",
+            "info",
+        )
+        return device
 
     def open_scan_dialog(self) -> int:
         """Launch the modal ``ArcProScanDialog`` to discover BLE or add virtual powerbases."""

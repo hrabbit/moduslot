@@ -214,15 +214,24 @@ def test_preferences_and_scan_dialog_virtual_and_toggle_ui(
         assert dialog.added_device["is_virtual"] is True
         assert any("Virtual ARC PRO 'Desk Sim PB' added." in msg for _, msg, _ in toasts)
 
-        # Preferences widget keeps device list & Add Powerbase enabled even without BT
+        # Preferences widget keeps device list, Add Powerbase, and + Add Virtual Device enabled
         prefs = ArcProPreferencesWidget(engine=engine, event_bus=event_bus)
         qtbot.addWidget(prefs)
+        prefs.show()
         assert prefs.add_powerbase_btn.isEnabled() is True
+        assert prefs.add_virtual_btn.isEnabled() is True
+        assert prefs.add_virtual_btn.y() < prefs.device_list.y()
         assert prefs.device_list.isEnabled() is True
         assert prefs.device_list.count() == 1
         assert prefs.enabled_checkbox.isChecked() is True
 
-        # Unchecking enabled_checkbox persists enabled=False in SQLite
+        # Clicking + Add Virtual Device directly on Preferences creates & selects a virtual unit
+        prefs.add_virtual_btn.click()
+        assert prefs.device_list.count() == 2
+        assert "Virtual" in prefs.name_edit.text()
+
+        # Select first device and verify unchecking enabled_checkbox persists enabled=False
+        prefs.device_list.setCurrentRow(0)
         prefs.enabled_checkbox.setChecked(False)
         reloaded = engine.repository.get_device(dialog.added_device["id"])
         assert reloaded is not None

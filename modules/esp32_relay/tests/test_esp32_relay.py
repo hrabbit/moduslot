@@ -137,8 +137,11 @@ def test_esp32_engine_reactive_mqtt_manifests_and_command_forwarding(tmp_path: P
 def test_esp32_preferences_and_unified_status_bar_widget(
     qtbot: QtBot,
     tmp_path: Path,
+    monkeypatch: Any,
 ) -> None:
-    """Preferences widget manages devices and status bar pill is a single unified QPushButton."""
+    """Preferences widget matches ARC PRO layout (top add buttons + bottom Device Details)."""
+    from PySide6.QtWidgets import QMessageBox
+
     paths.set_runtime_root(tmp_path / ".moduslot")
     paths.ensure_runtime_directories()
     db_mgr = DatabaseManager()
@@ -169,14 +172,22 @@ def test_esp32_preferences_and_unified_status_bar_widget(
     prefs.show()
     pill.show()
 
-    # Add virtual device via button
+    # Verify aligned section headers and top Add buttons above the device list
+    assert prefs.devices_group.title() == "Configured ESP32s"
+    assert prefs.detail_group.title() == "Device Details"
+    assert prefs.btn_add_device.y() < prefs.device_list.y()
+    assert prefs.btn_add_virtual.y() < prefs.device_list.y()
+
+    # Add virtual device via button -> selects it and populates Device Details
     qtbot.mouseClick(prefs.btn_add_virtual, Qt.MouseButton.LeftButton)
     assert prefs.device_list.count() == 1
     assert "[Virtual]" in prefs.device_list.item(0).text()
+    assert prefs.name_edit.text() == "Virtual ESP32 1"
+    assert prefs.type_label.text() == "Virtual ESP32"
+    assert prefs.enabled_checkbox.isChecked() is True
 
-    # Uncheck device in list -> persists enabled=False
-    item = prefs.device_list.item(0)
-    item.setCheckState(Qt.CheckState.Unchecked)
+    # Toggle enabled checkbox in Device Details -> persists enabled=False
+    prefs.enabled_checkbox.setChecked(False)
     assert isinstance(module.engine, Esp32RelayEngine)
     assert len(module.engine.repository.get_enabled_devices()) == 0
 
@@ -190,15 +201,20 @@ def test_esp32_preferences_and_unified_status_bar_widget(
     menu = pill.build_context_menu()
     assert len(menu.actions()) >= 2
 
-    # Exercise rename, remove, save_settings, and offline toggle toast
-    prefs.device_list.setCurrentRow(0)
-    dev_id = str(prefs.device_list.item(0).data(Qt.ItemDataRole.UserRole))
-    assert module.engine.rename_device(dev_id, "Renamed Virtual ESP32") is True
+    # Inline rename in Device Details updates SQLite and list
+    prefs.name_edit.setText("Renamed Virtual ESP32")
+    qtbot.mouseClick(prefs.btn_rename, Qt.MouseButton.LeftButton)
     assert "Renamed Virtual ESP32" in prefs.device_list.item(0).text()
 
-    prefs.device_list.setCurrentRow(0)
+    # Remove Device button prompts confirmation and deletes from SQLite
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        staticmethod(lambda *_args, **_kwargs: QMessageBox.StandardButton.Yes),
+    )
     qtbot.mouseClick(prefs.btn_remove, Qt.MouseButton.LeftButton)
     assert prefs.device_list.count() == 0
+    assert prefs.device_id_label.text() == "—"
     prefs.save_settings()
 
     # Exercise Add ESP32 Device dialog and empty-name guards
