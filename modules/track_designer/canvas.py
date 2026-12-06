@@ -29,11 +29,9 @@ from PySide6.QtGui import (
     QPen,
     QPixmap,
     QPolygonF,
-    QSurfaceFormat,
     QUndoStack,
     QWheelEvent,
 )
-from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import (
     QApplication,
     QGraphicsItem,
@@ -96,6 +94,7 @@ from modules.track_designer.space_selector import (
     load_space_underlay,
     point_inside_space,
 )
+from moduslot.core.graphics import create_optimal_viewport
 from moduslot.core.i18n import get_i18n
 from moduslot.core.theme import ThemeManager, get_theme_manager
 
@@ -478,14 +477,11 @@ class TrackCanvas(QGraphicsView):
         )
         self.setScene(self._scene)
 
-        # Enable GPU-accelerated OpenGL 2D rendering with 4x MSAA antialiasing and VSync
-        # (swap interval 1 caps buffer swaps to the display refresh rate).
-        gl_format = QSurfaceFormat()
-        gl_format.setSamples(4)
-        gl_format.setSwapInterval(1)
-        gl_widget = QOpenGLWidget()
-        gl_widget.setFormat(gl_format)
-        self.setViewport(gl_widget)
+        # Enable GPU-accelerated OpenGL 2D rendering with 4x MSAA + VSync when supported;
+        # otherwise keep the default Qt software viewport to avoid QRhiGles2 failures.
+        viewport = create_optimal_viewport(prefer_opengl=True, samples=4)
+        if viewport is not None:
+            self.setViewport(viewport)
 
         self.setRenderHints(
             QPainter.RenderHint.Antialiasing

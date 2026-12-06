@@ -7,9 +7,9 @@ from typing import override
 from unittest.mock import patch
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt
-from PySide6.QtGui import QImage, QMouseEvent, QPainter, QWheelEvent
+from PySide6.QtGui import QImage, QMouseEvent, QPainter, QSurfaceFormat, QWheelEvent
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
-from PySide6.QtWidgets import QGraphicsItem, QGraphicsView
+from PySide6.QtWidgets import QGraphicsItem, QGraphicsView, QWidget
 from pytestqt.qtbot import QtBot
 
 from modules.parts_manager.engine import PartsManagerEngine
@@ -32,39 +32,54 @@ def test_canvas_uses_opengl_viewport_smart_update_and_item_coordinate_cache(
     qtbot: QtBot,
     tmp_path: Path,
 ) -> None:
-    """TrackCanvas enables QOpenGLWidget (MSAA + VSync), SmartViewportUpdate, pre-built paths."""
+    """TrackCanvas safely falls back to software QWidget when OpenGL is unavailable, and uses
+    QOpenGLWidget (MSAA + VSync) when OpenGL is available."""
     engine = _make_engine(tmp_path)
-    canvas = TrackCanvas(engine=engine)
-    qtbot.addWidget(canvas)
 
-    # 1. OpenGL hardware viewport configured with 4x MSAA
-    viewport = canvas.viewport()
-    assert isinstance(viewport, QOpenGLWidget)
-    assert viewport.format().samples() == 4
-    assert viewport.format().swapInterval() == 1
-    canvas.show()
+    # 1a. Safe software fallback when create_optimal_viewport() returns None (e.g. offscreen/no GL)
+    with patch.object(canvas_module, "create_optimal_viewport", return_value=None):
+        canvas = TrackCanvas(engine=engine)
+        qtbot.addWidget(canvas)
+        viewport = canvas.viewport()
+        assert isinstance(viewport, QWidget)
+        assert not isinstance(viewport, QOpenGLWidget)
+        canvas.show()
 
-    # 2. SmartViewportUpdate & optimization flags
-    assert canvas.viewportUpdateMode() == QGraphicsView.ViewportUpdateMode.SmartViewportUpdate
-    flags = canvas.optimizationFlags()
-    assert bool(flags & QGraphicsView.OptimizationFlag.DontSavePainterState)
-    assert bool(flags & QGraphicsView.OptimizationFlag.DontAdjustForAntialiasing)
+        # SmartViewportUpdate & optimization flags still enabled on software viewport
+        assert canvas.viewportUpdateMode() == QGraphicsView.ViewportUpdateMode.SmartViewportUpdate
+        flags = canvas.optimizationFlags()
+        assert bool(flags & QGraphicsView.OptimizationFlag.DontSavePainterState)
+        assert bool(flags & QGraphicsView.OptimizationFlag.DontAdjustForAntialiasing)
 
-    # 3. Pre-rendered tiled background grid pixmap brush
-    assert not canvas.backgroundBrush().texture().isNull()
-    canvas.set_show_grid(False)
-    assert canvas.backgroundBrush().texture().isNull()
-    canvas.set_show_grid(True)
-    assert not canvas.backgroundBrush().texture().isNull()
+        # Pre-rendered tiled background grid pixmap brush
+        assert not canvas.backgroundBrush().texture().isNull()
+        canvas.set_show_grid(False)
+        assert canvas.backgroundBrush().texture().isNull()
+        canvas.set_show_grid(True)
+        assert not canvas.backgroundBrush().texture().isNull()
 
-    # 4. PlacedTrackItem paints pre-built vector paths with NoCache (no QPixmapCache thrash)
-    assert PlacedTrackItem is TrackPieceGraphicsItem
-    piece = engine.place_at_track_head("20509")
-    assert piece is not None
-    item = canvas.piece_items[piece.instance_id]
-    assert item.cacheMode() == QGraphicsItem.CacheMode.NoCache
-    assert not item.render_geometry.polygon.isEmpty()
-    assert item.render_geometry.slots
+        # PlacedTrackItem paints pre-built vector paths with NoCache (no QPixmapCache thrash)
+        assert PlacedTrackItem is TrackPieceGraphicsItem
+        piece = engine.place_at_track_head("20509")
+        assert piece is not None
+        item = canvas.piece_items[piece.instance_id]
+        assert item.cacheMode() == QGraphicsItem.CacheMode.NoCache
+        assert not item.render_geometry.polygon.isEmpty()
+        assert item.render_geometry.slots
+
+    # 1b. Hardware OpenGL viewport applied when create_optimal_viewport() returns QOpenGLWidget
+    gl_format = QSurfaceFormat()
+    gl_format.setSamples(4)
+    gl_format.setSwapInterval(1)
+    gl_widget = QOpenGLWidget()
+    gl_widget.setFormat(gl_format)
+    with patch.object(canvas_module, "create_optimal_viewport", return_value=gl_widget):
+        gl_canvas = TrackCanvas(engine=engine)
+        qtbot.addWidget(gl_canvas)
+        gl_vp = gl_canvas.viewport()
+        assert isinstance(gl_vp, QOpenGLWidget)
+        assert gl_vp.format().samples() == 4
+        assert gl_vp.format().swapInterval() == 1
 
 
 def test_canvas_defers_heavy_health_analysis_during_piece_drag(

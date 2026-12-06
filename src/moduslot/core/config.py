@@ -24,6 +24,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "general": {
         "units": "metric",
         "language": "en",
+        "hardware_acceleration": True,
     },
     "appearance": {
         "style": "Modern",

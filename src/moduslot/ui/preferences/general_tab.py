@@ -6,6 +6,7 @@ from typing import Any
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFormLayout,
     QGroupBox,
@@ -91,6 +92,14 @@ class GeneralTab(QWidget):
         self.language_combo.setObjectName("general_language_combo")
         self.refresh_languages()
         general_form.addRow("Language:", self.language_combo)
+
+        self.hardware_acceleration_checkbox = QCheckBox(
+            "Enable Hardware OpenGL Canvas Acceleration (requires restart or new canvas)",
+            general_group,
+        )
+        self.hardware_acceleration_checkbox.setObjectName("general_hardware_acceleration_checkbox")
+        self.hardware_acceleration_checkbox.setChecked(True)
+        general_form.addRow("Graphics:", self.hardware_acceleration_checkbox)
 
         appearance_group = QGroupBox("Appearance", self)
         appearance_form = QFormLayout(appearance_group)
@@ -211,6 +220,9 @@ class GeneralTab(QWidget):
                 lang_idx = self.language_combo.findData(language)
             self.language_combo.setCurrentIndex(lang_idx if lang_idx >= 0 else 0)
 
+            hw_accel = bool(general_cfg.get("hardware_acceleration", True))
+            self.hardware_acceleration_checkbox.setChecked(hw_accel)
+
             app_cfg = appearance_cfg if appearance_cfg is not None else {}
             style = str(app_cfg.get("style", DEFAULT_STYLE))
             color_mode = str(app_cfg.get("color_mode", DEFAULT_COLOR_MODE))
@@ -228,13 +240,14 @@ class GeneralTab(QWidget):
         finally:
             self._loading = False
 
-    def export_config(self) -> dict[str, str]:
+    def export_config(self) -> dict[str, Any]:
         """Export current tab values as a ``general`` configuration dictionary."""
         units = str(self.units_combo.currentData() or "metric")
         language = str(self.language_combo.currentData() or DEFAULT_LANGUAGE)
         return {
             "units": units,
             "language": language,
+            "hardware_acceleration": self.hardware_acceleration_checkbox.isChecked(),
         }
 
     def export_appearance_config(self) -> dict[str, str]:

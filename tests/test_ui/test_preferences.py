@@ -113,7 +113,13 @@ def test_general_tab_languages_themes_and_roundtrip(
     )
     # Programmatic load does not trigger spurious apply_theme calls
     assert applied_events == []
-    assert tab.export_config() == {"units": "imperial", "language": "es"}
+    assert tab.export_config() == {
+        "units": "imperial",
+        "language": "es",
+        "hardware_acceleration": True,
+    }
+    tab.hardware_acceleration_checkbox.setChecked(False)
+    assert tab.export_config()["hardware_acceleration"] is False
     assert tab.export_appearance_config() == {"style": "Modern", "color_mode": "Light"}
 
     # Changing Color Scheme combo triggers live theme apply and persists to ConfigManager
@@ -602,6 +608,7 @@ def test_preferences_dialog_apply_ok_cancel_and_live_propagation(
         assert saved_on_disk["general"] == {
             "units": "imperial",
             "language": "fr",
+            "hardware_acceleration": True,
         }
         assert saved_on_disk["appearance"] == {
             "style": "Modern",
