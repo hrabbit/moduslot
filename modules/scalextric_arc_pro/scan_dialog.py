@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import importlib
+import inspect
+import threading
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, override
 
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (
@@ -102,13 +106,33 @@ def filter_discovered_peripherals(
     return results
 
 
-def default_ble_scan(timeout_s: float = 4.0) -> list[DiscoveredPeripheral]:
-    """Scan nearby BLE peripherals using ``bleak.BleakScanner``."""
+def default_ble_scan(
+    timeout_s: float = 4.0,
+    cancel_event: threading.Event | None = None,
+) -> list[DiscoveredPeripheral]:
+    """Scan nearby BLE peripherals using ``bleak.BleakScanner`` with cooperative cancellation."""
     bleak_mod = importlib.import_module("bleak")
     scanner_cls = bleak_mod.BleakScanner
 
     async def _discover() -> list[DiscoveredPeripheral]:
-        found = await scanner_cls.discover(timeout=timeout_s, return_adv=True)
+        if cancel_event is not None and hasattr(scanner_cls, "__aenter__"):
+            collected: dict[str, tuple[Any, Any]] = {}
+
+            def _on_detect(device: Any, adv_data: Any) -> None:
+                addr = str(getattr(device, "address", ""))
+                if addr:
+                    collected[addr] = (device, adv_data)
+
+            deadline = time.monotonic() + max(0.1, float(timeout_s))
+            async with scanner_cls(detection_callback=_on_detect):
+                while time.monotonic() < deadline:
+                    if cancel_event.is_set():
+                        break
+                    await asyncio.sleep(min(0.1, max(0.01, deadline - time.monotonic())))
+            found = collected
+        else:
+            found = await scanner_cls.discover(timeout=timeout_s, return_adv=True)
+
         items: list[DiscoveredPeripheral] = []
         for _addr, (device, adv_data) in found.items():
             items.append(
@@ -142,7 +166,7 @@ def default_ble_handshake(mac_address: str) -> str:
 
 
 class _BleScanWorker(QThread):
-    """Background worker executing BLE peripheral discovery without blocking Qt GUI."""
+    """Background worker executing BLE peripheral discovery with cooperative cancellation."""
 
     scan_finished = Signal(list)
     scan_failed = Signal(str)
@@ -156,13 +180,47 @@ class _BleScanWorker(QThread):
         super().__init__(parent)
         self._scanner_fn = scanner_fn
         self._timeout_s = timeout_s
+        self._cancel_event = threading.Event()
+
+    @property
+    def cancel_event(self) -> threading.Event:
+        """Return the cooperative cancellation event for this scan worker."""
+        return self._cancel_event
+
+    @property
+    def is_cancelled(self) -> bool:
+        """Return True once ``cancel()`` has been requested."""
+        return self._cancel_event.is_set()
+
+    def cancel(self) -> None:
+        """Request cooperative cancellation of the in-flight scan."""
+        self._cancel_event.set()
+        self.requestInterruption()
+
+    def stop(self) -> None:
+        """Alias for ``cancel()``."""
+        self.cancel()
+
+    def _invoke_scanner(self) -> list[DiscoveredPeripheral]:
+        try:
+            params = inspect.signature(self._scanner_fn).parameters
+            accepts_cancel = "cancel_event" in params or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+            )
+        except (TypeError, ValueError):
+            accepts_cancel = False
+        if accepts_cancel:
+            return list(self._scanner_fn(self._timeout_s, cancel_event=self._cancel_event))
+        return list(self._scanner_fn(self._timeout_s))
 
     def run(self) -> None:
         try:
-            devices = self._scanner_fn(self._timeout_s)
-            self.scan_finished.emit(list(devices))
+            devices = self._invoke_scanner()
+            if not self._cancel_event.is_set():
+                self.scan_finished.emit(devices)
         except Exception as exc:
-            self.scan_failed.emit(str(exc))
+            if not self._cancel_event.is_set():
+                self.scan_failed.emit(str(exc))
 
 
 class _BleHandshakeWorker(QThread):
@@ -180,13 +238,30 @@ class _BleHandshakeWorker(QThread):
         super().__init__(parent)
         self._handshake_fn = handshake_fn
         self._mac_address = mac_address
+        self._cancel_event = threading.Event()
+
+    @property
+    def is_cancelled(self) -> bool:
+        """Return True once ``cancel()`` has been requested."""
+        return self._cancel_event.is_set()
+
+    def cancel(self) -> None:
+        """Request cooperative cancellation of the handshake worker."""
+        self._cancel_event.set()
+        self.requestInterruption()
+
+    def stop(self) -> None:
+        """Alias for ``cancel()``."""
+        self.cancel()
 
     def run(self) -> None:
         try:
             firmware = self._handshake_fn(self._mac_address)
-            self.handshake_finished.emit(firmware or "Unknown")
+            if not self._cancel_event.is_set():
+                self.handshake_finished.emit(firmware or "Unknown")
         except Exception as exc:
-            self.handshake_failed.emit(str(exc))
+            if not self._cancel_event.is_set():
+                self.handshake_failed.emit(str(exc))
 
 
 class ArcProScanDialog(QDialog):
@@ -227,6 +302,7 @@ class ArcProScanDialog(QDialog):
         self._discovered: list[DiscoveredPeripheral] = []
         self._scan_worker: _BleScanWorker | None = None
         self._handshake_worker: _BleHandshakeWorker | None = None
+        self._stopping_workers: bool = False
         self._pending_peripheral: DiscoveredPeripheral | None = None
         self._added_device: dict[str, Any] | None = None
 
@@ -358,7 +434,9 @@ class ArcProScanDialog(QDialog):
         if not self._driver_available:
             self._show_subsystem_unavailable("bleak package is not available")
             return
-        if self._scan_worker is not None and self._scan_worker.isRunning():
+        if self._stopping_workers or (
+            self._scan_worker is not None and self._scan_worker.isRunning()
+        ):
             return
         self._discovered.clear()
         self.device_table.clearSpans()
@@ -368,7 +446,7 @@ class ArcProScanDialog(QDialog):
         self.progress_bar.setRange(0, 0)
         self.status_label.setText("Scanning for nearby Scalextric ARC PRO devices...")
 
-        worker = _BleScanWorker(self._scanner_fn, parent=self)
+        worker = _BleScanWorker(self._scanner_fn, parent=None)
         worker.scan_finished.connect(self._on_scan_finished)
         worker.scan_failed.connect(self._on_scan_failed)
         self._scan_worker = worker
@@ -433,7 +511,7 @@ class ArcProScanDialog(QDialog):
             f"Connecting to {peripheral.name} ({peripheral.mac_address}) to read firmware..."
         )
 
-        worker = _BleHandshakeWorker(self._handshake_fn, peripheral.mac_address, parent=self)
+        worker = _BleHandshakeWorker(self._handshake_fn, peripheral.mac_address, parent=None)
         worker.handshake_finished.connect(self._on_handshake_finished)
         worker.handshake_failed.connect(self._on_handshake_failed)
         self._handshake_worker = worker
@@ -479,9 +557,58 @@ class ArcProScanDialog(QDialog):
         self._update_add_button_state()
         self.status_label.setText(f"Handshake failed: {error_message}")
 
+    def _stop_workers(self) -> None:
+        """Cancel, disconnect, and join all background scan/handshake worker threads."""
+        if self._stopping_workers:
+            return
+        self._stopping_workers = True
+        try:
+            scan_worker = self._scan_worker
+            if scan_worker is not None:
+                scan_worker.cancel()
+                with contextlib.suppress(RuntimeError, TypeError):
+                    scan_worker.scan_finished.disconnect(self._on_scan_finished)
+                with contextlib.suppress(RuntimeError, TypeError):
+                    scan_worker.scan_failed.disconnect(self._on_scan_failed)
+                if scan_worker.isRunning():
+                    scan_worker.quit()
+                    scan_worker.wait(2000)
+                self._scan_worker = None
+
+            handshake_worker = self._handshake_worker
+            if handshake_worker is not None:
+                handshake_worker.cancel()
+                with contextlib.suppress(RuntimeError, TypeError):
+                    handshake_worker.handshake_finished.disconnect(self._on_handshake_finished)
+                with contextlib.suppress(RuntimeError, TypeError):
+                    handshake_worker.handshake_failed.disconnect(self._on_handshake_failed)
+                if handshake_worker.isRunning():
+                    handshake_worker.quit()
+                    handshake_worker.wait(2000)
+                self._handshake_worker = None
+        finally:
+            self._stopping_workers = False
+
+    @override
+    def reject(self) -> None:
+        """Stop active worker threads before rejecting (Cancel / Esc)."""
+        self._stop_workers()
+        super().reject()
+
+    @override
+    def accept(self) -> None:
+        """Stop active worker threads before accepting."""
+        self._stop_workers()
+        super().accept()
+
+    @override
+    def done(self, result: int) -> None:
+        """Ensure background workers are joined on any dialog completion path."""
+        self._stop_workers()
+        super().done(result)
+
+    @override
     def closeEvent(self, event: Any) -> None:
         """Ensure background worker threads finish cleanly before dialog closes."""
-        for worker in (self._scan_worker, self._handshake_worker):
-            if worker is not None and worker.isRunning():
-                worker.wait(1500)
+        self._stop_workers()
         super().closeEvent(event)
