@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import html
 from typing import override
 
 from PySide6.QtCore import QModelIndex, QSize, Qt, Signal
-from PySide6.QtGui import QShowEvent
+from PySide6.QtGui import QCloseEvent, QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFormLayout,
@@ -14,11 +15,13 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QListWidgetItem,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
 from moduslot.core.config import ConfigManager
+from moduslot.core.update_checker import UpdateCheckResult, UpdateCheckWorker
 from moduslot.modules.base import ModuleMetadata
 from moduslot.modules.loader import ModuleManager
 
@@ -49,6 +52,8 @@ class ModulesTab(QWidget):
         self._module_manager = module_manager
         self._config_manager = config_manager
         self._metadata_by_id: dict[str, ModuleMetadata] = {}
+        self._update_results: dict[str, UpdateCheckResult] = {}
+        self._active_worker: UpdateCheckWorker | None = None
         self._populating = False
 
         root_layout = QHBoxLayout(self)
@@ -89,6 +94,26 @@ class ModulesTab(QWidget):
         self.dependencies_value.setWordWrap(True)
         self.soft_dependencies_value = QLabel("-", self.summary_card)
         self.soft_dependencies_value.setWordWrap(True)
+        self.url_value = QLabel("-", self.summary_card)
+        self.url_value.setObjectName("module_url_label")
+        self.url_value.setWordWrap(True)
+        self.url_value.setOpenExternalLinks(True)
+        self.url_value.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        self.url_value.setEnabled(False)
+
+        self.check_updates_btn = QPushButton("Check for Updates", self.summary_card)
+        self.check_updates_btn.setObjectName("module_check_updates_btn")
+        self.check_updates_btn.setEnabled(False)
+        self.check_updates_btn.clicked.connect(self._on_check_updates_clicked)
+
+        self.update_status_label = QLabel("", self.summary_card)
+        self.update_status_label.setObjectName("module_update_status_label")
+        self.update_status_label.setWordWrap(True)
+        self.update_status_label.setOpenExternalLinks(True)
+        self.update_status_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextBrowserInteraction
+        )
+
         self.error_value = QLabel("", self.summary_card)
         self.error_value.setObjectName("module_error_label")
         self.error_value.setWordWrap(True)
@@ -102,6 +127,9 @@ class ModulesTab(QWidget):
         card_layout.addRow("Description:", self.description_value)
         card_layout.addRow("Dependencies:", self.dependencies_value)
         card_layout.addRow("Soft Dependencies:", self.soft_dependencies_value)
+        card_layout.addRow("Homepage / Repo:", self.url_value)
+        card_layout.addRow("Updates:", self.check_updates_btn)
+        card_layout.addRow("", self.update_status_label)
         card_layout.addRow(self.error_value)
 
         root_layout.addWidget(self.summary_card, 1)
@@ -307,6 +335,72 @@ class ModulesTab(QWidget):
             return reason
         return None
 
+    def _current_selected_metadata(self) -> ModuleMetadata | None:
+        item = self.module_list.currentItem()
+        if item is None:
+            return None
+        mod_id = item.data(Qt.ItemDataRole.UserRole)
+        return self._resolve_metadata(mod_id) if isinstance(mod_id, str) else None
+
+    def _create_update_worker(self, meta: ModuleMetadata) -> UpdateCheckWorker:
+        return UpdateCheckWorker(meta, parent=self)
+
+    def _on_check_updates_clicked(self) -> None:
+        meta = self._current_selected_metadata()
+        if meta is None or not meta.update_url:
+            return
+        if self._active_worker is not None and self._active_worker.isRunning():
+            return
+        self.check_updates_btn.setEnabled(False)
+        self.update_status_label.setText("Checking for updates...")
+        worker = self._create_update_worker(meta)
+        worker.finished_check.connect(self._on_update_check_finished)
+        worker.finished.connect(self._on_worker_thread_finished)
+        self._active_worker = worker
+        worker.start()
+
+    def _on_worker_thread_finished(self) -> None:
+        self._active_worker = None
+        meta = self._current_selected_metadata()
+        self.check_updates_btn.setEnabled(bool(meta is not None and meta.update_url))
+
+    def _on_update_check_finished(self, result: object) -> None:
+        if not isinstance(result, UpdateCheckResult):
+            return
+        self._update_results[result.module_id] = result
+        meta = self._current_selected_metadata()
+        if meta is not None and meta.id == result.module_id:
+            self._render_update_status(result)
+            self.check_updates_btn.setEnabled(bool(meta.update_url))
+
+    def _render_update_status(self, result: UpdateCheckResult | None) -> None:
+        if result is None:
+            self.update_status_label.setText("")
+            return
+        if result.error:
+            self.update_status_label.setStyleSheet("color: #F59E0B;")
+            self.update_status_label.setText(f"Update check failed: {result.error}")
+            return
+        if result.update_available and result.latest_version:
+            self.update_status_label.setStyleSheet("color: #38BDF8; font-weight: 600;")
+            escaped_ver = html.escape(result.latest_version)
+            if result.release_url:
+                escaped_url = html.escape(result.release_url, quote=True)
+                self.update_status_label.setText(
+                    f'<a href="{escaped_url}">Update available: v{escaped_ver}</a>'
+                )
+            else:
+                self.update_status_label.setText(f"Update available: v{escaped_ver}")
+            return
+        self.update_status_label.setStyleSheet("")
+        self.update_status_label.setText(f"Up to date (v{result.current_version})")
+
+    @override
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if self._active_worker is not None and self._active_worker.isRunning():
+            self._active_worker.wait(2000)
+        super().closeEvent(event)
+
     def _update_summary_card(self, item: QListWidgetItem | None) -> None:
         if item is None:
             self._clear_summary_card()
@@ -323,6 +417,18 @@ class ModulesTab(QWidget):
         self.description_value.setText(meta.description or "No description provided.")
         self.dependencies_value.setText(format_dependency_constraints(meta.dependencies))
         self.soft_dependencies_value.setText(format_dependency_constraints(meta.soft_dependencies))
+        if meta.url:
+            escaped_url = html.escape(meta.url, quote=True)
+            self.url_value.setText(f'<a href="{escaped_url}">{escaped_url}</a>')
+            self.url_value.setEnabled(True)
+        else:
+            self.url_value.setText("-")
+            self.url_value.setEnabled(False)
+
+        worker_busy = self._active_worker is not None and self._active_worker.isRunning()
+        self.check_updates_btn.setEnabled(bool(meta.update_url) and not worker_busy)
+        self._render_update_status(self._update_results.get(meta.id))
+
         error_reason = self._get_module_error_reason(meta.id)
         if error_reason:
             self.error_value.setText(f"Dependency Error: {error_reason}")
@@ -340,7 +446,11 @@ class ModulesTab(QWidget):
             self.description_value,
             self.dependencies_value,
             self.soft_dependencies_value,
+            self.url_value,
         ):
             label.setText("-")
+        self.url_value.setEnabled(False)
+        self.check_updates_btn.setEnabled(False)
+        self.update_status_label.setText("")
         self.error_value.setText("")
         self.error_value.setVisible(False)

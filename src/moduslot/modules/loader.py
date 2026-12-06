@@ -23,6 +23,7 @@ from moduslot.core.resolver import (
     parse_version,
     version_satisfies,
 )
+from moduslot.core.update_checker import sanitize_project_url, sanitize_update_url
 from moduslot.core.venv_manager import VenvManager, get_venv_manager
 from moduslot.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata, ModuleState
 from moduslot.services.db import DatabaseManager, get_db_manager
@@ -267,6 +268,9 @@ class ModuleManager(QObject):
             api_version = raw_api_version.strip()
             parse_version(api_version)
 
+            project_url = sanitize_project_url(raw.get("url"), module_id=fallback_id)
+            update_url = sanitize_update_url(raw.get("update_url"), module_id=fallback_id)
+
             metadata = ModuleMetadata(
                 id=module_id,
                 name=str(raw.get("name", "")),
@@ -280,6 +284,8 @@ class ModuleManager(QObject):
                 python_dependencies=list(raw_py_deps),
                 has_view=has_view,
                 api_version=api_version,
+                url=project_url,
+                update_url=update_url,
             )
             parse_version(metadata.version)
             return _DiscoveredEntry(

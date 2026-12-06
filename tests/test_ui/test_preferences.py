@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QLabel, QWidget
@@ -1102,3 +1102,81 @@ def test_preferences_dialog_reverts_dirty_module_checkbox_on_cancel(
         assert "editor" in saved_modules["enabled_order"]
         assert "editor" not in saved_modules["disabled"]
         assert dialog.isVisible() is True
+
+
+def test_modules_tab_url_link_and_update_check_ui(qtbot: QtBot) -> None:
+    """ModulesTab renders clickable url link, toggles update button, and displays check results."""
+    from moduslot.core.update_checker import UpdateCheckResult
+
+    tab = ModulesTab()
+    qtbot.addWidget(tab)
+
+    meta_with_urls = ModuleMetadata(
+        id="ext_mod",
+        name="External Mod",
+        version="1.0.0",
+        url="https://github.com/moduslot/ext_mod",
+        update_url="https://example.com/ext_mod/version.json",
+    )
+    meta_plain = ModuleMetadata(
+        id="plain_mod",
+        name="Plain Mod",
+        version="1.0.0",
+    )
+
+    tab.populate_modules([meta_with_urls, meta_plain])
+
+    # First row (ext_mod) has clickable Homepage link and enabled Check for Updates button
+    assert tab.url_value.openExternalLinks() is True
+    assert tab.url_value.isEnabled() is True
+    assert 'href="https://github.com/moduslot/ext_mod"' in tab.url_value.text()
+    assert tab.check_updates_btn.isEnabled() is True
+
+    # Trigger update check with mocked worker returning update available
+    update_result = UpdateCheckResult(
+        module_id="ext_mod",
+        current_version="1.0.0",
+        latest_version="1.2.0",
+        update_available=True,
+        release_url="https://github.com/moduslot/ext_mod/releases/v1.2.0",
+    )
+    fake_worker = MagicMock()
+    fake_worker.isRunning.return_value = False
+    with patch.object(tab, "_create_update_worker", return_value=fake_worker):
+        tab.check_updates_btn.click()
+        fake_worker.start.assert_called_once()
+        tab._on_update_check_finished(update_result)
+
+    assert "Update available: v1.2.0" in tab.update_status_label.text()
+    assert 'href="https://github.com/moduslot/ext_mod/releases/v1.2.0"' in (
+        tab.update_status_label.text()
+    )
+
+    # Up-to-date result
+    tab._on_update_check_finished(
+        UpdateCheckResult(
+            module_id="ext_mod",
+            current_version="1.0.0",
+            latest_version="1.0.0",
+            update_available=False,
+        )
+    )
+    assert tab.update_status_label.text() == "Up to date (v1.0.0)"
+
+    # Error result
+    tab._on_update_check_finished(
+        UpdateCheckResult(
+            module_id="ext_mod",
+            current_version="1.0.0",
+            update_available=False,
+            error="Connection timed out",
+        )
+    )
+    assert "Connection timed out" in tab.update_status_label.text()
+
+    # Selecting plain_mod shows disabled '-' for url and disabled Check for Updates button
+    tab.module_list.setCurrentRow(1)
+    assert tab.url_value.text() == "-"
+    assert tab.url_value.isEnabled() is False
+    assert tab.check_updates_btn.isEnabled() is False
+    assert tab.update_status_label.text() == ""
