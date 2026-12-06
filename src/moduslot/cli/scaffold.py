@@ -336,6 +336,8 @@ Before modifying any code, read both bundled reference documents in `docs/`:
 ## 2. Repository Boundaries & Target API
 - Stay strictly inside this standalone plugin repository; never edit installed `moduslot`
   packages in `site-packages`.
+- Place module-specific specifications, user manuals, and file format docs in
+  `{module_id}/documents/`.
 - Target **ModuSlot Module API `v1.0.0`** (`api_version = "1.0.0"` in `{module_id}/module.json`).
 - Keep `BaseEngine` strictly decoupled from PySide6 widgets; all UI belongs in `BaseView`
   and Qt widgets on the main thread.
@@ -349,6 +351,19 @@ Before modifying any code, read both bundled reference documents in `docs/`:
   - `ruff check .`
   - `ruff format --check .`
   - `QT_QPA_PLATFORM=offscreen pytest`
+"""
+
+
+def _render_module_documents_readme(module_id: str, display_name: str) -> str:
+    """Render ``<module_id>/documents/README.md`` explaining module-owned documentation."""
+    return f"""# {display_name} Documents
+
+`{module_id}/documents/` is the standard home for module-specific specifications,
+user manuals, architecture notes, and file format documentation for `{module_id}`
+(mirroring `modules/<module_id>/documents/` in built-in ModuSlot modules).
+
+Host framework reference guides (the ModuSlot Module Developer Handbook and
+Third-Party Module SDK & Scaffold Guide) live in `docs/` at the workspace root.
 """
 
 
@@ -621,12 +636,20 @@ def scaffold_module_detailed(
 
     destination.mkdir(parents=True, exist_ok=True)
     module_dir = destination / validated_id
+    module_documents_dir = module_dir / "documents"
     migrations_dir = module_dir / "migrations"
     i18n_dir = module_dir / "i18n"
     tests_dir = destination / "tests"
     docs_dir = destination / "docs"
 
-    for directory in (module_dir, migrations_dir, i18n_dir, tests_dir, docs_dir):
+    for directory in (
+        module_dir,
+        module_documents_dir,
+        migrations_dir,
+        i18n_dir,
+        tests_dir,
+        docs_dir,
+    ):
         directory.mkdir(parents=True, exist_ok=True)
 
     copied_docs = _copy_reference_docs(docs_dir)
@@ -669,6 +692,10 @@ def scaffold_module_detailed(
             class_prefix=class_prefix,
             has_view=has_view,
         ),
+        encoding="utf-8",
+    )
+    (module_documents_dir / "README.md").write_text(
+        _render_module_documents_readme(validated_id, display_name),
         encoding="utf-8",
     )
     (migrations_dir / "001_initial_schema.sql").write_text(

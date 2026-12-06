@@ -72,6 +72,7 @@ def test_scaffold_generates_complete_workspace_and_bundled_docs(
         target / "lap_analytics" / "__init__.py",
         target / "lap_analytics" / "module.json",
         target / "lap_analytics" / "module.py",
+        target / "lap_analytics" / "documents" / "README.md",
         target / "lap_analytics" / "migrations" / "001_initial_schema.sql",
         target / "lap_analytics" / "i18n" / "en.json",
         target / "tests" / "__init__.py",
@@ -110,8 +111,15 @@ def test_scaffold_generates_complete_workspace_and_bundled_docs(
     agents_md = (target / "AGENTS.md").read_text(encoding="utf-8")
     assert HANDBOOK_DOC in agents_md
     assert GUIDE_DOC in agents_md
+    assert "lap_analytics/documents/" in agents_md
     assert "v1.0.0" in agents_md
     assert "tmp_path" in agents_md
+
+    module_docs_readme = (target / "lap_analytics" / "documents" / "README.md").read_text(
+        encoding="utf-8"
+    )
+    assert "lap_analytics/documents/" in module_docs_readme
+    assert "docs/" in module_docs_readme
 
 
 def test_docs_fallback_to_repo_and_empty_stub(
