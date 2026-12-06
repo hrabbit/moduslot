@@ -152,7 +152,7 @@ def test_inspector_drawer_publisher_bar_presets_publish_and_offline_warning(
         qos=0,
         retain=False,
     )
-    assert ("MQTT Published", f"Published message to {PRESET_LAP1_TOPIC}", "info") in toasts
+    assert ("Message service", f"Published message to {PRESET_LAP1_TOPIC}", "info") in toasts
 
     # Custom topic typing works
     drawer.publish_topic_combo.setCurrentText("moduslot/custom/test")
@@ -169,14 +169,14 @@ def test_inspector_drawer_publisher_bar_presets_publish_and_offline_warning(
     toasts.clear()
     drawer.publish_topic_combo.setCurrentText("   ")
     qtbot.mouseClick(drawer.publish_btn, Qt.MouseButton.LeftButton)
-    assert toasts == [("MQTT Publisher", "Topic cannot be empty.", "warning")]
+    assert toasts == [("Message service", "Topic cannot be empty.", "warning")]
 
     # Publish failure from client emits offline warning toast
     toasts.clear()
     drawer.publish_topic_combo.setCurrentText("moduslot/diagnostics/ping")
     mock_client.publish.return_value = SimpleNamespace(rc=mqtt.MQTT_ERR_NO_CONN)
     qtbot.mouseClick(drawer.publish_btn, Qt.MouseButton.LeftButton)
-    assert toasts == [("MQTT Publisher", OFFLINE_WARNING_MESSAGE, "warning")]
+    assert toasts == [("Message service", OFFLINE_WARNING_MESSAGE, "warning")]
 
     # Toggle publisher bar visibility
     bus.message_inspector_toggled.emit(True)
@@ -191,4 +191,4 @@ def test_inspector_drawer_publisher_bar_presets_publish_and_offline_warning(
     toasts.clear()
     drawer.publish_topic_combo.setCurrentText("moduslot/toast")
     qtbot.mouseClick(drawer.publish_btn, Qt.MouseButton.LeftButton)
-    assert toasts == [("MQTT Publisher", OFFLINE_WARNING_MESSAGE, "warning")]
+    assert toasts == [("Message service", OFFLINE_WARNING_MESSAGE, "warning")]

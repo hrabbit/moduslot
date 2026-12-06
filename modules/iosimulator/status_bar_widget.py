@@ -15,8 +15,9 @@ class IoSimulatorStatusBarWidget(QPushButton):
         on_open_requested: Callable[[], object],
         parent: QWidget | None = None,
     ) -> None:
-        super().__init__("ESP32 Sim", parent)
+        super().__init__("IO Simulator", parent)
         self.setObjectName("IoSimulatorStatusBarPill")
-        self.setToolTip("Open ESP32 IO Simulator window")
-        self.setFlat(True)
+        self.setProperty("statusPill", True)
+        self.setToolTip("Open IO Simulator window")
+        self.setFlat(False)
         self.clicked.connect(lambda: on_open_requested())

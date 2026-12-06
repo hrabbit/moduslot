@@ -275,7 +275,7 @@ class MessageInspectorDrawer(QWidget):
         payload = self.publish_payload_input.text()
         if not topic:
             self._event_bus.toast_requested.emit(
-                "MQTT Publisher",
+                "Message service",
                 "Topic cannot be empty.",
                 "warning",
             )
@@ -283,7 +283,7 @@ class MessageInspectorDrawer(QWidget):
 
         if self._mqtt_service.status != "connected":
             self._event_bus.toast_requested.emit(
-                "MQTT Publisher",
+                "Message service",
                 OFFLINE_WARNING_MESSAGE,
                 "warning",
             )
@@ -294,13 +294,13 @@ class MessageInspectorDrawer(QWidget):
             self._event_bus.status_badge_updated.emit("mqtt_publisher", f"Published: {topic}")
             if not _is_toast_topic(topic):
                 self._event_bus.toast_requested.emit(
-                    "MQTT Published",
+                    "Message service",
                     f"Published message to {topic}",
                     "info",
                 )
         else:
             self._event_bus.toast_requested.emit(
-                "MQTT Publisher",
+                "Message service",
                 OFFLINE_WARNING_MESSAGE,
                 "warning",
             )

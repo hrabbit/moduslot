@@ -63,7 +63,7 @@ class Esp32SimulatorWindow(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("Esp32SimulatorWindow")
-        self.setWindowTitle("ESP32 IO Simulator")
+        self.setWindowTitle("IO Simulator")
         self.setModal(False)
         self.resize(560, 680)
 
@@ -88,7 +88,7 @@ class Esp32SimulatorWindow(QDialog):
 
         # 1. Connection Header
         header_row = QHBoxLayout()
-        self.connection_status_label = QLabel("MQTT: Offline", self)
+        self.connection_status_label = QLabel("Message service: Offline", self)
         self.connection_status_label.setObjectName("lbl_sim_mqtt_status")
         self.device_id_label = QLabel(f"Device: {SIMULATOR_DEVICE_ID}", self)
         self.device_id_label.setObjectName("lbl_sim_device_id")
@@ -102,7 +102,7 @@ class Esp32SimulatorWindow(QDialog):
         root.addLayout(header_row)
 
         # 2. Sensor Triggers (Inputs -> MQTT)
-        inputs_group = QGroupBox("Sensor Triggers (Inputs → MQTT)", self)
+        inputs_group = QGroupBox("Sensor Triggers (Inputs → Message service (MQTT))", self)
         inputs_layout = QVBoxLayout(inputs_group)
         grid = QGridLayout()
         self.sensor_buttons: dict[str, QPushButton] = {}
@@ -140,7 +140,10 @@ class Esp32SimulatorWindow(QDialog):
         root.addWidget(inputs_group)
 
         # 3. Circuit Lights & Relays (Outputs <- MQTT)
-        outputs_group = QGroupBox("Circuit Lights & Relays (Outputs ← MQTT)", self)
+        outputs_group = QGroupBox(
+            "Circuit Lights & Relays (Outputs ← Message service (MQTT))",
+            self,
+        )
         outputs_layout = QVBoxLayout(outputs_group)
 
         gantry_row = QHBoxLayout()
@@ -198,7 +201,7 @@ class Esp32SimulatorWindow(QDialog):
         root.addWidget(ext_group)
 
         # 4. Live MQTT Traffic Log
-        log_group = QGroupBox("Live MQTT Traffic Log", self)
+        log_group = QGroupBox("Live Message service (MQTT) Traffic Log", self)
         log_layout = QVBoxLayout(log_group)
         self.traffic_log = QPlainTextEdit(log_group)
         self.traffic_log.setObjectName("txt_sim_traffic_log")
@@ -233,10 +236,10 @@ class Esp32SimulatorWindow(QDialog):
     def update_connection_status(self, connected: bool) -> None:
         """Update the connection status badge."""
         if connected:
-            self.connection_status_label.setText("MQTT: Connected")
+            self.connection_status_label.setText("Message service: Connected")
             self.connection_status_label.setStyleSheet("color: #22C55E; font-weight: bold;")
         else:
-            self.connection_status_label.setText("MQTT: Offline")
+            self.connection_status_label.setText("Message service: Offline")
             self.connection_status_label.setStyleSheet("color: #9CA3AF; font-weight: bold;")
 
     def update_start_gantry(self, state: str) -> None:
@@ -404,4 +407,4 @@ class Esp32SimulatorWindow(QDialog):
         if ok:
             self.append_traffic_line(f"[SIM ->] {topic}")
         else:
-            self.append_traffic_line(f"[SIM SKIP] {topic} (MQTT offline)")
+            self.append_traffic_line(f"[SIM SKIP] {topic} (Message service offline)")

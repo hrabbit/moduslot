@@ -84,7 +84,7 @@ def test_system_status_widget_mqtt_reflection_and_toggle(
     assert widget.mqtt_toggle_button.text() == "Stop Service"
     assert widget.send_test_toast_button.isEnabled() is True
     assert toggled_events == [True]
-    assert ("MQTT Service", "MQTT broker online (127.0.0.1:1883)", "success") in lifecycle_toasts
+    assert ("Message service", "Message service online", "success") in lifecycle_toasts
 
     # Click again to stop
     qtbot.mouseClick(widget.mqtt_toggle_button, Qt.MouseButton.LeftButton)
@@ -94,7 +94,7 @@ def test_system_status_widget_mqtt_reflection_and_toggle(
     assert widget.send_test_toast_button.isEnabled() is False
     assert widget.send_test_toast_button.isEnabled() is False
     assert toggled_events == [True, False]
-    assert ("MQTT Service", "MQTT broker stopped", "info") in lifecycle_toasts
+    assert ("Message service", "Message service stopped", "info") in lifecycle_toasts
 
     # Failed start emits warning toast
     toasts: list[tuple[str, str, str]] = []
@@ -252,7 +252,11 @@ def test_system_status_send_test_toast_roundtrip_and_offline_guard(
         monkeypatch.setattr(mqtt_svc, "publish", MagicMock(return_value=False))
         qtbot.mouseClick(widget.send_test_toast_button, Qt.MouseButton.LeftButton)
         assert toasts == [
-            ("MQTT Service", "Broker is currently offline. Start the service first.", "warning")
+            (
+                "Message service",
+                "Message service is currently offline. Start the service first.",
+                "warning",
+            )
         ]
     finally:
         widget.cleanup()

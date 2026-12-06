@@ -14,6 +14,6 @@ In accordance with ModuSlot's zero-knowledge microkernel architecture, the Dashb
 
 The Dashboard mirrors live platform health from ModuSlot's core services:
 
-- **MQTT Broker Status**: Displays whether the embedded MQTT service on port `1883` is `connected`, `offline`, or `disconnected`, with quick access to **Preferences → MQTT Service**.
+- **Message service Status**: Displays whether the embedded Message service is `Online`, `Offline`, or `Disconnected`, with quick access to **Preferences → Message service (MQTT)**.
 - **Active Modules**: Summarizes enabled vs. disabled modules and alerts you to any startup dependency or hardware driver issues.
 - **Zero-Disruption Navigation**: Returning to the Dashboard never unloads active canvases or stops background hardware engines.

@@ -17,18 +17,18 @@ The **Scalextric ARC PRO** module is a headless Bluetooth Low Energy (BLE) hardw
 - **Bluetooth Adapter Health Warning Banner**: Alerts you immediately if the system Bluetooth adapter is unavailable or powered off.
 - **Startup Autostart (`scalextric_arc_pro.autostart`)**: Automatically starts the BLE bridge whenever the MQTT broker reaches the `"connected"` state.
 - **Configured Devices List**: View paired real and virtual ARC PRO powerbases, toggle each device's **Enabled** checkbox, **Rename** devices for clarity, or **Remove Device** from the module's SQLite store.
-  - Disabling a device immediately disconnects its BLE link (if real), excludes it from Status Bar health counts, and clears its retained MQTT discovery manifest so it no longer appears in **Track Designer** or **ESP32 IO Simulator**.
+  - Disabling a device immediately disconnects its BLE link (if real), excludes it from Status Bar health counts, and clears its retained Message service (MQTT) discovery manifest so it no longer appears in **Track Designer** or **IO Simulator**.
 - **`[ Add Powerbase... ]` (BLE Scan & Virtual Device Dialog)**:
   - Scans nearby BLE peripherals and lists signal strength (**RSSI**) and hardware addresses, excluding already-configured MAC addresses, with a **`Refresh / Rescan`** button.
-  - **`+ Add Virtual Device`**: Create one or more **Virtual ARC PRO** powerbases alongside real hardware—even when no host Bluetooth adapter is present—for offline desk testing with **ESP32 IO Simulator** and **Track Designer**. Virtual devices skip BLE connections, advertise `optical_lane_1`, `optical_lane_2`, and `track_power` over MQTT when enabled, and track power commands in memory.
+  - **`+ Add Virtual Device`**: Create one or more **Virtual ARC PRO** powerbases alongside real hardware—even when no host Bluetooth adapter is present—for offline desk testing with **IO Simulator** and **Track Designer**. Virtual devices skip BLE connections, advertise `optical_lane_1`, `optical_lane_2`, and `track_power` over the Message service (MQTT) when enabled, and track power commands in memory.
 
-## Automatic MQTT I/O Discovery & Track Designer Bindings
+## Automatic Message service (MQTT) I/O Discovery & Track Designer Bindings
 
-Once the embedded MQTT broker is connected, each configured ARC PRO powerbase automatically publishes a retained `IoDeviceManifest` on `moduslot/io/discovery/scalextric_arc_pro/<device_id>` advertising:
+Once the embedded Message service is connected, each configured ARC PRO powerbase automatically publishes a retained `IoDeviceManifest` on `moduslot/io/discovery/scalextric_arc_pro/<device_id>` advertising:
 
 - **`optical_lane_1`** (`input`) — Optical Lap Sensor for Lane 1 (`moduslot/io/event/scalextric_arc_pro/<device_id>/optical_lane_1`).
 - **`optical_lane_2`** (`input`) — Optical Lap Sensor for Lane 2 (`moduslot/io/event/scalextric_arc_pro/<device_id>/optical_lane_2`).
 - **`track_power`** (`output`) — Track Power Relay (`on` / `off` via `moduslot/io/command/scalextric_arc_pro/<device_id>/track_power`).
 
-These endpoints appear automatically in **Track Designer**'s I/O Marker Inspector and in the **ESP32 IO Simulator**'s External Registered Devices panel.
+These endpoints appear automatically in **Track Designer**'s I/O Marker Inspector and in the **IO Simulator**'s External Registered Devices panel.
 

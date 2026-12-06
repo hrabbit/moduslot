@@ -115,7 +115,7 @@ class PreferencesDialog(QDialog):
         )
 
         self._add_core_nav_entry("General", "preferences", self.general_tab)
-        self._add_core_nav_entry("MQTT Service", "mqtt_online", self.mqtt_tab)
+        self._add_core_nav_entry("Message service (MQTT)", "mqtt_online", self.mqtt_tab)
         self._add_core_nav_entry("Installed Modules", "dashboard", self.modules_tab)
         self._separator_row = self._add_nav_separator()
 

@@ -50,7 +50,7 @@ class MqttTab(QWidget):
         root_layout.setContentsMargins(12, 12, 12, 12)
         root_layout.setSpacing(12)
 
-        self.broker_group = QGroupBox("MQTT Service Settings", self)
+        self.broker_group = QGroupBox("Message service (MQTT)", self)
         self.broker_group.setObjectName("mqtt_broker_group")
         self.broker_group.setCheckable(False)
 
@@ -60,13 +60,13 @@ class MqttTab(QWidget):
 
         auto_start_label = self._i18n.t(
             "preferences.mqtt.auto_start",
-            default="Start MQTT service automatically on application startup",
+            default="Start Message service automatically on application startup",
         )
 
         self.auto_start_cb = QCheckBox(auto_start_label, self.broker_group)
         self.auto_start_cb.setObjectName("auto_start_checkbox")
         self.auto_start_cb.setToolTip(
-            "When enabled, ModuSlot will launch the MQTT service immediately during "
+            "When enabled, ModuSlot will launch the Message service immediately during "
             "application boot."
         )
         self.auto_start_cb.setChecked(True)

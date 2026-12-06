@@ -11,5 +11,5 @@
   "menu.help": "Help",
   "status.ready": "Ready",
   "status.modules_active": "{count} modules active",
-  "preferences.mqtt.auto_start": "Start MQTT service automatically on application startup"
+  "preferences.mqtt.auto_start": "Start Message service automatically on application startup"
 }

@@ -165,7 +165,8 @@ def test_mqtt_tab_host_presets_custom_ip_validation_and_port_limits(qtbot: QtBot
     assert tab.port_spinbox.maximum() == 65535
     assert tab.port_spinbox.value() == 1883
     assert tab.auto_start_cb.objectName() == "auto_start_checkbox"
-    assert tab.auto_start_cb.text() == "Start MQTT service automatically on application startup"
+    assert tab.broker_group.title() == "Message service (MQTT)"
+    assert tab.auto_start_cb.text() == "Start Message service automatically on application startup"
     assert "application boot" in tab.auto_start_cb.toolTip()
     assert tab.auto_start_cb.isChecked() is True
     assert tab.auto_start_cb.isEnabled() is True
@@ -431,7 +432,7 @@ def test_preferences_vertical_sidebar_base_items_separator_and_removal(
 
         assert dialog.nav_list.count() == 4
         assert dialog.nav_list.item(0).text() == "General"
-        assert dialog.nav_list.item(1).text() == "MQTT Service"
+        assert dialog.nav_list.item(1).text() == "Message service (MQTT)"
         assert dialog.nav_list.item(2).text() == "Installed Modules"
 
         # Separator at row 3 is non-selectable and does not alter the active stacked page

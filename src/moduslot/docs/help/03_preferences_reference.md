@@ -9,12 +9,12 @@ Open the Preferences dialog at any time via **Edit → ModuSlot Preferences** (`
 - **Measurement Units**: Toggle between metric (**mm**) and imperial (**in**) display readouts across CAD canvases, rulers, and specification docks.
 - **Enable Hardware OpenGL Canvas Acceleration** (`general.hardware_acceleration`, default `True`): Enables hardware-accelerated `QOpenGLWidget` viewports where supported. If the graphics driver or headless session cannot create an OpenGL context, ModuSlot automatically falls back to software rendering without crashing.
 
-## MQTT Service Tab
+## Message service (MQTT) Tab
 
-- **Host & Port**: Configure the bind address and TCP port (default `127.0.0.1:1883`) for the embedded MQTT broker used by external hardware bridges and sensors.
-- **Autostart on Launch**: Automatically starts the MQTT service when ModuSlot launches (can be overridden for a single run with `--no-mqtt`).
-- **Live Connection Status**: Displays current broker state (`connected`, `offline`, `disconnected`, `error`) matching the status bar LED globe indicator.
-- **MQTT Test Publisher**: Publish test payloads to any topic with configurable QoS to verify hardware subscribers and the **Message Inspector** drawer.
+- **Host & Port**: Configure the bind address and TCP port (default `127.0.0.1:1883`) for the embedded Message service (MQTT broker) used by external hardware bridges and sensors.
+- **Autostart on Launch**: Automatically starts the Message service when ModuSlot launches (can be overridden for a single run with `--no-mqtt`).
+- **Live Connection Status**: Displays current service state (`Online`, `Offline`, `Connecting...`, `Error`) matching the grouped status bar Message service + Inspector control.
+- **Message Inspector**: When the Message service is online, click **Inspector** in the status bar to inspect live traffic or publish test payloads. The Inspector button is disabled whenever the Message service is offline.
 
 ## Installed Modules Tab
 

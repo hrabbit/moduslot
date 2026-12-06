@@ -2,11 +2,11 @@
   "topics": [
     {
       "id": "overview",
-      "title": "ESP32 IO Simulator Overview & MQTT Topics",
+      "title": "IO Simulator Overview & Message service (MQTT) Topics",
       "file": "help/overview.md",
-      "category": "ESP32 IO Simulator",
+      "category": "IO Simulator",
       "order": 10,
-      "keywords": ["iosimulator", "esp32", "mqtt", "simulator", "sensor", "gantry", "flag", "relay", "auto-lap"]
+      "keywords": ["iosimulator", "io simulator", "message service", "mqtt", "simulator", "sensor", "gantry", "flag", "relay", "auto-lap"]
     }
   ]
 }

@@ -341,3 +341,28 @@ def test_module_service_state_machine_and_preferences_sync(
 
     module.teardown()
     db_manager.close_all()
+
+
+def test_arc_pro_status_bar_widget_is_unified_single_button(qtbot: Any) -> None:
+    """ArcProStatusBarWidget renders icon, LED, and label inside a single clickable QPushButton."""
+    from PySide6.QtWidgets import QPushButton
+
+    bus = EventBus()
+    stub = _StubArcProModule()
+    widget = ArcProStatusBarWidget(module=stub, event_bus=bus)
+    qtbot.addWidget(widget)
+    widget.show()
+
+    assert isinstance(widget, QPushButton)
+    assert widget.property("statusPill") is True
+    assert widget._icon_label.parent() is widget
+    assert widget._led_dot.parent() is widget
+    assert widget._text_label.parent() is widget
+    assert widget._text_label.text() == "ARC PRO"
+    assert widget._icon_label.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    assert widget._led_dot.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    assert widget._text_label.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    qtbot.mouseClick(widget, Qt.MouseButton.LeftButton)
+    assert stub.start_calls == 1
+    assert stub.is_service_running() is True

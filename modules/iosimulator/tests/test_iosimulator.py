@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from PySide6.QtCore import QObject, Signal
 from pytestqt.qtbot import QtBot
 
@@ -62,7 +63,7 @@ class _FakeMqttService(QObject):
 def _make_metadata() -> ModuleMetadata:
     return ModuleMetadata(
         id="iosimulator",
-        name="ESP32 IO Simulator",
+        name="IO Simulator",
         version="1.0.0",
         api_version="1.0.0",
         has_view=False,
@@ -168,3 +169,68 @@ def test_iosimulator_engine_offline_trigger_skips_safely() -> None:
     assert engine.apply_output_command("start_gantry", {"state": "invalid"}) is False
     assert engine.apply_output_command("sector_flag", {"state": "invalid"}) is False
     assert engine.apply_output_command("unknown_ep", {"state": "on"}) is False
+
+
+def test_io_simulator_status_bar_button_label_and_enabled_visibility(
+    qtbot: QtBot,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Status bar pill is named 'IO Simulator' (no ESP32) and follows module enabled state."""
+    from moduslot.core.config import ConfigManager
+    from moduslot.modules.loader import ModuleManager
+    from moduslot.services.mqtt_service import MqttService
+    from moduslot.ui.main_window import MainWindow
+
+    paths.set_runtime_root(tmp_path / ".moduslot")
+    paths.ensure_runtime_directories()
+    bus = EventBus()
+    cfg = ConfigManager(config_path=tmp_path / "config.json")
+    db_mgr = DatabaseManager()
+    mqtt = MqttService(event_bus=bus)
+    mod_mgr = ModuleManager(
+        event_bus=bus,
+        db_manager=db_mgr,
+        search_dirs=[],
+    )
+
+    meta = ModuleMetadata(
+        id="iosimulator",
+        name="IO Simulator",
+        version="1.0.0",
+        api_version="1.0.0",
+        has_view=False,
+    )
+    sim_module = IoSimulatorModule(meta, mqtt_service=mqtt)
+    sim_module.initialize(bus, db_mgr)
+    monkeypatch.setattr(mod_mgr, "get_all_modules", lambda: {"iosimulator": sim_module})
+    monkeypatch.setattr(mod_mgr, "get_enabled_module_ids", lambda: ["iosimulator"])
+
+    window = MainWindow(
+        event_bus=bus,
+        mqtt_service=mqtt,
+        module_manager=mod_mgr,
+        config_manager=cfg,
+    )
+    qtbot.addWidget(window)
+    window.register_loaded_modules()
+    window.show()
+
+    pill = sim_module.status_bar_widget
+    assert pill is not None
+    assert pill.text() == "IO Simulator"
+    assert "ESP32" not in pill.text()
+    assert "ESP32" not in pill.toolTip()
+    assert pill.isHidden() is False
+
+    # Disabling iosimulator hides the IO Simulator status bar button immediately
+    window.refresh_status_bar_modules(enabled_module_ids=set())
+    assert pill.isHidden() is True
+
+    # Re-enabling iosimulator restores the IO Simulator status bar button
+    window.refresh_status_bar_modules(enabled_module_ids={"iosimulator"})
+    assert pill.isHidden() is False
+
+    sim_module.teardown()
+    assert pill.isHidden() is True
+    db_mgr.close_all()

@@ -583,6 +583,54 @@ QStatusBar QLabel#status_message_label {
     padding-left: 8px;
 }
 
+QStatusBar QFrame#message_service_group {
+    background-color: {{bg_card}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 3px;
+    padding: 0px;
+}
+
+QStatusBar QFrame#message_service_group QFrame#mqtt_status_pill {
+    background-color: transparent;
+    border: none;
+    border-top-left-radius: 2px;
+    border-bottom-left-radius: 2px;
+    border-top-right-radius: 0px;
+    border-bottom-right-radius: 0px;
+    padding: 0px 4px;
+}
+
+QStatusBar QFrame#message_service_group QFrame#mqtt_status_pill:hover {
+    background-color: {{bg_surface}};
+}
+
+QStatusBar QFrame#message_service_group QPushButton#inspector_toggle_btn {
+    background-color: transparent;
+    border: none;
+    border-left: 1px solid {{border_subtle}};
+    border-top-left-radius: 0px;
+    border-bottom-left-radius: 0px;
+    border-top-right-radius: 2px;
+    border-bottom-right-radius: 2px;
+    padding: 0px 8px;
+}
+
+QStatusBar QFrame#message_service_group QPushButton#inspector_toggle_btn:hover {
+    background-color: {{bg_surface}};
+    color: {{text_primary}};
+}
+
+QStatusBar QFrame#message_service_group QPushButton#inspector_toggle_btn:checked {
+    background-color: {{accent_electric}};
+    color: #FFFFFF;
+}
+
+QStatusBar QFrame#message_service_group QPushButton#inspector_toggle_btn:disabled {
+    background-color: transparent;
+    color: {{text_muted}};
+    border-left: 1px solid {{border_subtle}};
+}
+
 QStatusBar QFrame#mqtt_status_pill {
     background-color: {{bg_card}};
     border: 1px solid {{border_subtle}};
@@ -596,6 +644,32 @@ QStatusBar QFrame#mqtt_status_pill:hover {
 }
 
 QStatusBar QFrame#mqtt_status_pill QLabel#mqtt_status_label {
+    background-color: transparent;
+    border: none;
+    color: {{text_secondary}};
+    padding: 0px 2px;
+}
+
+QStatusBar QPushButton[statusPill="true"] {
+    background-color: {{bg_card}};
+    border: 1px solid {{border_subtle}};
+    border-radius: 3px;
+    padding: 0px 4px;
+    color: {{text_secondary}};
+}
+
+QStatusBar QPushButton[statusPill="true"]:hover {
+    background-color: {{bg_surface}};
+    border-color: {{border_focused}};
+    color: {{text_primary}};
+}
+
+QStatusBar QPushButton[statusPill="true"]:pressed {
+    background-color: {{bg_surface}};
+    border-color: {{accent_electric}};
+}
+
+QStatusBar QPushButton[statusPill="true"] QLabel {
     background-color: transparent;
     border: none;
     color: {{text_secondary}};

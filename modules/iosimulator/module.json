@@ -1,9 +1,9 @@
 {
   "id": "iosimulator",
-  "name": "ESP32 IO Simulator",
+  "name": "IO Simulator",
   "version": "1.0.0",
   "api_version": "1.0.0",
-  "description": "Simulates an ESP32 MQTT track controller for testing sector sensors and circuit lights.",
+  "description": "Simulates track controller sensors and circuit lights over the Message service (MQTT).",
   "author": "ModuSlot Team",
   "icon": "cpu",
   "entry_point": "modules.iosimulator.module:IoSimulatorModule",

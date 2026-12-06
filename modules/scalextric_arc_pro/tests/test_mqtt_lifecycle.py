@@ -119,7 +119,7 @@ def test_deferred_startup_while_mqtt_disconnected_emits_zero_warnings(
         event_bus.toast_requested.connect(lambda t, m, lvl: toasts.append((t, m, lvl)))
         assert module.toggle_service() is False
         assert module.is_service_running() is False
-        assert any("MQTT service is offline" in msg for _t, msg, _lvl in toasts)
+        assert any("Message service is offline" in msg for _t, msg, _lvl in toasts)
 
         # Zero MQTT publish warnings logged
         publish_warnings = [

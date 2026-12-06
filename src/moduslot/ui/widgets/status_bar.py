@@ -113,8 +113,16 @@ class AppStatusBar(QStatusBar):
         self._global_widgets_container.hide()
         self.addPermanentWidget(self._global_widgets_container)
 
-        # Right interactive MQTT indicator pill
-        self.mqtt_status = _MqttStatusPill(self)
+        # Right grouped Message service + Inspector control
+        self.message_service_group = QFrame(self)
+        self.message_service_group.setObjectName("message_service_group")
+        self.message_service_group.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.message_service_group.setFixedHeight(20)
+        group_layout = QHBoxLayout(self.message_service_group)
+        group_layout.setContentsMargins(0, 0, 0, 0)
+        group_layout.setSpacing(0)
+
+        self.mqtt_status = _MqttStatusPill(self.message_service_group)
         mqtt_layout = QHBoxLayout(self.mqtt_status)
         mqtt_layout.setContentsMargins(6, 0, 6, 0)
         mqtt_layout.setSpacing(6)
@@ -127,7 +135,7 @@ class AppStatusBar(QStatusBar):
         self._mqtt_dot.setObjectName("mqtt_led_dot")
         self._mqtt_dot.setFixedSize(10, 10)
 
-        self._mqtt_label = QLabel("MQTT: Offline", self.mqtt_status)
+        self._mqtt_label = QLabel("Message service: Offline", self.mqtt_status)
         self._mqtt_label.setObjectName("mqtt_status_label")
 
         mqtt_layout.addWidget(self._mqtt_icon_label)
@@ -137,10 +145,10 @@ class AppStatusBar(QStatusBar):
             self._on_mqtt_status_clicked,
             Qt.ConnectionType.UniqueConnection,
         )
-        self.addPermanentWidget(self.mqtt_status)
+        group_layout.addWidget(self.mqtt_status)
 
-        # Message Inspector drawer toggle button
-        self._inspector_btn = QPushButton("Inspector", self)
+        # Message Inspector drawer toggle button (grouped with Message service)
+        self._inspector_btn = QPushButton("Inspector", self.message_service_group)
         self._inspector_btn.setObjectName("inspector_toggle_btn")
         self._inspector_btn.setCheckable(True)
         self._inspector_btn.setFixedHeight(20)
@@ -150,7 +158,8 @@ class AppStatusBar(QStatusBar):
             self._on_inspector_toggled,
             Qt.ConnectionType.UniqueConnection,
         )
-        self.addPermanentWidget(self._inspector_btn)
+        group_layout.addWidget(self._inspector_btn)
+        self.addPermanentWidget(self.message_service_group)
 
         # Memory / system telemetry badge
         self._memory_label = QLabel(self)
@@ -218,6 +227,15 @@ class AppStatusBar(QStatusBar):
 
         self._global_widgets_container.setVisible(bool(self._global_module_widgets))
 
+    def add_global_module_widget(self, widget: QWidget) -> None:
+        """Ensure a persistent global module status widget is mounted in the status bar."""
+        if not shiboken6.isValid(widget):
+            return
+        if widget not in self._global_module_widgets:
+            widget.setParent(self._global_widgets_container)
+            self._global_widgets_layout.addWidget(widget)
+            self._global_module_widgets.append(widget)
+
     def sync_global_widgets_visibility(self) -> None:
         """Show the global module container only when at least one child widget is not hidden."""
         valid_widgets = [w for w in self._global_module_widgets if shiboken6.isValid(w)]
@@ -249,44 +267,51 @@ class AppStatusBar(QStatusBar):
 
     def _format_mqtt_label(self, normalized_state: str) -> str:
         if normalized_state == "connected":
-            port = int(self._mqtt_service.config.port)
-            return f"MQTT: Port {port}"
+            return "Message service: Online"
         if normalized_state in {"disconnected", "offline"}:
-            return "MQTT: Offline"
+            return "Message service: Offline"
         if normalized_state == "connecting":
-            return "MQTT: Connecting"
-        return f"MQTT: {normalized_state.capitalize()}"
+            return "Message service: Connecting..."
+        return f"Message service: {normalized_state.capitalize()}"
 
     def set_mqtt_status(self, state: str) -> None:
-        """Update the MQTT LED dot color, icon, tooltip, and label for ``state``."""
+        """Update the Message service LED dot, icon, tooltip, label, and Inspector state."""
         normalized = state.strip().lower()
         self._mqtt_state = normalized
         self._mqtt_label.setText(self._format_mqtt_label(normalized))
         if normalized in {"connected", "connecting"}:
-            self.mqtt_status.setToolTip("Click to stop the MQTT service")
+            self.mqtt_status.setToolTip("Click to stop the Message service")
         else:
-            self.mqtt_status.setToolTip("Click to start the MQTT service")
+            self.mqtt_status.setToolTip("Click to start the Message service")
+
+        is_connected = normalized == "connected"
+        self._inspector_btn.setEnabled(is_connected)
+        if is_connected:
+            self._inspector_btn.setToolTip("Open Message service Inspector")
+        else:
+            self._inspector_btn.setToolTip("Inspector unavailable: Message service is offline")
+
         self._update_mqtt_icon()
         if not self._flicker_active:
             self._apply_dot_color(_MQTT_STATE_COLORS.get(normalized, "#EF4444"))
 
     def _on_mqtt_status_clicked(self) -> None:
-        """Toggle the runtime state of ``MqttService`` when the MQTT status pill is clicked."""
+        """Toggle the runtime state of ``MqttService`` when the status pill is clicked."""
         self.mqtt_toggle_requested.emit()
         if self._mqtt_state in {"connected", "connecting"}:
             try:
                 self._mqtt_service.stop()
             except Exception as exc:
-                _logger.warning("Failed to stop MQTT service: %s", exc)
+                _logger.warning("Failed to stop Message service: %s", exc)
                 self._event_bus.toast_requested.emit(
-                    "MQTT Service",
-                    f"Failed to stop MQTT service: {exc}",
+                    "Message service",
+                    f"Failed to stop Message service: {exc}",
                     "warning",
                 )
                 return
             self._event_bus.toast_requested.emit(
-                "MQTT Service",
-                "MQTT broker stopped",
+                "Message service",
+                "Message service stopped",
                 "info",
             )
             return
@@ -296,29 +321,29 @@ class AppStatusBar(QStatusBar):
         try:
             started = self._mqtt_service.start(MqttConfig(enabled=True, host=host, port=port))
         except Exception as exc:
-            _logger.warning("Failed to start MQTT service on %s:%s: %s", host, port, exc)
+            _logger.warning("Failed to start Message service on %s:%s: %s", host, port, exc)
             self._event_bus.toast_requested.emit(
-                "MQTT Service",
-                f"Unable to connect to MQTT broker at {host}:{port}: {exc}",
+                "Message service",
+                f"Unable to connect to Message service at {host}:{port}: {exc}",
                 "warning",
             )
             return
 
         if started:
             self._event_bus.toast_requested.emit(
-                "MQTT Service",
-                f"MQTT broker online ({host}:{port})",
+                "Message service",
+                "Message service online",
                 "success",
             )
         else:
             detail = self._mqtt_service.last_error
             message = (
-                f"Unable to start MQTT broker at {host}:{port}: {detail}"
+                f"Unable to start Message service at {host}:{port}: {detail}"
                 if detail
-                else f"Unable to connect to MQTT broker at {host}:{port}."
+                else f"Unable to connect to Message service at {host}:{port}."
             )
             self._event_bus.toast_requested.emit(
-                "MQTT Service",
+                "Message service",
                 message,
                 "warning",
             )

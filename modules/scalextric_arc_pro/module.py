@@ -219,11 +219,11 @@ class ScalextricArcProModule(BaseModule):
         if not isinstance(self._engine, ArcProEngine):
             self.init()
         if not self._is_mqtt_connected():
-            _logger.info("Cannot start ARC PRO: MQTT service is offline.")
+            _logger.info("Cannot start ARC PRO: Message service is offline.")
             if manual and self._event_bus is not None:
                 self._event_bus.toast_requested.emit(
                     "Scalextric ARC PRO",
-                    "Cannot start ARC PRO: MQTT service is offline.",
+                    "Cannot start ARC PRO: Message service is offline.",
                     "warning",
                 )
             return

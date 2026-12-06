@@ -288,8 +288,8 @@ class SystemStatusWidget(QFrame):
         )
         if not published:
             self._event_bus.toast_requested.emit(
-                "MQTT Service",
-                "Broker is currently offline. Start the service first.",
+                "Message service",
+                "Message service is currently offline. Start the service first.",
                 "warning",
             )
 
@@ -301,15 +301,15 @@ class SystemStatusWidget(QFrame):
                 self.update_mqtt_status(self._mqtt_service.status)
                 self.mqtt_toggled.emit(False)
                 self._event_bus.toast_requested.emit(
-                    "MQTT Service",
-                    "MQTT broker stopped",
+                    "Message service",
+                    "Message service stopped",
                     "info",
                 )
             except Exception as exc:
-                _logger.warning("Failed to stop MQTT service: %s", exc)
+                _logger.warning("Failed to stop Message service: %s", exc)
                 self._event_bus.toast_requested.emit(
-                    "MQTT Service",
-                    f"Failed to stop MQTT service: {exc}",
+                    "Message service",
+                    f"Failed to stop Message service: {exc}",
                     "warning",
                 )
             return
@@ -319,10 +319,10 @@ class SystemStatusWidget(QFrame):
         try:
             started = self._mqtt_service.start(MqttConfig(enabled=True, host=host, port=port))
         except Exception as exc:
-            _logger.warning("Failed to start MQTT service on %s:%s: %s", host, port, exc)
+            _logger.warning("Failed to start Message service on %s:%s: %s", host, port, exc)
             self._event_bus.toast_requested.emit(
-                "MQTT Service",
-                f"Unable to connect to MQTT broker at {host}:{port}: {exc}",
+                "Message service",
+                f"Unable to connect to Message service at {host}:{port}: {exc}",
                 "warning",
             )
             self.update_mqtt_status(self._mqtt_service.status)
@@ -332,19 +332,19 @@ class SystemStatusWidget(QFrame):
         if started:
             self.mqtt_toggled.emit(True)
             self._event_bus.toast_requested.emit(
-                "MQTT Service",
-                f"MQTT broker online ({host}:{port})",
+                "Message service",
+                "Message service online",
                 "success",
             )
         else:
             detail = self._mqtt_service.last_error
             message = (
-                f"Unable to start MQTT broker at {host}:{port}: {detail}"
+                f"Unable to start Message service at {host}:{port}: {detail}"
                 if detail
-                else f"Unable to connect to MQTT broker at {host}:{port}."
+                else f"Unable to connect to Message service at {host}:{port}."
             )
             self._event_bus.toast_requested.emit(
-                "MQTT Service",
+                "Message service",
                 message,
                 "warning",
             )

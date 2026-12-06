@@ -56,7 +56,7 @@ class IoSimulatorModule(BaseModule):
         self.status_bar_widget.show()
 
         if self._open_window_action is None or not shiboken6.isValid(self._open_window_action):
-            self._open_window_action = QAction("Open ESP32 IO Simulator...")
+            self._open_window_action = QAction("Open IO Simulator...")
             self._open_window_action.triggered.connect(lambda: self.open_simulator_window())
 
     def open_simulator_window(self) -> Esp32SimulatorWindow | None:

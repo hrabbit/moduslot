@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, override
 
 import shiboken6
 from PySide6.QtCore import QPoint, QSize, Qt, Signal
 from PySide6.QtGui import QMouseEvent
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QPushButton, QWidget
 
 from modules.scalextric_arc_pro.storage import MODULE_ID
 from moduslot.services.event_bus import EventBus, get_event_bus
@@ -43,10 +43,9 @@ TOAST_STARTED_MESSAGE = "BLE service started. Connecting to configured powerbase
 TOAST_STOPPED_MESSAGE = "BLE service stopped (Offline)."
 
 
-class ArcProStatusBarWidget(QFrame):
-    """Interactive global status bar pill for Scalextric ARC PRO BLE service control."""
+class ArcProStatusBarWidget(QPushButton):
+    """Unified single-button global status bar control for Scalextric ARC PRO BLE service."""
 
-    clicked = Signal()
     service_toggled = Signal(bool)
 
     def __init__(
@@ -59,9 +58,11 @@ class ArcProStatusBarWidget(QFrame):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("arcpro_status_pill")
+        self.setProperty("statusPill", True)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedHeight(20)
+        self.setFlat(False)
 
         self._module = module
         self._event_bus = event_bus if event_bus is not None else get_event_bus()
@@ -78,18 +79,22 @@ class ArcProStatusBarWidget(QFrame):
         self._icon_label = QLabel(self)
         self._icon_label.setObjectName("arcpro_status_icon")
         self._icon_label.setFixedSize(STATUS_ICON_SIZE)
+        self._icon_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
         self._led_dot = QLabel(self)
         self._led_dot.setObjectName("arcpro_led_dot")
         self._led_dot.setFixedSize(10, 10)
+        self._led_dot.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
         self._text_label = QLabel("ARC PRO", self)
         self._text_label.setObjectName("arcpro_status_label")
+        self._text_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
         layout.addWidget(self._icon_label)
         layout.addWidget(self._led_dot)
         layout.addWidget(self._text_label)
 
+        self.clicked.connect(self._on_left_clicked)
         self._icon_manager.icons_updated.connect(self._refresh_icon)
         self._refresh_icon()
         self.update_status(
@@ -104,6 +109,18 @@ class ArcProStatusBarWidget(QFrame):
                 "service_running": False,
             }
         )
+
+    @override
+    def sizeHint(self) -> QSize:
+        layout = self.layout()
+        if layout is not None:
+            hint = layout.sizeHint()
+            return QSize(max(hint.width() + 4, 80), 20)
+        return super().sizeHint()
+
+    @override
+    def minimumSizeHint(self) -> QSize:
+        return self.sizeHint()
 
     @property
     def led_state(self) -> str:
@@ -230,16 +247,16 @@ class ArcProStatusBarWidget(QFrame):
         menu = self.build_context_menu()
         self._exec_context_menu(menu, global_pos)
 
+    def _on_left_clicked(self) -> None:
+        """Handle unified button left-click by toggling the BLE service or opening preferences."""
+        if not self._adapter_available:
+            self._open_preferences()
+        else:
+            self._toggle_service()
+
+    @override
     def mousePressEvent(self, event: QMouseEvent) -> None:
-        """Left-click toggles the BLE service; right-click opens the context menu."""
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.clicked.emit()
-            if not self._adapter_available:
-                self._open_preferences()
-            else:
-                self._toggle_service()
-            event.accept()
-            return
+        """Left-click delegates to QPushButton; right-click opens the context menu."""
         if event.button() == Qt.MouseButton.RightButton:
             self._show_context_menu(event.globalPosition().toPoint())
             event.accept()
