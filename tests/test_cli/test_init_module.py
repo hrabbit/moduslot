@@ -22,12 +22,13 @@ from moduslot.cli import (
     validate_module_id,
 )
 from moduslot.cli import scaffold as scaffold_mod
+from moduslot.core.help import HelpRegistry
 from moduslot.modules.loader import ModuleManager
 from moduslot.services.db import DatabaseManager
 from moduslot.services.event_bus import EventBus
 
-HANDBOOK_DOC = "ModuSlot_Module_Developer_Handbook_v1.0.4.md"
-GUIDE_DOC = "ModuSlot_Third_Party_Module_SDK_Scaffold_Guide_v1.0.2.md"
+HANDBOOK_DOC = "ModuSlot_Module_Developer_Handbook.md"
+GUIDE_DOC = "ModuSlot_Third_Party_Module_SDK_Scaffold_Guide.md"
 
 
 def test_validation_and_name_derivation() -> None:
@@ -110,10 +111,16 @@ def test_scaffold_generates_complete_workspace_and_bundled_docs(
     ):
         ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
 
+    # Core workbench help files must NOT leak into scaffolded <target_dir>/docs/
+    assert not (target / "docs" / "help").exists()
+    assert not (target / "docs" / "01_getting_started.md").exists()
+
     agents_md = (target / "AGENTS.md").read_text(encoding="utf-8")
     assert HANDBOOK_DOC in agents_md
     assert GUIDE_DOC in agents_md
+    assert "_v1.0." not in agents_md
     assert "lap_analytics/docs/" in agents_md
+    assert "help.json" in agents_md
     assert "v1.0.0" in agents_md
     assert "tmp_path" in agents_md
 
@@ -122,6 +129,10 @@ def test_scaffold_generates_complete_workspace_and_bundled_docs(
     )
     assert "lap_analytics/docs/" in module_docs_readme
     assert "docs/" in module_docs_readme
+
+    discovered_help = HelpRegistry.discover_module_help(target / "lap_analytics", "lap_analytics")
+    assert [t.id for t in discovered_help] == ["lap_analytics.overview"]
+    assert "Lap Analytics" in discovered_help[0].load_markdown()
 
 
 def test_docs_fallback_to_repo_and_empty_stub(

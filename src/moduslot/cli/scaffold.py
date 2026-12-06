@@ -102,8 +102,8 @@ def _copy_reference_docs(docs_dir: Path) -> list[str]:
         stub = (
             "# ModuSlot Module Documentation\n\n"
             "Bundled ModuSlot SDK documentation files were not found in this installation.\n"
-            "Place `ModuSlot_Module_Developer_Handbook_v1.0.4.md` and\n"
-            "`ModuSlot_Third_Party_Module_SDK_Scaffold_Guide_v1.0.2.md` in this directory.\n"
+            "Place `ModuSlot_Module_Developer_Handbook.md` and\n"
+            "`ModuSlot_Third_Party_Module_SDK_Scaffold_Guide.md` in this directory.\n"
         )
         (docs_dir / "README.md").write_text(stub, encoding="utf-8")
 
@@ -330,14 +330,14 @@ def _render_agents_md(module_id: str, display_name: str) -> str:
 
 ## 1. Required Reading
 Before modifying any code, read both bundled reference documents in `docs/`:
-- `docs/ModuSlot_Third_Party_Module_SDK_Scaffold_Guide_v1.0.2.md`
-- `docs/ModuSlot_Module_Developer_Handbook_v1.0.4.md`
+- `docs/ModuSlot_Third_Party_Module_SDK_Scaffold_Guide.md`
+- `docs/ModuSlot_Module_Developer_Handbook.md`
 
 ## 2. Repository Boundaries & Target API
 - Stay strictly inside this standalone plugin repository; never edit installed `moduslot`
   packages in `site-packages`.
-- Place module-specific specifications, user manuals, and file format docs in
-  `{module_id}/docs/`.
+- Place module-specific specifications, user manuals, and Help Browser topics in
+  `{module_id}/docs/` (via `docs/help.json` or `BaseModule.get_help_topics()`).
 - Target **ModuSlot Module API `v1.0.0`** (`api_version = "1.0.0"` in `{module_id}/module.json`).
 - Keep `BaseEngine` strictly decoupled from PySide6 widgets; all UI belongs in `BaseView`
   and Qt widgets on the main thread.
@@ -416,8 +416,8 @@ ruff format --check .
 
 ## Documentation
 
-See `docs/ModuSlot_Third_Party_Module_SDK_Scaffold_Guide_v1.0.2.md` and
-`docs/ModuSlot_Module_Developer_Handbook_v1.0.4.md` for Module API `v1.0.0` guidance.
+See `docs/ModuSlot_Third_Party_Module_SDK_Scaffold_Guide.md` and
+`docs/ModuSlot_Module_Developer_Handbook.md` for Module API `v1.0.0` guidance.
 """
 
 

@@ -1,6 +1,6 @@
-# ModuSlot Module Developer Handbook & API Reference (v1.0.4)
+# ModuSlot Module Developer Handbook & API Reference (v1.0.5)
 
-**Document Version**: `1.0.4`  
+**Document Version**: `1.0.5`  
 **Target API**: ModuSlot Module API `v1.0.0`  
 **Minimum Runtime**: Python `>= 3.11`, PySide6 (Qt 6), SQLite 3 (WAL mode)
 
@@ -248,6 +248,52 @@ Modules can surface lightweight operational indicators and summary metrics outsi
 * **Status Bar (`get_status_bar_widgets(self) -> list[QWidget]`)**: Return compact status pills (such as hardware connection LEDs). On `teardown()`, hide your status widgets and stop polling; the shell also toggles visibility automatically via `refresh_status_bar_modules()` when modules are enabled or disabled in Preferences.
 * **Dashboard (`get_dashboard_widget(self) -> Optional[QWidget]`)**: Return a compact summary card widget (`QFrame`) for the home `dashboard` module to display live counts, recent documents, or hardware status without `dashboard` needing any static import of your module.
 
+### 4.6 Integrated Help System (`get_help_topics`, `get_active_help_topic_id` & `docs/help.json`)
+
+ModuSlot provides a unified, searchable, modeless Help Browser (`Help -> ModuSlot Help` / `F1`) backed by `HelpRegistry` (`moduslot.core.help`). Modules integrate into the Help Browser without modifying any host code using either a **declarative** or **programmatic** approach:
+
+1. **Declarative Help (Zero-Boilerplate — Recommended for Static Docs)**:
+   Place Markdown help pages under `<module_id>/docs/help/*.md` and list them in `<module_id>/docs/help.json`:
+   ```json
+   {
+     "topics": [
+       {
+         "id": "overview",
+         "title": "Overview",
+         "file": "help/overview.md",
+         "order": 10,
+         "keywords": ["basics", "getting started"]
+       }
+     ]
+   }
+   ```
+   When `get_help_topics()` returns `[]`, `ModuleManager` automatically calls `HelpRegistry.discover_module_help(module_dir, module_id)` during module initialization (falling back to sorted `<module_id>/docs/help/*.md` files if `help.json` is absent) and unregisters those topics automatically on `teardown()` / `deactivate()`. Paths in `help.json` are resolved strictly relative to `<module_dir>/docs/`.
+
+2. **Programmatic Help (Dynamic / Localized Titles)**:
+   Override `get_help_topics(self) -> list[HelpTopic]` on `BaseModule` when topic titles need `i18n.t(...)` translation or dynamic inline Markdown:
+   ```python
+   from pathlib import Path
+   from moduslot.core.help import HelpTopic
+
+
+   def get_help_topics(self) -> list[HelpTopic]:
+       return [
+           HelpTopic(
+               id="overview",
+               title=self.context.i18n.t("my_plugin.help_overview", default="Overview"),
+               content_path=Path(__file__).parent / "docs" / "help" / "overview.md",
+               order=10,
+               keywords=["basics"],
+           )
+       ]
+   ```
+
+3. **Context-Sensitive `F1` Routing**:
+   Override `get_active_help_topic_id(self) -> Optional[str]` to return a specific topic ID (for example, based on the active tab or tool) when the user presses `F1`. If omitted (`None`), `F1` opens the Help Browser to your module's first registered topic.
+
+4. **Cross-Topic Links**:
+   Inside Markdown help files, link to other registered topics using `moduslot-help://<topic_id>` (for example, `[Snapping](moduslot-help://track_designer.snapping)`). Standard `https://` links open in the system browser.
+
 ---
 
 ## 5. Isolated SQLite Storage & Schema Migrations
@@ -342,6 +388,8 @@ The following table summarizes every method on `BaseModule` in **Module API `v1.
 | `get_preferences_widget(self)` | `Optional[QWidget]` | `None` | Return a **fresh** widget per call implementing `save_settings()`. |
 | `get_status_bar_widgets(self)` | `list[QWidget]` | `[]` | Compact status pills toggled on enable/disable. |
 | `get_dashboard_widget(self)` | `Optional[QWidget]` | `None` | Optional summary card rendered on the home Dashboard. |
+| `get_help_topics(self)` | `list[HelpTopic]` | `[]` | Contributes `HelpTopic` entries; falls back to `<module_id>/docs/help.json` when empty. |
+| `get_active_help_topic_id(self)` | `Optional[str]` | `None` | Optional context-sensitive topic ID opened when `F1` is pressed while active. |
 
 ### 7.3 Minimal Starter Module Template
 
