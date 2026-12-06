@@ -471,7 +471,10 @@ class TrackDesignerModule(BaseModule):
 
     @override
     def teardown(self) -> None:
-        """Release cached menu actions and tear down base module resources."""
+        """Release cached menu actions, clear active track bindings, and tear down resources."""
+        from moduslot.core.io_discovery import get_io_registry
+
+        get_io_registry().clear_active_track_bindings()
         if self._event_bus is not None:
             with contextlib.suppress(RuntimeError, TypeError):
                 self._event_bus.preferences_updated.disconnect(self._on_preferences_updated)

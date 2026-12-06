@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 
 from modules.track_designer.canvas import CIRCUIT_ANALYSIS_DEBOUNCE_MS, TrackCanvas
 from modules.track_designer.commands import (
+    AddIoNodeCommand,
     ChangeLayerCommand,
     DeleteIoNodeCommand,
     DeletePartsCommand,
@@ -30,6 +31,7 @@ from modules.track_designer.commands import (
 )
 from modules.track_designer.dock import TrackPropertiesDock
 from modules.track_designer.engine import DEFAULT_GRID_SPACING_MM, TrackDesignerEngine
+from modules.track_designer.io_marker import format_slot_label
 from modules.track_designer.palette import PartsPaletteWidget
 from modules.track_designer.power import (
     POWER_OVERLAY_AVAILABLE_TOOLTIP,
@@ -41,6 +43,7 @@ from modules.track_designer.space_selector import SpaceUnderlaySelector
 from moduslot.core import paths
 from moduslot.core.config import get_config_manager
 from moduslot.core.i18n import get_i18n
+from moduslot.core.io_discovery import TrackIoBinding, get_io_registry
 from moduslot.modules.base import BaseView
 from moduslot.services.event_bus import EventBus, get_event_bus
 from moduslot.ui.button_bar import BUTTON_BAR_ICON_SIZE
@@ -177,13 +180,17 @@ class TrackDesignerView(BaseView):
         self.properties_widget.locate_gap_requested.connect(self.canvas.locate_gap)
         self.properties_widget.io_node_updated.connect(self._on_io_node_updated)
         self.properties_widget.io_node_delete_requested.connect(self._on_io_node_delete_requested)
+        self.properties_widget.io_node_add_requested.connect(self._on_io_node_add_requested)
+        self.properties_widget.io_node_edit_requested.connect(self._on_io_node_edit_requested)
 
         # Create Toolbar & Menu Actions
         self._create_actions()
         self._refresh_action_icons()
         self._icon_manager.icons_updated.connect(self._refresh_action_icons)
         self._td_engine.circuit_changed.connect(self._schedule_deferred_circuit_analysis)
+        self._td_engine.circuit_changed.connect(self.sync_active_track_bindings)
         self._update_power_overlay_availability()
+        self.sync_active_track_bindings()
 
         # Sync dirty state with shell window title via EventBus
         self._td_engine.dirty_changed.connect(self._emit_document_state)
@@ -494,9 +501,55 @@ class TrackDesignerView(BaseView):
 
     def _on_io_node_updated(self, node_id: str, updates: dict[str, Any]) -> None:
         self.undo_stack.push(UpdateIoNodeCommand(self._td_engine, node_id, updates))
+        self.sync_active_track_bindings()
 
     def _on_io_node_delete_requested(self, node_id: str) -> None:
         self.undo_stack.push(DeleteIoNodeCommand(self._td_engine, node_id))
+        self.sync_active_track_bindings()
+
+    def _on_io_node_add_requested(self, instance_id: str, role: str) -> None:
+        self.undo_stack.push(AddIoNodeCommand(self._td_engine, instance_id, role=role))
+        self._td_engine.select_piece(instance_id)
+        self.canvas._sync_io_markers()
+        self.properties_widget.refresh_from_selection()
+        self.sync_active_track_bindings()
+
+    def _on_io_node_edit_requested(self, node_id: str) -> None:
+        self._td_engine.select_io_node(node_id)
+
+    def sync_active_track_bindings(self) -> None:
+        """Publish active-track I/O bindings to ``IoDiscoveryRegistry`` (zero-knowledge)."""
+        registry = get_io_registry()
+        bindings: list[TrackIoBinding] = []
+        for node in self._td_engine.list_io_nodes():
+            if not node.bound_endpoint.strip():
+                continue
+            piece = self._td_engine.graph.get_piece(node.instance_id)
+            if piece is None:
+                continue
+            part_def = self._td_engine.get_part_definition(piece.part_number)
+            part_name = (
+                str(part_def.get("name") or piece.part_number)
+                if isinstance(part_def, dict)
+                else piece.part_number
+            )
+            bindings.append(
+                TrackIoBinding(
+                    bound_endpoint=node.bound_endpoint.strip(),
+                    marker_label=node.label,
+                    role=node.role,
+                    part_number=piece.part_number,
+                    part_name=part_name,
+                    instance_id=piece.instance_id,
+                    slot_label=format_slot_label(node.lane, part_def),
+                    offset_mm=float(node.offset_mm),
+                )
+            )
+        track_name = self.get_document_name()
+        if not bindings and not self._td_engine.graph.pieces:
+            registry.clear_active_track_bindings()
+        else:
+            registry.update_active_track_bindings(track_name, bindings)
 
     def _refresh_action_icons(self) -> None:
         """Apply or re-tint toolbar action icons from ``IconManager``."""

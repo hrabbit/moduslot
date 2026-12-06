@@ -1,4 +1,4 @@
-"""UI tests for dynamic external device input simulation in Esp32SimulatorWindow."""
+"""UI tests for dynamic external device input simulation in IoSimulatorWindow."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ import json
 from PySide6.QtCore import QObject, Signal
 from pytestqt.qtbot import QtBot
 
-from modules.iosimulator.service import IoSimulatorEngine, build_simulator_manifest
-from modules.iosimulator.simulator_window import Esp32SimulatorWindow
+from modules.iosimulator.service import IoSimulatorEngine
+from modules.iosimulator.simulator_window import IoSimulatorWindow
 from moduslot.core.io_discovery import (
     IoDeviceManifest,
     IoDiscoveryRegistry,
@@ -32,36 +32,26 @@ class _FakeMqttService(QObject):
         del topic, qos
         return True
 
+    def unsubscribe(self, topic: str) -> None:
+        del topic
+
     def publish(self, topic: str, payload: str, qos: int = 0, retain: bool = False) -> bool:
         self.published.append((topic, payload, qos, retain))
         return True
 
 
 def test_dynamic_external_device_buttons_publish_and_cleanup(qtbot: QtBot) -> None:
-    """Esp32SimulatorWindow dynamically renders external inputs, publishes events, and cleans up."""
+    """IoSimulatorWindow dynamically renders registered inputs, publishes events, and cleans up."""
     event_bus = EventBus()
     mqtt = _FakeMqttService()
     registry = IoDiscoveryRegistry(event_bus=event_bus, mqtt_service=mqtt)
     engine = IoSimulatorEngine(mqtt_service=mqtt)
 
-    window = Esp32SimulatorWindow(engine=engine, io_registry=registry)
+    window = IoSimulatorWindow(engine=engine, io_registry=registry)
     qtbot.addWidget(window)
     window.show()
 
-    # Initially empty: no external devices
-    assert window.external_sensor_buttons == {}
-
-    # Register both iosimulator's own device (must be excluded) and an ARC PRO device
-    own_manifest = build_simulator_manifest(online=True)
-    mqtt.message_received.emit(
-        MqttMessage(
-            timestamp="2026-12-06T00:00:00Z",
-            direction="rx",
-            topic=discovery_topic("iosimulator", "esp32_sim_01"),
-            payload=json.dumps(own_manifest.to_dict()),
-            retain=True,
-        )
-    )
+    # Initially empty: no registered devices
     assert window.external_sensor_buttons == {}
 
     arc_manifest = IoDeviceManifest(
@@ -104,7 +94,7 @@ def test_dynamic_external_device_buttons_publish_and_cleanup(qtbot: QtBot) -> No
     assert pub_retain is False
     assert f"[SIM ->] {expected_topic}" in window.traffic_log.toPlainText()
 
-    # Removing external device clears buttons and restores empty-state label
+    # Removing device clears buttons and restores empty-state tab
     mqtt.message_received.emit(
         MqttMessage(
             timestamp="2026-12-06T00:00:00Z",

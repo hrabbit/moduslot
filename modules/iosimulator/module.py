@@ -7,7 +7,7 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QWidget
 
 from modules.iosimulator.service import IoSimulatorEngine
-from modules.iosimulator.simulator_window import Esp32SimulatorWindow
+from modules.iosimulator.simulator_window import IoSimulatorWindow
 from modules.iosimulator.status_bar_widget import IoSimulatorStatusBarWidget
 from moduslot.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata
 from moduslot.services.db import DatabaseManager
@@ -27,7 +27,7 @@ class IoSimulatorModule(BaseModule):
         super().__init__(metadata)
         self._mqtt_service_override = mqtt_service
         self.status_bar_widget: IoSimulatorStatusBarWidget | None = None
-        self.simulator_window: Esp32SimulatorWindow | None = None
+        self.simulator_window: IoSimulatorWindow | None = None
         self._open_window_action: QAction | None = None
 
     def create_engine(self) -> IoSimulatorEngine:
@@ -59,12 +59,12 @@ class IoSimulatorModule(BaseModule):
             self._open_window_action = QAction("Open IO Simulator...")
             self._open_window_action.triggered.connect(lambda: self.open_simulator_window())
 
-    def open_simulator_window(self) -> Esp32SimulatorWindow | None:
-        """Show and raise the modeless ``Esp32SimulatorWindow``."""
+    def open_simulator_window(self) -> IoSimulatorWindow | None:
+        """Show and raise the modeless ``IoSimulatorWindow``."""
         if not isinstance(self._engine, IoSimulatorEngine):
             return None
         if self.simulator_window is None or not shiboken6.isValid(self.simulator_window):
-            self.simulator_window = Esp32SimulatorWindow(engine=self._engine)
+            self.simulator_window = IoSimulatorWindow(engine=self._engine)
         self.simulator_window.show()
         self.simulator_window.raise_()
         self.simulator_window.activateWindow()

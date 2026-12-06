@@ -1253,6 +1253,7 @@ class TrackCanvas(QGraphicsView):
                 self._scene.removeItem(item)
 
         selected_io_id = self._engine.selected_io_node_id
+        stagger_counts: dict[tuple[str, str, float], int] = {}
         for node_id, node in live_nodes.items():
             piece = self._engine.graph.get_piece(node.instance_id)
             if piece is None:
@@ -1266,7 +1267,10 @@ class TrackCanvas(QGraphicsView):
                 marker = IoMarkerItem(node)
                 self._scene.addItem(marker)
                 self._io_marker_items[node_id] = marker
-            marker.update_node(node, piece, part_def)
+            bucket = (node.instance_id, node.lane, round(float(node.offset_mm), 1))
+            stagger_idx = stagger_counts.get(bucket, 0)
+            stagger_counts[bucket] = stagger_idx + 1
+            marker.update_node(node, piece, part_def, stagger_index=stagger_idx)
             should_sel = node_id == selected_io_id
             if marker.isSelected() != should_sel:
                 marker.setSelected(should_sel)

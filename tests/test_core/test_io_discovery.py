@@ -219,3 +219,52 @@ def test_registry_publish_helpers_and_offline_guards() -> None:
     reg_b = get_io_registry()
     assert reg_a is reg_b
     reset_io_registry()
+
+
+def test_registry_active_track_bindings_update_query_and_clear() -> None:
+    """IoDiscoveryRegistry tracks active-track bindings, emits signals, and clears idempotently."""
+    from moduslot.core.io_discovery import TrackIoBinding
+
+    bus = EventBus()
+    mqtt = _FakeMqttService(connected=True)
+    registry = IoDiscoveryRegistry(event_bus=bus, mqtt_service=mqtt)
+
+    changes = 0
+
+    def _on_changed() -> None:
+        nonlocal changes
+        changes += 1
+
+    registry.track_bindings_changed.connect(_on_changed)
+
+    # Clear on empty is a no-op
+    registry.clear_active_track_bindings()
+    assert changes == 0
+    assert registry.get_bindings_for_endpoint("") == []
+
+    binding = TrackIoBinding(
+        bound_endpoint="esp32_relay/esp32_01/sector_1",
+        marker_label="Sector 1 Gate",
+        role="sector_gate",
+        part_number="C8205",
+        part_name="Standard Straight",
+        instance_id="STR_1",
+        slot_label="Slot 1",
+        offset_mm=175.0,
+    )
+    registry.update_active_track_bindings("Monza GP", [binding])
+    assert changes == 1
+    track_name, all_bindings = registry.get_active_track_bindings()
+    assert track_name == "Monza GP"
+    assert all_bindings == [binding]
+    assert registry.get_bindings_for_endpoint("esp32_relay/esp32_01/sector_1") == [binding]
+    assert registry.get_bindings_for_endpoint("esp32_relay/esp32_01/sector_2") == []
+
+    # Identical update is a no-op
+    registry.update_active_track_bindings("Monza GP", [binding])
+    assert changes == 1
+
+    # Clearing emits signal and resets state
+    registry.clear_active_track_bindings()
+    assert changes == 2
+    assert registry.get_active_track_bindings() == ("", [])

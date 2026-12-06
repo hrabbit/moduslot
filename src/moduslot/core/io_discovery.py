@@ -143,11 +143,26 @@ class IoDeviceManifest:
         )
 
 
+@dataclass(slots=True)
+class TrackIoBinding:
+    """Zero-knowledge binding linking a discovered I/O endpoint to a track layout marker."""
+
+    bound_endpoint: str
+    marker_label: str
+    role: str
+    part_number: str
+    part_name: str
+    instance_id: str
+    slot_label: str
+    offset_mm: float
+
+
 class IoDiscoveryRegistry(QObject):
-    """Tracks discovered MQTT I/O devices and relays incoming sensor events."""
+    """Tracks discovered MQTT I/O devices, active track bindings, and incoming sensor events."""
 
     devices_changed = Signal()
     io_event_received = Signal(str, dict)
+    track_bindings_changed = Signal()
 
     def __init__(
         self,
@@ -159,6 +174,8 @@ class IoDiscoveryRegistry(QObject):
         self._event_bus = event_bus if event_bus is not None else get_event_bus()
         self._mqtt_service = mqtt_service if mqtt_service is not None else get_mqtt_service()
         self._devices: dict[tuple[str, str], IoDeviceManifest] = {}
+        self._active_track_name: str = ""
+        self._active_track_bindings: list[TrackIoBinding] = []
 
         self._event_bus.mqtt_status_changed.connect(self._on_mqtt_status_changed)
         self._mqtt_service.message_received.connect(self._on_mqtt_message)
@@ -277,6 +294,42 @@ class IoDiscoveryRegistry(QObject):
         if self._devices:
             self._devices.clear()
             self.devices_changed.emit()
+
+    def update_active_track_bindings(
+        self,
+        track_name: str,
+        bindings: list[TrackIoBinding],
+    ) -> None:
+        """Publish active-track I/O bindings for zero-knowledge consumers."""
+        cleaned_name = str(track_name).strip()
+        cleaned_bindings = [b for b in bindings if b.bound_endpoint.strip()]
+        if (
+            cleaned_name == self._active_track_name
+            and cleaned_bindings == self._active_track_bindings
+        ):
+            return
+        self._active_track_name = cleaned_name
+        self._active_track_bindings = cleaned_bindings
+        self.track_bindings_changed.emit()
+
+    def clear_active_track_bindings(self) -> None:
+        """Clear all active-track I/O bindings when a track closes or deactivates."""
+        if not self._active_track_name and not self._active_track_bindings:
+            return
+        self._active_track_name = ""
+        self._active_track_bindings = []
+        self.track_bindings_changed.emit()
+
+    def get_active_track_bindings(self) -> tuple[str, list[TrackIoBinding]]:
+        """Return ``(track_name, bindings)`` for the currently active track layout."""
+        return (self._active_track_name, list(self._active_track_bindings))
+
+    def get_bindings_for_endpoint(self, key: str) -> list[TrackIoBinding]:
+        """Return all active-track bindings targeting canonical endpoint ``key``."""
+        target = key.strip()
+        if not target:
+            return []
+        return [b for b in self._active_track_bindings if b.bound_endpoint.strip() == target]
 
     @staticmethod
     def publish_device_manifest(

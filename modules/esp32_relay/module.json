@@ -1,0 +1,15 @@
+{
+  "id": "esp32_relay",
+  "name": "ESP32 Relay",
+  "version": "1.0.0",
+  "api_version": "1.0.0",
+  "description": "Manages ESP32 track controllers for section sensors, start gantries, sector flags, and power relays over Message service (MQTT).",
+  "author": "ModuSlot Team",
+  "icon": "cpu",
+  "entry_point": "modules.esp32_relay.module:Esp32RelayModule",
+  "has_view": false,
+  "dependencies": {},
+  "soft_dependencies": {},
+  "service_dependencies": ["mqtt"],
+  "python_dependencies": []
+}

@@ -1,0 +1,12 @@
+{
+  "topics": [
+    {
+      "id": "overview",
+      "title": "ESP32 Relay Overview & Configuration",
+      "file": "help/overview.md",
+      "category": "ESP32 Relay",
+      "order": 10,
+      "keywords": ["esp32", "esp32_relay", "relay", "sensor", "gantry", "flag", "virtual", "message service", "mqtt"]
+    }
+  ]
+}

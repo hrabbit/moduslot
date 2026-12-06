@@ -502,6 +502,7 @@ def test_discover_all_workspace_modules_without_sys_path(
     assert errors == []
     expected_ids = {
         "dashboard",
+        "esp32_relay",
         "inventory",
         "iosimulator",
         "parts_manager",

@@ -11,13 +11,11 @@ from pytestqt.qtbot import QtBot
 
 from modules.iosimulator.module import IoSimulatorModule
 from modules.iosimulator.service import (
-    SIMULATOR_COMMAND_WILDCARD,
-    SIMULATOR_DEVICE_ID,
-    SIMULATOR_MODULE_ID,
+    IO_COMMAND_WILDCARD,
     IoSimulatorEngine,
 )
 from moduslot.core import paths
-from moduslot.core.io_discovery import command_topic, discovery_topic, event_topic
+from moduslot.core.io_discovery import command_topic, endpoint_key
 from moduslot.modules.base import ModuleMetadata
 from moduslot.services.db import DatabaseManager
 from moduslot.services.event_bus import EventBus
@@ -45,16 +43,25 @@ class _FakeMqttService(QObject):
         self.subscribed.append(topic)
         return True
 
+    def unsubscribe(self, topic: str) -> None:
+        del topic
+
     def publish(self, topic: str, payload: str, qos: int = 0, retain: bool = False) -> bool:
         self.published.append((topic, payload, qos, retain))
         return True
 
-    def emit_command(self, endpoint_id: str, payload: dict[str, object]) -> None:
+    def emit_command(
+        self,
+        module_id: str,
+        device_id: str,
+        endpoint_id: str,
+        payload: dict[str, object],
+    ) -> None:
         self.message_received.emit(
             MqttMessage(
                 timestamp="2026-12-06T00:00:00Z",
                 direction="rx",
-                topic=command_topic(SIMULATOR_MODULE_ID, SIMULATOR_DEVICE_ID, endpoint_id),
+                topic=command_topic(module_id, device_id, endpoint_id),
                 payload=json.dumps(payload),
             )
         )
@@ -93,12 +100,11 @@ def test_iosimulator_reactive_mqtt_lifecycle_and_window(
         # Offline: zero premature MQTT publishes
         assert mqtt.published == []
 
-        # Connect MQTT -> publishes retained discovery manifest & subscribes to commands
+        # Connect MQTT -> subscribes to command wildcard, does NOT publish hardcoded esp32_sim_01
         mqtt.set_connected(True)
         event_bus.mqtt_status_changed.emit("connected")
-        assert SIMULATOR_COMMAND_WILDCARD in mqtt.subscribed
-        assert mqtt.published[-1][0] == discovery_topic(SIMULATOR_MODULE_ID, SIMULATOR_DEVICE_ID)
-        assert mqtt.published[-1][3] is True
+        assert IO_COMMAND_WILDCARD in mqtt.subscribed
+        assert mqtt.published == []
 
         # Open modeless pop-out window via status bar pill
         pill = mod.get_status_bar_widgets()[0]
@@ -109,48 +115,21 @@ def test_iosimulator_reactive_mqtt_lifecycle_and_window(
         assert win.isVisible()
         assert "Connected" in win.connection_status_label.text()
 
-        # Click Start/Finish L1 button -> publishes non-retained input event
-        win.sensor_buttons["sf_lane_1"].click()
-        pub_topic, pub_payload, _qos, pub_retain = mqtt.published[-1]
-        assert pub_topic == event_topic(SIMULATOR_MODULE_ID, SIMULATOR_DEVICE_ID, "sf_lane_1")
-        assert json.loads(pub_payload)["lane"] == 1
-        assert pub_retain is False
-        assert "sf_lane_1" in win.traffic_log.toPlainText()
-
-        # Auto-lap tick fires sequence cleanly
-        win._on_auto_lap_tick()
-        assert mqtt.published[-1][0] == event_topic(
-            SIMULATOR_MODULE_ID, SIMULATOR_DEVICE_ID, "sf_lane_1"
+        # Inbound command updates engine output state cleanly
+        mqtt.emit_command("esp32_relay", "esp32_01", "start_gantry", {"state": "red_3"})
+        assert isinstance(mod.engine, IoSimulatorEngine)
+        assert (
+            mod.engine.get_output_state(endpoint_key("esp32_relay", "esp32_01", "start_gantry"))
+            == "red_3"
+        )
+        mqtt.emit_command("esp32_relay", "esp32_01", "track_power", {"power": True})
+        assert (
+            mod.engine.get_output_state(endpoint_key("esp32_relay", "esp32_01", "track_power"))
+            == "on"
         )
 
-        # Incoming MQTT output commands update LED & relay indicators
-        mqtt.emit_command("start_gantry", {"state": "red_3"})
-        assert win.start_gantry_state_label.text() == "RED_3"
-
-        mqtt.emit_command("start_gantry", {"state": "green"})
-        assert win.start_gantry_state_label.text() == "GREEN"
-
-        mqtt.emit_command("sector_flag", {"state": "yellow"})
-        assert win.sector_flag_label.text() == "YELLOW"
-
-        mqtt.emit_command("track_power", {"power": True})
-        assert win.track_power_label.text() == "ON"
-
-        mqtt.emit_command("track_power", {"power": False})
-        assert win.track_power_label.text() == "OFF"
-
-        # Clear log button empties traffic log
-        win.btn_clear_log.click()
-        assert win.traffic_log.toPlainText() == ""
-
-        # Teardown clears retained discovery manifest, closes window, and hides pill
+        # Teardown closes window and hides pill
         mod.deactivate()
-        assert mqtt.published[-1] == (
-            discovery_topic(SIMULATOR_MODULE_ID, SIMULATOR_DEVICE_ID),
-            "",
-            0,
-            True,
-        )
         assert mod.simulator_window is None
         assert not pill.isVisible()
     finally:
@@ -159,16 +138,13 @@ def test_iosimulator_reactive_mqtt_lifecycle_and_window(
 
 
 def test_iosimulator_engine_offline_trigger_skips_safely() -> None:
-    """Triggering a sensor while MQTT is offline logs a skip and returns False."""
+    """Triggering an endpoint while Message service is offline logs a skip and returns False."""
     mqtt = _FakeMqttService(connected=False)
     engine = IoSimulatorEngine(mqtt_service=mqtt)
     logged: list[str] = []
     engine.traffic_logged.connect(logged.append)
-    assert engine.trigger_sensor("sector_1_all") is False
+    assert engine.trigger_endpoint("esp32_relay", "esp32_01", "sector_1") is False
     assert any("SKIP" in line for line in logged)
-    assert engine.apply_output_command("start_gantry", {"state": "invalid"}) is False
-    assert engine.apply_output_command("sector_flag", {"state": "invalid"}) is False
-    assert engine.apply_output_command("unknown_ep", {"state": "on"}) is False
 
 
 def test_io_simulator_status_bar_button_label_and_enabled_visibility(

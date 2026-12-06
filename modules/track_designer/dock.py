@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 )
 
 from modules.track_designer.engine import TrackDesignerEngine
+from modules.track_designer.io_marker import format_slot_label, get_available_slots
 from modules.track_designer.models import ALL_IO_ROLES, IoNode
 from moduslot.core.i18n import get_i18n
 from moduslot.core.io_discovery import IoDiscoveryRegistry, get_io_registry
@@ -67,6 +68,8 @@ class TrackPropertiesDock(QWidget):
     locate_gap_requested = Signal()
     io_node_updated = Signal(str, dict)
     io_node_delete_requested = Signal(str)
+    io_node_add_requested = Signal(str, str)
+    io_node_edit_requested = Signal(str)
 
     GLOBAL_PAGE_INDEX = 0
     SELECTION_PAGE_INDEX = 1
@@ -451,6 +454,42 @@ class TrackPropertiesDock(QWidget):
         layer_layout.addLayout(layer_btn_row)
         layout.addWidget(self.layer_card)
 
+        # Piece-Level I/O & Sensors Management Card (single piece selection)
+        self.piece_sensors_card = QFrame(page)
+        self.piece_sensors_card.setObjectName("PieceSensorsCard")
+        ps_layout = QVBoxLayout(self.piece_sensors_card)
+        ps_layout.setContentsMargins(10, 10, 10, 10)
+        ps_layout.setSpacing(6)
+
+        self.piece_sensors_header = QLabel("I/O & SENSORS ON THIS PIECE", self.piece_sensors_card)
+        self.piece_sensors_header.setFont(hdr_font)
+        ps_layout.addWidget(self.piece_sensors_header)
+
+        add_row = QHBoxLayout()
+        add_row.setContentsMargins(0, 0, 0, 0)
+        add_row.setSpacing(6)
+
+        self.piece_sensor_role_combo = QComboBox(self.piece_sensors_card)
+        self.piece_sensor_role_combo.setObjectName("combo_piece_sensor_role")
+        for role in ALL_IO_ROLES:
+            self.piece_sensor_role_combo.addItem(role, role)
+        add_row.addWidget(self.piece_sensor_role_combo, 1)
+
+        self.btn_add_piece_sensor = QPushButton("+ Add Sensor / I/O", self.piece_sensors_card)
+        self.btn_add_piece_sensor.setObjectName("btn_add_piece_sensor")
+        self.btn_add_piece_sensor.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_add_piece_sensor.clicked.connect(self._on_add_piece_sensor_clicked)
+        add_row.addWidget(self.btn_add_piece_sensor)
+        ps_layout.addLayout(add_row)
+
+        self.piece_sensors_list_container = QWidget(self.piece_sensors_card)
+        self.piece_sensors_list_layout = QVBoxLayout(self.piece_sensors_list_container)
+        self.piece_sensors_list_layout.setContentsMargins(0, 2, 0, 0)
+        self.piece_sensors_list_layout.setSpacing(4)
+        ps_layout.addWidget(self.piece_sensors_list_container)
+
+        layout.addWidget(self.piece_sensors_card)
+
         # Action Buttons
         actions_row = QHBoxLayout()
         actions_row.setContentsMargins(0, 0, 0, 0)
@@ -757,11 +796,20 @@ class TrackPropertiesDock(QWidget):
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(10)
 
+        hdr_row = QHBoxLayout()
+        hdr_row.setContentsMargins(0, 0, 0, 0)
         hdr = QLabel("I/O MARKER INSPECTOR", page)
         hdr_font = QFont()
         hdr_font.setBold(True)
         hdr.setFont(hdr_font)
-        layout.addWidget(hdr)
+        hdr_row.addWidget(hdr)
+        hdr_row.addStretch(1)
+        self.btn_io_back_to_piece = QPushButton("← Back to Piece", page)
+        self.btn_io_back_to_piece.setObjectName("btn_io_back_to_piece")
+        self.btn_io_back_to_piece.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_io_back_to_piece.clicked.connect(self._on_io_back_to_piece_clicked)
+        hdr_row.addWidget(self.btn_io_back_to_piece)
+        layout.addLayout(hdr_row)
 
         form = QFormLayout()
         form.setSpacing(6)
@@ -780,14 +828,13 @@ class TrackPropertiesDock(QWidget):
 
         self.io_lane_combo = QComboBox(page)
         self.io_lane_combo.setObjectName("combo_io_lane")
-        for label_text, val in (("All", "all"), ("L0", "L0"), ("L1", "L1")):
-            self.io_lane_combo.addItem(label_text, val)
-        self.io_lane_combo.currentIndexChanged.connect(self._emit_io_node_update)
-        form.addRow("Lane:", self.io_lane_combo)
+        self.io_lane_combo.addItem("All", "all")
+        self.io_lane_combo.currentIndexChanged.connect(self._on_io_lane_changed)
+        form.addRow("Slot / Lane:", self.io_lane_combo)
 
         self.io_offset_spin = QDoubleSpinBox(page)
         self.io_offset_spin.setObjectName("spin_io_offset")
-        self.io_offset_spin.setRange(-1000.0, 1000.0)
+        self.io_offset_spin.setRange(0.0, 1000.0)
         self.io_offset_spin.setDecimals(1)
         self.io_offset_spin.setSuffix(" mm")
         self.io_offset_spin.valueChanged.connect(self._emit_io_node_update)
@@ -796,7 +843,7 @@ class TrackPropertiesDock(QWidget):
         self.io_endpoint_combo = QComboBox(page)
         self.io_endpoint_combo.setObjectName("combo_io_endpoint")
         self.io_endpoint_combo.currentIndexChanged.connect(self._on_io_endpoint_changed)
-        form.addRow("Bound Endpoint:", self.io_endpoint_combo)
+        form.addRow("Message service (MQTT) Endpoint:", self.io_endpoint_combo)
 
         layout.addLayout(form)
 
@@ -844,14 +891,127 @@ class TrackPropertiesDock(QWidget):
             role_idx = self.io_role_combo.findData(node.role)
             if role_idx >= 0:
                 self.io_role_combo.setCurrentIndex(role_idx)
-            lane_idx = self.io_lane_combo.findData(node.lane)
-            if lane_idx >= 0:
-                self.io_lane_combo.setCurrentIndex(lane_idx)
-            self.io_offset_spin.setValue(float(node.offset_mm))
+
+            piece = self._engine.graph.get_piece(node.instance_id)
+            part_def = (
+                self._engine.get_part_definition(piece.part_number) if piece is not None else None
+            )
+            slots = get_available_slots(part_def)
+            self._populate_io_lane_combo(slots, node.lane)
+            max_len = self._max_length_for_selected_slot(slots, node.lane)
+            self.io_offset_spin.setRange(0.0, max_len)
+            self.io_offset_spin.setValue(max(0.0, min(max_len, float(node.offset_mm))))
             self._populate_io_endpoints_for_node(node)
         finally:
             self._is_updating = False
         self.mode_stack.setCurrentIndex(self.IO_MARKER_PAGE_INDEX)
+
+    def _populate_io_lane_combo(self, slots: list[dict[str, Any]], current_lane: str) -> None:
+        self.io_lane_combo.blockSignals(True)
+        self.io_lane_combo.clear()
+        self.io_lane_combo.addItem("All", "all")
+        for slot in slots:
+            self.io_lane_combo.addItem(str(slot["label"]), str(slot["slot_id"]))
+        idx = self.io_lane_combo.findData(current_lane)
+        if idx < 0 and current_lane.isdigit():
+            idx = self.io_lane_combo.findData(f"L{current_lane}")
+        self.io_lane_combo.setCurrentIndex(idx if idx >= 0 else 0)
+        self.io_lane_combo.blockSignals(False)
+
+    @staticmethod
+    def _max_length_for_selected_slot(slots: list[dict[str, Any]], slot_id: str) -> float:
+        if not slots:
+            return 350.0
+        for s in slots:
+            if str(s["slot_id"]).lower() == str(slot_id).strip().lower():
+                return max(1.0, float(s["length_mm"]))
+        return max(1.0, max(float(s["length_mm"]) for s in slots))
+
+    def _on_io_lane_changed(self, _index: int) -> None:
+        if self._is_updating or self._active_io_node_id is None:
+            return
+        node = self._engine.get_io_node(self._active_io_node_id)
+        if node is not None:
+            piece = self._engine.graph.get_piece(node.instance_id)
+            part_def = (
+                self._engine.get_part_definition(piece.part_number) if piece is not None else None
+            )
+            slots = get_available_slots(part_def)
+            lane_val = str(self.io_lane_combo.currentData() or "all")
+            max_len = self._max_length_for_selected_slot(slots, lane_val)
+            self._is_updating = True
+            try:
+                self.io_offset_spin.setRange(0.0, max_len)
+                if self.io_offset_spin.value() > max_len:
+                    self.io_offset_spin.setValue(max_len)
+            finally:
+                self._is_updating = False
+        self._emit_io_node_update()
+
+    def _on_io_back_to_piece_clicked(self) -> None:
+        if self._active_io_node_id is None:
+            return
+        node = self._engine.get_io_node(self._active_io_node_id)
+        if node is not None:
+            self._engine.select_piece(node.instance_id)
+
+    def _on_add_piece_sensor_clicked(self) -> None:
+        ids = self._engine.selected_piece_ids
+        if len(ids) != 1:
+            return
+        role = str(self.piece_sensor_role_combo.currentData() or "sector_gate")
+        self.io_node_add_requested.emit(next(iter(ids)), role)
+
+    def _refresh_piece_sensors(self, instance_id: str | None) -> None:
+        while self.piece_sensors_list_layout.count():
+            child = self.piece_sensors_list_layout.takeAt(0)
+            widget = child.widget() if child is not None else None
+            if widget is not None:
+                widget.deleteLater()
+
+        if not instance_id:
+            self.piece_sensors_card.hide()
+            return
+
+        self.piece_sensors_card.show()
+        piece = self._engine.graph.get_piece(instance_id)
+        part_def = (
+            self._engine.get_part_definition(piece.part_number) if piece is not None else None
+        )
+        attached = [n for n in self._engine.list_io_nodes() if n.instance_id == instance_id]
+        if not attached:
+            empty_lbl = QLabel("No sensors or I/O markers on this piece.", self.piece_sensors_card)
+            empty_lbl.setWordWrap(True)
+            self.piece_sensors_list_layout.addWidget(empty_lbl)
+            return
+
+        for node in attached:
+            row_frame = QFrame(self.piece_sensors_list_container)
+            row_layout = QHBoxLayout(row_frame)
+            row_layout.setContentsMargins(4, 2, 4, 2)
+            row_layout.setSpacing(4)
+            slot_txt = format_slot_label(node.lane, part_def)
+            ep_txt = node.bound_endpoint or "Unbound"
+            info = QLabel(
+                f"{node.label} ({node.role}) • {slot_txt} @ {node.offset_mm:.0f} mm\n{ep_txt}",
+                row_frame,
+            )
+            info.setWordWrap(True)
+            row_layout.addWidget(info, 1)
+
+            btn_edit = QPushButton("Edit", row_frame)
+            btn_edit.setObjectName(f"btn_edit_piece_sensor_{node.node_id}")
+            btn_edit.clicked.connect(
+                lambda _checked=False, nid=node.node_id: self.io_node_edit_requested.emit(nid)
+            )
+            btn_del = QPushButton("🗑", row_frame)
+            btn_del.setObjectName(f"btn_delete_piece_sensor_{node.node_id}")
+            btn_del.clicked.connect(
+                lambda _checked=False, nid=node.node_id: self.io_node_delete_requested.emit(nid)
+            )
+            row_layout.addWidget(btn_edit)
+            row_layout.addWidget(btn_del)
+            self.piece_sensors_list_layout.addWidget(row_frame)
 
     def _populate_io_endpoints_for_node(self, node: IoNode) -> None:
         self.io_endpoint_combo.blockSignals(True)
@@ -1005,6 +1165,7 @@ class TrackPropertiesDock(QWidget):
                 )
                 self.z_index_label.setText(f"Z-Index: {piece.z_index}")
                 self.btn_view_in_catalog.show()
+                self._refresh_piece_sensors(piece.instance_id)
             else:
                 primary = (
                     self._engine.graph.get_piece(self._engine.selected_piece_id)
@@ -1021,6 +1182,7 @@ class TrackPropertiesDock(QWidget):
                 else:
                     self.z_index_label.setText("Z-Index: Mixed")
                 self.btn_view_in_catalog.hide()
+                self._refresh_piece_sensors(None)
 
             self.rotation_spinbox.setEnabled(True)
             self.rotation_slider.setEnabled(True)

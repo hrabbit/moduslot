@@ -36,6 +36,7 @@ def test_e2e_boot_and_mount_all_reference_modules(
         loaded_ids = set(module_manager.get_all_modules().keys())
         assert loaded_ids == {
             "dashboard",
+            "esp32_relay",
             "inventory",
             "iosimulator",
             "parts_manager",
@@ -187,6 +188,7 @@ def test_e2e_worker_thread_db_and_log_cleanup(
     worker_threads = module_manager.get_worker_threads()
     assert set(worker_threads.keys()) == {
         "dashboard",
+        "esp32_relay",
         "inventory",
         "iosimulator",
         "parts_manager",
