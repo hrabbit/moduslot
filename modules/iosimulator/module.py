@@ -53,7 +53,8 @@ class IoSimulatorModule(BaseModule):
             self.status_bar_widget = IoSimulatorStatusBarWidget(
                 on_open_requested=self.open_simulator_window
             )
-        self.status_bar_widget.show()
+        if self.status_bar_widget.parent() is not None:
+            self.status_bar_widget.show()
 
         if self._open_window_action is None or not shiboken6.isValid(self._open_window_action):
             self._open_window_action = QAction("Open IO Simulator...")

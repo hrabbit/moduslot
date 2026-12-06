@@ -60,7 +60,8 @@ class Esp32RelayModule(BaseModule):
             self._engine.status_changed.connect(self.status_bar_widget.update_status)
             self._engine.bind_mqtt_lifecycle(event_bus)
 
-        self.status_bar_widget.show()
+        if self.status_bar_widget.parent() is not None:
+            self.status_bar_widget.show()
 
     def toggle_service(self) -> bool:
         """Start or stop the ESP32 Relay service, emitting a toast if Message service is offline."""

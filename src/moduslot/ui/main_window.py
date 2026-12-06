@@ -476,7 +476,7 @@ class MainWindow(QMainWindow):
                 if is_global and widget not in global_widgets:
                     self.app_status_bar.add_global_module_widget(widget)
                     global_widgets.add(widget)
-                if is_global or widget in global_widgets or widget.parent() is not None:
+                if widget.parent() is not None:
                     widget.setVisible(is_enabled)
         self.app_status_bar.sync_global_widgets_visibility()
 
