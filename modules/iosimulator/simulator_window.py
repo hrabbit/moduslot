@@ -2,22 +2,39 @@
 
 from __future__ import annotations
 
+import time
+from typing import Any, override
+
+import shiboken6
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QFont, QShowEvent
 from PySide6.QtWidgets import (
     QDialog,
+    QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
-from modules.iosimulator.service import SIMULATOR_DEVICE_ID, IoSimulatorEngine
+from modules.iosimulator.service import (
+    SIMULATOR_DEVICE_ID,
+    SIMULATOR_MODULE_ID,
+    IoSimulatorEngine,
+)
+from moduslot.core.io_discovery import (
+    IoDeviceManifest,
+    IoDiscoveryRegistry,
+    IoEndpoint,
+    event_topic,
+    get_io_registry,
+)
 
 _AUTO_LAP_SEQUENCE: tuple[str, ...] = (
     "sf_lane_1",
@@ -41,15 +58,19 @@ class Esp32SimulatorWindow(QDialog):
     def __init__(
         self,
         engine: IoSimulatorEngine,
+        io_registry: IoDiscoveryRegistry | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("Esp32SimulatorWindow")
         self.setWindowTitle("ESP32 IO Simulator")
         self.setModal(False)
-        self.resize(520, 560)
+        self.resize(560, 680)
 
         self._engine = engine
+        self._io_registry = io_registry if io_registry is not None else get_io_registry()
+        self._external_device_widgets: list[QWidget] = []
+        self.external_sensor_buttons: dict[str, QPushButton] = {}
         self._auto_lap_index = 0
         self._auto_lap_timer = QTimer(self)
         self._auto_lap_timer.timeout.connect(self._on_auto_lap_tick)
@@ -57,6 +78,8 @@ class Esp32SimulatorWindow(QDialog):
         self._build_ui()
         self._connect_engine()
         self._sync_initial_state()
+        self._io_registry.devices_changed.connect(self._refresh_external_devices)
+        self._refresh_external_devices()
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
@@ -156,6 +179,23 @@ class Esp32SimulatorWindow(QDialog):
         power_row.addStretch(1)
         outputs_layout.addLayout(power_row)
         root.addWidget(outputs_group)
+
+        # 3b. Dynamic External Registered Devices (Input Simulator)
+        ext_group = QGroupBox("External Registered Devices (Input Simulator)", self)
+        ext_group.setObjectName("grp_external_devices")
+        ext_outer = QVBoxLayout(ext_group)
+        ext_outer.setContentsMargins(8, 8, 8, 8)
+        ext_scroll = QScrollArea(ext_group)
+        ext_scroll.setWidgetResizable(True)
+        ext_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        ext_scroll.setMinimumHeight(110)
+        self._ext_container = QWidget(ext_scroll)
+        self._ext_layout = QVBoxLayout(self._ext_container)
+        self._ext_layout.setContentsMargins(0, 0, 0, 0)
+        self._ext_layout.setSpacing(6)
+        ext_scroll.setWidget(self._ext_container)
+        ext_outer.addWidget(ext_scroll)
+        root.addWidget(ext_group)
 
         # 4. Live MQTT Traffic Log
         log_group = QGroupBox("Live MQTT Traffic Log", self)
@@ -265,3 +305,103 @@ class Esp32SimulatorWindow(QDialog):
         self._auto_lap_timer.stop()
         if self.btn_auto_lap.isChecked():
             self.btn_auto_lap.setChecked(False)
+
+    @override
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        self._refresh_external_devices()
+
+    def _clear_external_device_widgets(self) -> None:
+        self.external_sensor_buttons.clear()
+        for widget in self._external_device_widgets:
+            if shiboken6.isValid(widget):
+                self._ext_layout.removeWidget(widget)
+                widget.deleteLater()
+        self._external_device_widgets.clear()
+        while self._ext_layout.count():
+            item = self._ext_layout.takeAt(0)
+            w = item.widget()
+            if w is not None and shiboken6.isValid(w):
+                w.deleteLater()
+
+    def _refresh_external_devices(self) -> None:
+        """Rebuild dynamic input trigger buttons for all external online I/O devices."""
+        if not shiboken6.isValid(self) or not shiboken6.isValid(self._ext_container):
+            return
+        self._clear_external_device_widgets()
+
+        external_devices: list[tuple[IoDeviceManifest, list[IoEndpoint]]] = []
+        for device in self._io_registry.list_devices(online_only=True):
+            if device.module_id == SIMULATOR_MODULE_ID:
+                continue
+            inputs = [ep for ep in device.endpoints if ep.direction == "input"]
+            if inputs:
+                external_devices.append((device, inputs))
+
+        if not external_devices:
+            empty_label = QLabel(
+                "No external I/O devices discovered. Enable or pair a hardware module "
+                "(e.g. Scalextric ARC PRO) to simulate its inputs.",
+                self._ext_container,
+            )
+            empty_label.setObjectName("lbl_ext_devices_empty")
+            empty_label.setWordWrap(True)
+            empty_label.setStyleSheet("color: #9CA3AF;")
+            self._ext_layout.addWidget(empty_label)
+            self._external_device_widgets.append(empty_label)
+            return
+
+        for device, inputs in external_devices:
+            card = QFrame(self._ext_container)
+            card.setFrameShape(QFrame.Shape.StyledPanel)
+            card_layout = QVBoxLayout(card)
+            card_layout.setContentsMargins(8, 6, 8, 6)
+            card_layout.setSpacing(4)
+
+            title = QLabel(f"<b>{device.device_name}</b>", card)
+            subtitle = QLabel(f"{device.module_id} :: {device.device_id}", card)
+            subtitle.setStyleSheet("color: #9CA3AF; font-size: 11px;")
+            card_layout.addWidget(title)
+            card_layout.addWidget(subtitle)
+
+            btn_row = QHBoxLayout()
+            for ep in inputs:
+                btn = QPushButton(ep.label, card)
+                topic = event_topic(device.module_id, device.device_id, ep.endpoint_id)
+                btn.setToolTip(topic)
+                btn.clicked.connect(
+                    lambda _checked=False, d=device, e=ep: self._trigger_external_input(d, e)
+                )
+                key = f"{device.module_id}/{device.device_id}/{ep.endpoint_id}"
+                self.external_sensor_buttons[key] = btn
+                btn_row.addWidget(btn)
+            btn_row.addStretch(1)
+            card_layout.addLayout(btn_row)
+            self._ext_layout.addWidget(card)
+            self._external_device_widgets.append(card)
+        self._ext_layout.addStretch(1)
+
+    def _trigger_external_input(self, device: IoDeviceManifest, endpoint: IoEndpoint) -> None:
+        payload: dict[str, Any] = {
+            "simulated": True,
+            "source": SIMULATOR_MODULE_ID,
+            "timestamp_ms": int(time.time() * 1000),
+        }
+        ep_id = endpoint.endpoint_id
+        if ep_id.endswith("_1") or ep_id.endswith("lane_1"):
+            payload["lane"] = 1
+        elif ep_id.endswith("_2") or ep_id.endswith("lane_2"):
+            payload["lane"] = 2
+
+        topic = event_topic(device.module_id, device.device_id, ep_id)
+        ok = IoDiscoveryRegistry.publish_input_event(
+            self._engine.mqtt_service,
+            device.module_id,
+            device.device_id,
+            ep_id,
+            payload,
+        )
+        if ok:
+            self.append_traffic_line(f"[SIM ->] {topic}")
+        else:
+            self.append_traffic_line(f"[SIM SKIP] {topic} (MQTT offline)")

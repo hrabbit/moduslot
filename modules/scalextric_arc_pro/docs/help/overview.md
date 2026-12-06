@@ -20,3 +20,14 @@ The **Scalextric ARC PRO** module is a headless Bluetooth Low Energy (BLE) hardw
 - **`[ Add Powerbase... ]` (BLE Scan Dialog)**:
   - Scans nearby BLE peripherals and lists signal strength (**RSSI**) and hardware addresses.
   - Automatically excludes already-configured MAC addresses and provides a **`Refresh / Rescan`** button to discover newly powered-on powerbases.
+
+## Automatic MQTT I/O Discovery & Track Designer Bindings
+
+Once the embedded MQTT broker is connected, each configured ARC PRO powerbase automatically publishes a retained `IoDeviceManifest` on `moduslot/io/discovery/scalextric_arc_pro/<device_id>` advertising:
+
+- **`optical_lane_1`** (`input`) — Optical Lap Sensor for Lane 1 (`moduslot/io/event/scalextric_arc_pro/<device_id>/optical_lane_1`).
+- **`optical_lane_2`** (`input`) — Optical Lap Sensor for Lane 2 (`moduslot/io/event/scalextric_arc_pro/<device_id>/optical_lane_2`).
+- **`track_power`** (`output`) — Track Power Relay (`on` / `off` via `moduslot/io/command/scalextric_arc_pro/<device_id>/track_power`).
+
+These endpoints appear automatically in **Track Designer**'s I/O Marker Inspector and in the **ESP32 IO Simulator**'s External Registered Devices panel.
+

@@ -21,6 +21,10 @@ Open the floating modeless **ESP32 IO Simulator** window side-by-side with Track
   - **Track Power Relay** (`track_power`): `ON` / `OFF`.
 - **Live MQTT Traffic Log**: Monospace log displaying every published event and received command with a **`Clear`** button.
 
+## External Registered Devices (Input Simulator)
+
+The **External Registered Devices (Input Simulator)** panel automatically subscribes to `IoDiscoveryRegistry` and dynamically generates trigger buttons for every online external device (`module_id != "iosimulator"`, such as **Scalextric ARC PRO** or third-party hardware plugins). Clicking any generated button publishes a simulated input event to `moduslot/io/event/<module_id>/<device_id>/<endpoint_id>` and logs `[SIM ->] ...` in the Live MQTT Traffic Log so you can test Track Designer markers without physical hardware.
+
 ## MQTT Topic Contract
 
 - **Discovery (retained)**: `moduslot/io/discovery/iosimulator/esp32_sim_01`

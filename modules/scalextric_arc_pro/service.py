@@ -14,6 +14,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QThread, Signal
 
+from modules.scalextric_arc_pro.io_bridge import publish_arc_pro_lap_event
 from moduslot.core.logger import get_logger
 from moduslot.services.mqtt_service import MqttService
 
@@ -443,6 +444,13 @@ class ArcProService(QThread):
                 self._publish_mqtt(
                     f"moduslot/hardware/arcpro/{device_id}/lap",
                     asdict(lap_event),
+                )
+                publish_arc_pro_lap_event(
+                    self._mqtt_service,
+                    device_id=lap_event.device_id,
+                    lane_id=lap_event.lane_id,
+                    lap_time_ms=lap_event.lap_time_ms,
+                    timestamp_s=lap_event.timestamp,
                 )
             elif normalized_uuid == THROTTLE_CHAR_UUID:
                 controller_events = parse_throttle_packet(device_id, data)
