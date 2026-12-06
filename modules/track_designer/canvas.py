@@ -497,7 +497,7 @@ class TrackCanvas(QGraphicsView):
             | QGraphicsView.OptimizationFlag.DontAdjustForAntialiasing
         )
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
-        self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
+        self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setDragMode(QGraphicsView.DragMode.NoDrag)
         self.setMouseTracking(True)
         self.setAcceptDrops(True)
@@ -1893,15 +1893,40 @@ class TrackCanvas(QGraphicsView):
     # ------------------------------------------------------------------
     @override
     def wheelEvent(self, event: QWheelEvent) -> None:
+        if self._panning:
+            event.ignore()
+            return
         delta = event.angleDelta().y()
         if delta == 0:
             event.ignore()
             return
-        factor = 1.15 if delta > 0 else (1.0 / 1.15)
-        new_zoom = self.zoom_factor * factor
-        if _MIN_ZOOM <= new_zoom <= _MAX_ZOOM:
-            self.scale(factor, factor)
-            self.zoom_changed.emit(self.zoom_factor)
+        current_zoom = self.zoom_factor
+        raw_factor = 1.15 if delta > 0 else (1.0 / 1.15)
+        target_zoom = max(_MIN_ZOOM, min(_MAX_ZOOM, current_zoom * raw_factor))
+        if math.isclose(target_zoom, current_zoom, rel_tol=1e-6, abs_tol=1e-9):
+            event.accept()
+            return
+
+        applied_factor = target_zoom / current_zoom
+        mouse_pt = event.position().toPoint()
+        old_scene_pos = self.mapToScene(mouse_pt)
+
+        prev_anchor = self.transformationAnchor()
+        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.NoAnchor)
+        try:
+            self.scale(applied_factor, applied_factor)
+            new_vp_pos = self.mapFromScene(old_scene_pos)
+            delta_vp = new_vp_pos - mouse_pt
+            hbar = self.horizontalScrollBar()
+            vbar = self.verticalScrollBar()
+            if hbar is not None and delta_vp.x() != 0:
+                hbar.setValue(hbar.value() + delta_vp.x())
+            if vbar is not None and delta_vp.y() != 0:
+                vbar.setValue(vbar.value() + delta_vp.y())
+        finally:
+            self.setTransformationAnchor(prev_anchor)
+
+        self.zoom_changed.emit(self.zoom_factor)
         event.accept()
 
     @override

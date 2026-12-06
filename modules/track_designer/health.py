@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import math
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
 from modules.track_designer.models import (
     OpenPortInfo,
+    OpenTerminalInfo,
     PartLookupFn,
     PlacedPiece,
     TrackCircuitGraph,
@@ -62,6 +64,16 @@ class CircuitHealthState(StrEnum):
 
 
 @dataclass(frozen=True)
+class MatchedTerminalGap:
+    """One matched pair of opposing open Layer 3 slot terminals and their seam metrics."""
+
+    terminal_a: OpenTerminalInfo
+    terminal_b: OpenTerminalInfo
+    gap_mm: float
+    angle_deflection_deg: float
+
+
+@dataclass(frozen=True)
 class CircuitHealthReport:
     """Structured output of ``CircuitHealthAnalyzer.evaluate``."""
 
@@ -86,6 +98,7 @@ class CircuitHealthReport:
     reachable_piece_ids: frozenset[str] = frozenset()
     max_allowed_gap_mm: float = 0.0
     max_allowed_deflection_deg: float = DEFAULT_SLOP_ANGLE_TOLERANCE_DEG
+    matched_terminal_gaps: tuple[MatchedTerminalGap, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -134,6 +147,134 @@ def is_powerbase_part(part_def: dict[str, Any] | None) -> bool:
     return isinstance(electrical, dict) and bool(electrical.get("is_power_feed"))
 
 
+def _opposing_deflection_deg(
+    normal_a: tuple[float, float],
+    normal_b: tuple[float, float],
+) -> float:
+    """Return angular misalignment in degrees between two opposing outward normals."""
+    dot = -(normal_a[0] * normal_b[0] + normal_a[1] * normal_b[1])
+    dot = max(-1.0, min(1.0, dot))
+    return math.degrees(math.acos(dot))
+
+
+def _terminal_to_port_anchor(term: OpenTerminalInfo) -> OpenPortInfo:
+    """Build an ``OpenPortInfo`` anchored strictly at ``term``'s Layer 3 world coordinate."""
+    return OpenPortInfo(
+        instance_id=term.instance_id,
+        port_id=term.port_id,
+        world_pos=term.world_pos,
+        world_normal=term.world_normal,
+    )
+
+
+def pair_open_terminals(
+    open_terminals: Sequence[OpenTerminalInfo],
+) -> list[MatchedTerminalGap]:
+    """Pair open Layer 3 slot terminals via minimum-distance opposing nearest-neighbor matching.
+
+    Candidate pairs must belong to distinct ports (preferring distinct placed pieces)
+    with opposing outward headings (``n_a · n_b < 0``). All valid candidates are sorted
+    by Euclidean distance ascending and greedily matched without reusing any terminal,
+    preventing diagonal cross-lane pairing across adjacent lanes.
+    """
+    count = len(open_terminals)
+    if count < 2:
+        return []
+
+    opposing_cross_piece: list[tuple[float, float, int, int]] = []
+    fallback_cross_piece: list[tuple[float, float, int, int]] = []
+    opposing_same_piece: list[tuple[float, float, int, int]] = []
+
+    for idx_a in range(count):
+        ta = open_terminals[idx_a]
+        for idx_b in range(idx_a + 1, count):
+            tb = open_terminals[idx_b]
+            if ta.instance_id == tb.instance_id and ta.port_id == tb.port_id:
+                continue
+            dist = math.hypot(
+                ta.world_pos[0] - tb.world_pos[0],
+                ta.world_pos[1] - tb.world_pos[1],
+            )
+            raw_dot = (
+                ta.world_normal[0] * tb.world_normal[0] + ta.world_normal[1] * tb.world_normal[1]
+            )
+            angle_deg = _opposing_deflection_deg(ta.world_normal, tb.world_normal)
+            entry = (dist, angle_deg, idx_a, idx_b)
+            if ta.instance_id != tb.instance_id:
+                if raw_dot < 0.0:
+                    opposing_cross_piece.append(entry)
+                else:
+                    fallback_cross_piece.append(entry)
+            elif raw_dot < 0.0:
+                opposing_same_piece.append(entry)
+
+    candidates = opposing_cross_piece or fallback_cross_piece or opposing_same_piece
+    candidates.sort(key=lambda item: (item[0], item[1]))
+
+    matched: list[MatchedTerminalGap] = []
+    used: set[int] = set()
+    for dist, angle_deg, idx_a, idx_b in candidates:
+        if idx_a in used or idx_b in used:
+            continue
+        used.add(idx_a)
+        used.add(idx_b)
+        matched.append(
+            MatchedTerminalGap(
+                terminal_a=open_terminals[idx_a],
+                terminal_b=open_terminals[idx_b],
+                gap_mm=dist,
+                angle_deflection_deg=angle_deg,
+            )
+        )
+    return matched
+
+
+def _resolve_primary_gap(
+    open_terminals: Sequence[OpenTerminalInfo],
+    open_ports: list[OpenPortInfo],
+) -> tuple[
+    tuple[OpenPortInfo, OpenPortInfo] | None,
+    float,
+    float,
+    tuple[MatchedTerminalGap, ...],
+]:
+    """Compute primary seam gap from exact Layer 3 open terminals (with legacy port fallback)."""
+    matched_gaps = pair_open_terminals(open_terminals)
+    if matched_gaps:
+        primary = matched_gaps[0]
+        seam_ports = frozenset(
+            {
+                (primary.terminal_a.instance_id, primary.terminal_a.port_id),
+                (primary.terminal_b.instance_id, primary.terminal_b.port_id),
+            }
+        )
+        seam_gaps = [
+            gap
+            for gap in matched_gaps
+            if frozenset(
+                {
+                    (gap.terminal_a.instance_id, gap.terminal_a.port_id),
+                    (gap.terminal_b.instance_id, gap.terminal_b.port_id),
+                }
+            )
+            == seam_ports
+        ]
+        governing = max(seam_gaps, key=lambda g: (g.gap_mm, g.angle_deflection_deg))
+        anchor_pair = (
+            _terminal_to_port_anchor(governing.terminal_a),
+            _terminal_to_port_anchor(governing.terminal_b),
+        )
+        return (
+            anchor_pair,
+            governing.gap_mm,
+            governing.angle_deflection_deg,
+            tuple(matched_gaps),
+        )
+
+    best_pair, gap_mm, angle_deg = _closest_open_port_pair(open_ports)
+    return (best_pair, gap_mm, angle_deg, ())
+
+
 def _closest_open_port_pair(
     open_ports: list[OpenPortInfo],
 ) -> tuple[tuple[OpenPortInfo, OpenPortInfo] | None, float, float]:
@@ -160,9 +301,7 @@ def _closest_open_port_pair(
         return (None, 0.0, 0.0)
 
     pa, pb = best_pair
-    dot = -(pa.world_normal[0] * pb.world_normal[0] + pa.world_normal[1] * pb.world_normal[1])
-    dot = max(-1.0, min(1.0, dot))
-    angle_deg = math.degrees(math.acos(dot))
+    angle_deg = _opposing_deflection_deg(pa.world_normal, pb.world_normal)
     return (best_pair, best_dist, angle_deg)
 
 
@@ -207,22 +346,23 @@ def _pair_terminals_by_proximity(
     terms_a: list[tuple[str, tuple[float, float]]],
     terms_b: list[tuple[str, tuple[float, float]]],
 ) -> list[tuple[str, str]]:
-    """Greedily match terminals on two opposing ports by shortest Euclidean distance."""
-    pairs: list[tuple[str, str]] = []
-    used_b: set[str] = set()
+    """Greedily match terminals on two opposing ports by global shortest Euclidean distance."""
+    candidates: list[tuple[float, str, str]] = []
     for tid_a, pos_a in terms_a:
-        best_b: str | None = None
-        best_dist = float("inf")
         for tid_b, pos_b in terms_b:
-            if tid_b in used_b:
-                continue
             dist = math.hypot(pos_a[0] - pos_b[0], pos_a[1] - pos_b[1])
-            if dist < best_dist:
-                best_dist = dist
-                best_b = tid_b
-        if best_b is not None:
-            used_b.add(best_b)
-            pairs.append((tid_a, best_b))
+            candidates.append((dist, tid_a, tid_b))
+    candidates.sort(key=lambda item: item[0])
+
+    pairs: list[tuple[str, str]] = []
+    used_a: set[str] = set()
+    used_b: set[str] = set()
+    for _dist, tid_a, tid_b in candidates:
+        if tid_a in used_a or tid_b in used_b:
+            continue
+        used_a.add(tid_a)
+        used_b.add(tid_b)
+        pairs.append((tid_a, tid_b))
     return pairs
 
 
@@ -714,6 +854,7 @@ class CircuitHealthAnalyzer:
 
         slop_bridge: tuple[OpenPortInfo, OpenPortInfo] | None = None
         gap_pair: tuple[OpenPortInfo, OpenPortInfo] | None = None
+        matched_terminal_gaps: tuple[MatchedTerminalGap, ...] = ()
         gap_mm = 0.0
         angle_deg = 0.0
         allowed_gap_mm = self.compute_allowed_gap_mm(piece_count)
@@ -729,7 +870,16 @@ class CircuitHealthAnalyzer:
             open_port_count = 0
             reachable_pieces = reach.reachable_piece_ids
         else:
-            best_pair, cand_gap_mm, cand_angle_deg = _closest_open_port_pair(active_open_ports)
+            all_open_terminals = graph.get_all_open_terminals(lookup) if lookup is not None else []
+            active_open_terminals = [
+                t
+                for t in all_open_terminals
+                if (t.instance_id, t.terminal_id) in active_open_term_set
+            ]
+            best_pair, cand_gap_mm, cand_angle_deg, matched_terminal_gaps = _resolve_primary_gap(
+                active_open_terminals,
+                active_open_ports,
+            )
             bridged_closed = False
             bridged_pieces = reach.reachable_piece_ids
             if (
@@ -805,6 +955,7 @@ class CircuitHealthAnalyzer:
             reachable_piece_ids=reachable_pieces,
             max_allowed_gap_mm=allowed_gap_mm,
             max_allowed_deflection_deg=allowed_angle_deg,
+            matched_terminal_gaps=matched_terminal_gaps,
         )
 
     def _evaluate_without_powerbase(
@@ -815,7 +966,11 @@ class CircuitHealthAnalyzer:
     ) -> CircuitHealthReport:
         """Evaluate layouts without a placed Powerbase (always flags Missing Powerbase)."""
         piece_count = len(graph.pieces)
-        best_pair, gap_mm, angle_deg = _closest_open_port_pair(open_ports)
+        all_open_terminals = graph.get_all_open_terminals(lookup) if lookup is not None else []
+        best_pair, gap_mm, angle_deg, matched_terminal_gaps = _resolve_primary_gap(
+            all_open_terminals,
+            open_ports,
+        )
         slop_bridge: tuple[OpenPortInfo, OpenPortInfo] | None = None
         gap_pair: tuple[OpenPortInfo, OpenPortInfo] | None = None
 
@@ -883,4 +1038,7 @@ class CircuitHealthAnalyzer:
             reachable_piece_ids=frozenset(),
             max_allowed_gap_mm=allowed_gap_mm,
             max_allowed_deflection_deg=allowed_angle_deg,
+            matched_terminal_gaps=()
+            if state == CircuitHealthState.CLOSED_CIRCUIT
+            else matched_terminal_gaps,
         )
