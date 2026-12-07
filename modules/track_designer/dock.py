@@ -23,12 +23,15 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QPushButton,
     QScrollArea,
     QSlider,
     QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -73,7 +76,8 @@ class TrackPropertiesDock(QWidget):
 
     GLOBAL_PAGE_INDEX = 0
     SELECTION_PAGE_INDEX = 1
-    IO_MARKER_PAGE_INDEX = 2
+    PROPERTIES_TAB_INDEX = 0
+    SENSORS_TAB_INDEX = 1
 
     def __init__(
         self,
@@ -98,6 +102,7 @@ class TrackPropertiesDock(QWidget):
         self._refreshing: bool = False
         self._power_overlay_active: bool = False
         self._active_io_node_id: str | None = None
+        self._active_piece_id: str | None = None
 
         outer_layout = QVBoxLayout(self)
         outer_layout.setContentsMargins(0, 0, 0, 0)
@@ -112,11 +117,9 @@ class TrackPropertiesDock(QWidget):
 
         self.global_page = self._build_global_page()
         self.selection_page = self._build_selection_page()
-        self.io_marker_page = self._build_io_marker_page()
 
         self.mode_stack.addWidget(self.global_page)
         self.mode_stack.addWidget(self.selection_page)
-        self.mode_stack.addWidget(self.io_marker_page)
 
         self._io_registry.devices_changed.connect(self._refresh_io_endpoints_combo)
         self._engine.io_node_selected.connect(self._on_io_node_selected)
@@ -289,10 +292,22 @@ class TrackPropertiesDock(QWidget):
 
     def _build_selection_page(self) -> QWidget:
         i18n = get_i18n()
-        page = QWidget(self.mode_stack)
-        page.setObjectName("TrackPropertiesSelectionPage")
+        outer = QWidget(self.mode_stack)
+        outer.setObjectName("TrackPropertiesSelectionPage")
+        outer_layout = QVBoxLayout(outer)
+        outer_layout.setContentsMargins(6, 6, 6, 6)
+        outer_layout.setSpacing(6)
+
+        self.selection_tabs = QTabWidget(outer)
+        self.selection_tabs.setObjectName("TrackPropertiesSelectionTabs")
+        outer_layout.addWidget(self.selection_tabs, 1)
+
+        # Tab 0: Properties
+        page = QWidget(self.selection_tabs)
+        page.setObjectName("TrackPropertiesTabPage")
+        self.properties_tab = page
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(10)
 
         hdr_font = QFont()
@@ -454,42 +469,6 @@ class TrackPropertiesDock(QWidget):
         layer_layout.addLayout(layer_btn_row)
         layout.addWidget(self.layer_card)
 
-        # Piece-Level I/O & Sensors Management Card (single piece selection)
-        self.piece_sensors_card = QFrame(page)
-        self.piece_sensors_card.setObjectName("PieceSensorsCard")
-        ps_layout = QVBoxLayout(self.piece_sensors_card)
-        ps_layout.setContentsMargins(10, 10, 10, 10)
-        ps_layout.setSpacing(6)
-
-        self.piece_sensors_header = QLabel("I/O & SENSORS ON THIS PIECE", self.piece_sensors_card)
-        self.piece_sensors_header.setFont(hdr_font)
-        ps_layout.addWidget(self.piece_sensors_header)
-
-        add_row = QHBoxLayout()
-        add_row.setContentsMargins(0, 0, 0, 0)
-        add_row.setSpacing(6)
-
-        self.piece_sensor_role_combo = QComboBox(self.piece_sensors_card)
-        self.piece_sensor_role_combo.setObjectName("combo_piece_sensor_role")
-        for role in ALL_IO_ROLES:
-            self.piece_sensor_role_combo.addItem(role, role)
-        add_row.addWidget(self.piece_sensor_role_combo, 1)
-
-        self.btn_add_piece_sensor = QPushButton("+ Add Sensor / I/O", self.piece_sensors_card)
-        self.btn_add_piece_sensor.setObjectName("btn_add_piece_sensor")
-        self.btn_add_piece_sensor.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_add_piece_sensor.clicked.connect(self._on_add_piece_sensor_clicked)
-        add_row.addWidget(self.btn_add_piece_sensor)
-        ps_layout.addLayout(add_row)
-
-        self.piece_sensors_list_container = QWidget(self.piece_sensors_card)
-        self.piece_sensors_list_layout = QVBoxLayout(self.piece_sensors_list_container)
-        self.piece_sensors_list_layout.setContentsMargins(0, 2, 0, 0)
-        self.piece_sensors_list_layout.setSpacing(4)
-        ps_layout.addWidget(self.piece_sensors_list_container)
-
-        layout.addWidget(self.piece_sensors_card)
-
         # Action Buttons
         actions_row = QHBoxLayout()
         actions_row.setContentsMargins(0, 0, 0, 0)
@@ -508,7 +487,13 @@ class TrackPropertiesDock(QWidget):
         layout.addLayout(actions_row)
         layout.addStretch(1)
 
-        return page
+        # Tab 1: Sensors (inline list + selected sensor configuration form)
+        self.sensors_tab = self._build_sensors_tab()
+
+        self.selection_tabs.addTab(self.properties_tab, "Properties")
+        self.selection_tabs.addTab(self.sensors_tab, "Sensors")
+
+        return outer
 
     # ------------------------------------------------------------------
     # Properties & Theme
@@ -789,50 +774,77 @@ class TrackPropertiesDock(QWidget):
         )
         self.io_summary_label.show()
 
-    def _build_io_marker_page(self) -> QWidget:
-        page = QWidget(self.mode_stack)
-        page.setObjectName("TrackPropertiesIoMarkerPage")
+    def _build_sensors_tab(self) -> QWidget:
+        page = QWidget(self.selection_tabs)
+        page.setObjectName("TrackPropertiesSensorsTab")
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(10)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(8)
 
-        hdr_row = QHBoxLayout()
-        hdr_row.setContentsMargins(0, 0, 0, 0)
-        hdr = QLabel("I/O MARKER INSPECTOR", page)
-        hdr_font = QFont()
-        hdr_font.setBold(True)
-        hdr.setFont(hdr_font)
-        hdr_row.addWidget(hdr)
-        hdr_row.addStretch(1)
-        self.btn_io_back_to_piece = QPushButton("← Back to Piece", page)
-        self.btn_io_back_to_piece.setObjectName("btn_io_back_to_piece")
-        self.btn_io_back_to_piece.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_io_back_to_piece.clicked.connect(self._on_io_back_to_piece_clicked)
-        hdr_row.addWidget(self.btn_io_back_to_piece)
-        layout.addLayout(hdr_row)
+        # Add Sensor Bar
+        add_row = QHBoxLayout()
+        add_row.setContentsMargins(0, 0, 0, 0)
+        add_row.setSpacing(6)
+
+        self.piece_sensor_role_combo = QComboBox(page)
+        self.piece_sensor_role_combo.setObjectName("combo_piece_sensor_role")
+        for role in ALL_IO_ROLES:
+            self.piece_sensor_role_combo.addItem(role, role)
+        add_row.addWidget(self.piece_sensor_role_combo, 1)
+
+        self.btn_add_piece_sensor = QPushButton("+ Add Sensor", page)
+        self.btn_add_piece_sensor.setObjectName("btn_add_piece_sensor")
+        self.btn_add_piece_sensor.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_add_piece_sensor.clicked.connect(self._on_add_piece_sensor_clicked)
+        add_row.addWidget(self.btn_add_piece_sensor)
+        layout.addLayout(add_row)
+
+        # Piece Sensors List
+        self.piece_sensors_list = QListWidget(page)
+        self.piece_sensors_list.setObjectName("list_piece_sensors")
+        self.piece_sensors_list.setMaximumHeight(120)
+        self.piece_sensors_list.currentItemChanged.connect(self._on_sensor_list_selection_changed)
+        layout.addWidget(self.piece_sensors_list)
+
+        # Empty State Prompt
+        self.no_sensors_label = QLabel(
+            "No sensors on this piece. Click '+ Add Sensor' above to attach one.",
+            page,
+        )
+        self.no_sensors_label.setObjectName("lbl_no_piece_sensors")
+        self.no_sensors_label.setWordWrap(True)
+        layout.addWidget(self.no_sensors_label)
+
+        # Inline Selected Sensor Configuration Form
+        self.sensor_detail_container = QWidget(page)
+        self.sensor_detail_container.setObjectName("SensorDetailFormContainer")
+        detail_layout = QVBoxLayout(self.sensor_detail_container)
+        detail_layout.setContentsMargins(0, 4, 0, 0)
+        detail_layout.setSpacing(6)
 
         form = QFormLayout()
+        form.setContentsMargins(0, 0, 0, 0)
         form.setSpacing(6)
 
-        self.io_label_edit = QLineEdit(page)
+        self.io_label_edit = QLineEdit(self.sensor_detail_container)
         self.io_label_edit.setObjectName("edit_io_label")
         self.io_label_edit.editingFinished.connect(self._emit_io_node_update)
         form.addRow("Label:", self.io_label_edit)
 
-        self.io_role_combo = QComboBox(page)
+        self.io_role_combo = QComboBox(self.sensor_detail_container)
         self.io_role_combo.setObjectName("combo_io_role")
         for role in ALL_IO_ROLES:
             self.io_role_combo.addItem(role, role)
         self.io_role_combo.currentIndexChanged.connect(self._on_io_role_changed)
         form.addRow("Role:", self.io_role_combo)
 
-        self.io_lane_combo = QComboBox(page)
+        self.io_lane_combo = QComboBox(self.sensor_detail_container)
         self.io_lane_combo.setObjectName("combo_io_lane")
         self.io_lane_combo.addItem("All", "all")
         self.io_lane_combo.currentIndexChanged.connect(self._on_io_lane_changed)
         form.addRow("Slot / Lane:", self.io_lane_combo)
 
-        self.io_offset_spin = QDoubleSpinBox(page)
+        self.io_offset_spin = QDoubleSpinBox(self.sensor_detail_container)
         self.io_offset_spin.setObjectName("spin_io_offset")
         self.io_offset_spin.setRange(0.0, 1000.0)
         self.io_offset_spin.setDecimals(1)
@@ -840,18 +852,18 @@ class TrackPropertiesDock(QWidget):
         self.io_offset_spin.valueChanged.connect(self._emit_io_node_update)
         form.addRow("Offset (mm):", self.io_offset_spin)
 
-        self.io_endpoint_combo = QComboBox(page)
+        self.io_endpoint_combo = QComboBox(self.sensor_detail_container)
         self.io_endpoint_combo.setObjectName("combo_io_endpoint")
         self.io_endpoint_combo.currentIndexChanged.connect(self._on_io_endpoint_changed)
-        form.addRow("Message service (MQTT) Endpoint:", self.io_endpoint_combo)
+        form.addRow("Message service (MQTT):", self.io_endpoint_combo)
 
-        layout.addLayout(form)
+        detail_layout.addLayout(form)
 
         # Output-only test panel
-        self.io_output_test_container = QWidget(page)
+        self.io_output_test_container = QWidget(self.sensor_detail_container)
         test_layout = QVBoxLayout(self.io_output_test_container)
-        test_layout.setContentsMargins(0, 6, 0, 0)
-        test_layout.setSpacing(6)
+        test_layout.setContentsMargins(0, 4, 0, 0)
+        test_layout.setSpacing(4)
         self.io_command_combo = QComboBox(self.io_output_test_container)
         self.io_command_combo.setObjectName("combo_io_test_command")
         test_layout.addWidget(QLabel("Test Command:", self.io_output_test_container))
@@ -861,12 +873,14 @@ class TrackPropertiesDock(QWidget):
         self.btn_io_test_output.clicked.connect(self._on_io_test_output_clicked)
         test_layout.addWidget(self.btn_io_test_output)
         self.io_output_test_container.hide()
-        layout.addWidget(self.io_output_test_container)
+        detail_layout.addWidget(self.io_output_test_container)
 
-        self.btn_io_delete = QPushButton("🗑 Delete Marker", page)
+        self.btn_io_delete = QPushButton("🗑 Delete Sensor", self.sensor_detail_container)
         self.btn_io_delete.setObjectName("btn_io_delete")
         self.btn_io_delete.clicked.connect(self._on_io_delete_clicked)
-        layout.addWidget(self.btn_io_delete)
+        detail_layout.addWidget(self.btn_io_delete)
+
+        layout.addWidget(self.sensor_detail_container)
         layout.addStretch(1)
         return page
 
@@ -877,14 +891,43 @@ class TrackPropertiesDock(QWidget):
             self._active_io_node_id = None
             self.refresh_from_selection()
 
+    def select_sensor_in_tab(self, node_id: str) -> None:
+        """Switch to the ``Sensors`` tab and highlight ``node_id`` in the sensor list."""
+        node = self._engine.get_io_node(node_id)
+        if node is None:
+            return
+        self._active_piece_id = node.instance_id
+        self._active_io_node_id = node.node_id
+        self.mode_stack.setCurrentIndex(self.SELECTION_PAGE_INDEX)
+        self.selection_tabs.setTabEnabled(self.SENSORS_TAB_INDEX, True)
+        self._refresh_piece_sensors(node.instance_id, select_node_id=node.node_id)
+        self.selection_tabs.setCurrentIndex(self.SENSORS_TAB_INDEX)
+
     def show_io_node(self, node_id: str) -> None:
-        """Display the I/O Marker Inspector for ``node_id``."""
+        """Select parent piece, switch to the ``Sensors`` tab, and populate ``node_id``."""
         node = self._engine.get_io_node(node_id)
         if node is None:
             self._active_io_node_id = None
             self.mode_stack.setCurrentIndex(self.GLOBAL_PAGE_INDEX)
             return
+        self.select_sensor_in_tab(node.node_id)
+
+    def _populate_sensor_detail_form(self, node: IoNode | None) -> None:
+        if node is None:
+            self._active_io_node_id = None
+            self.sensor_detail_container.setEnabled(False)
+            self.no_sensors_label.setVisible(self.piece_sensors_list.count() == 0)
+            self._is_updating = True
+            try:
+                self.io_label_edit.clear()
+                self.io_output_test_container.hide()
+            finally:
+                self._is_updating = False
+            return
+
         self._active_io_node_id = node.node_id
+        self.no_sensors_label.hide()
+        self.sensor_detail_container.setEnabled(True)
         self._is_updating = True
         try:
             self.io_label_edit.setText(node.label)
@@ -904,7 +947,20 @@ class TrackPropertiesDock(QWidget):
             self._populate_io_endpoints_for_node(node)
         finally:
             self._is_updating = False
-        self.mode_stack.setCurrentIndex(self.IO_MARKER_PAGE_INDEX)
+
+    def _on_sensor_list_selection_changed(
+        self,
+        current: QListWidgetItem | None,
+        _previous: QListWidgetItem | None,
+    ) -> None:
+        if self._is_updating:
+            return
+        if current is None:
+            self._populate_sensor_detail_form(None)
+            return
+        node_id = str(current.data(Qt.ItemDataRole.UserRole) or "")
+        node = self._engine.get_io_node(node_id) if node_id else None
+        self._populate_sensor_detail_form(node)
 
     def _populate_io_lane_combo(self, slots: list[dict[str, Any]], current_lane: str) -> None:
         self.io_lane_combo.blockSignals(True)
@@ -948,70 +1004,65 @@ class TrackPropertiesDock(QWidget):
                 self._is_updating = False
         self._emit_io_node_update()
 
-    def _on_io_back_to_piece_clicked(self) -> None:
-        if self._active_io_node_id is None:
-            return
-        node = self._engine.get_io_node(self._active_io_node_id)
-        if node is not None:
-            self._engine.select_piece(node.instance_id)
-
     def _on_add_piece_sensor_clicked(self) -> None:
         ids = self._engine.selected_piece_ids
-        if len(ids) != 1:
+        target_id = next(iter(ids)) if len(ids) == 1 else self._active_piece_id
+        if not target_id:
             return
         role = str(self.piece_sensor_role_combo.currentData() or "sector_gate")
-        self.io_node_add_requested.emit(next(iter(ids)), role)
+        self.io_node_add_requested.emit(target_id, role)
 
-    def _refresh_piece_sensors(self, instance_id: str | None) -> None:
-        while self.piece_sensors_list_layout.count():
-            child = self.piece_sensors_list_layout.takeAt(0)
-            widget = child.widget() if child is not None else None
-            if widget is not None:
-                widget.deleteLater()
-
+    def _refresh_piece_sensors(
+        self,
+        instance_id: str | None,
+        *,
+        select_node_id: str | None = None,
+    ) -> None:
         if not instance_id:
-            self.piece_sensors_card.hide()
+            self._active_piece_id = None
+            self.selection_tabs.setTabText(self.SENSORS_TAB_INDEX, "Sensors")
+            self.selection_tabs.setTabEnabled(self.SENSORS_TAB_INDEX, False)
+            self.selection_tabs.setCurrentIndex(self.PROPERTIES_TAB_INDEX)
+            self.piece_sensors_list.blockSignals(True)
+            self.piece_sensors_list.clear()
+            self.piece_sensors_list.blockSignals(False)
+            self._populate_sensor_detail_form(None)
             return
 
-        self.piece_sensors_card.show()
+        self._active_piece_id = instance_id
+        self.selection_tabs.setTabEnabled(self.SENSORS_TAB_INDEX, True)
         piece = self._engine.graph.get_piece(instance_id)
         part_def = (
             self._engine.get_part_definition(piece.part_number) if piece is not None else None
         )
         attached = [n for n in self._engine.list_io_nodes() if n.instance_id == instance_id]
-        if not attached:
-            empty_lbl = QLabel("No sensors or I/O markers on this piece.", self.piece_sensors_card)
-            empty_lbl.setWordWrap(True)
-            self.piece_sensors_list_layout.addWidget(empty_lbl)
-            return
+        tab_title = f"Sensors ({len(attached)})" if attached else "Sensors"
+        self.selection_tabs.setTabText(self.SENSORS_TAB_INDEX, tab_title)
 
-        for node in attached:
-            row_frame = QFrame(self.piece_sensors_list_container)
-            row_layout = QHBoxLayout(row_frame)
-            row_layout.setContentsMargins(4, 2, 4, 2)
-            row_layout.setSpacing(4)
+        target_node_id = select_node_id or self._active_io_node_id
+        self.piece_sensors_list.blockSignals(True)
+        self.piece_sensors_list.clear()
+        selected_row = -1
+        for idx, node in enumerate(attached):
             slot_txt = format_slot_label(node.lane, part_def)
             ep_txt = node.bound_endpoint or "Unbound"
-            info = QLabel(
-                f"{node.label} ({node.role}) • {slot_txt} @ {node.offset_mm:.0f} mm\n{ep_txt}",
-                row_frame,
+            item = QListWidgetItem(
+                f"{node.label} [{node.role}] • {slot_txt} @ {node.offset_mm:.0f} mm ({ep_txt})"
             )
-            info.setWordWrap(True)
-            row_layout.addWidget(info, 1)
+            item.setData(Qt.ItemDataRole.UserRole, node.node_id)
+            self.piece_sensors_list.addItem(item)
+            if node.node_id == target_node_id:
+                selected_row = idx
 
-            btn_edit = QPushButton("Edit", row_frame)
-            btn_edit.setObjectName(f"btn_edit_piece_sensor_{node.node_id}")
-            btn_edit.clicked.connect(
-                lambda _checked=False, nid=node.node_id: self.io_node_edit_requested.emit(nid)
-            )
-            btn_del = QPushButton("🗑", row_frame)
-            btn_del.setObjectName(f"btn_delete_piece_sensor_{node.node_id}")
-            btn_del.clicked.connect(
-                lambda _checked=False, nid=node.node_id: self.io_node_delete_requested.emit(nid)
-            )
-            row_layout.addWidget(btn_edit)
-            row_layout.addWidget(btn_del)
-            self.piece_sensors_list_layout.addWidget(row_frame)
+        if selected_row < 0 and attached:
+            selected_row = 0
+        if selected_row >= 0:
+            self.piece_sensors_list.setCurrentRow(selected_row)
+            chosen_node: IoNode | None = attached[selected_row]
+        else:
+            chosen_node = None
+        self.piece_sensors_list.blockSignals(False)
+        self._populate_sensor_detail_form(chosen_node)
 
     def _populate_io_endpoints_for_node(self, node: IoNode) -> None:
         self.io_endpoint_combo.blockSignals(True)

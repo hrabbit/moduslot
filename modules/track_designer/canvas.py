@@ -46,7 +46,6 @@ from PySide6.QtWidgets import (
 
 from modules.parts_manager.geometry import geometry_from_dict
 from modules.track_designer.commands import (
-    AddIoNodeCommand,
     DeletePartsCommand,
     FlipPartCommand,
     MovePartsCommand,
@@ -512,7 +511,6 @@ class TrackCanvas(QGraphicsView):
         # Scene item registries synced with TrackCircuitGraph and active snap candidates
         self._piece_items: dict[str, TrackPieceGraphicsItem] = {}
         self._io_marker_items: dict[str, IoMarkerItem] = {}
-        self._io_marker_mode: bool = False
         self._io_registry: IoDiscoveryRegistry = get_io_registry()
         self._io_registry.io_event_received.connect(self._on_io_event_received)
         self._snap_indicator_items: list[SnapIndicatorItem] = []
@@ -1236,14 +1234,6 @@ class TrackCanvas(QGraphicsView):
         """Return mapping of ``node_id -> IoMarkerItem`` currently on the scene."""
         return self._io_marker_items
 
-    def set_io_marker_mode(self, enabled: bool) -> None:
-        """Enable or disable click-to-place I/O marker mode on the canvas."""
-        self._io_marker_mode = bool(enabled)
-        if self._io_marker_mode:
-            self.setCursor(Qt.CursorShape.CrossCursor)
-        else:
-            self.unsetCursor()
-
     def _sync_io_markers(self) -> None:
         """Keep ``IoMarkerItem`` overlays synchronized with ``engine.graph.io_nodes``."""
         live_nodes = self._engine.graph.io_nodes
@@ -1959,19 +1949,6 @@ class TrackCanvas(QGraphicsView):
                 return
 
         if event.button() == Qt.MouseButton.LeftButton:
-            if self._io_marker_mode:
-                hit_for_io = self.hit_test_piece(scene_pos)
-                if hit_for_io is not None:
-                    cmd = AddIoNodeCommand(self._engine, hit_for_io.instance_id)
-                    if self._undo_stack is not None:
-                        self._undo_stack.push(cmd)
-                    else:
-                        cmd.redo()
-                    self.set_io_marker_mode(False)
-                    self._sync_io_markers()
-                    event.accept()
-                    return
-
             # 0. Check I/O marker hit before pieces
             for scene_item in self._scene.items(scene_pos):
                 if isinstance(scene_item, IoMarkerItem):

@@ -488,30 +488,31 @@ class TrackDesignerView(BaseView):
         self.action_save_track_as.triggered.connect(self.save_track_as_dialog)
         self.addAction(self.action_save_track_as)
 
-        self.action_add_io_marker = QAction("Add I/O Marker", self)
-        self.action_add_io_marker.setObjectName("action_add_io_marker")
-        self.action_add_io_marker.setCheckable(True)
-        self.action_add_io_marker.setChecked(False)
-        self.action_add_io_marker.setToolTip(
-            "Place a logical I/O sensor or actuator marker on a placed track piece."
-        )
-        self.action_add_io_marker.setProperty("sf_icon_name", "cpu")
-        self.action_add_io_marker.toggled.connect(self.canvas.set_io_marker_mode)
-        self.addAction(self.action_add_io_marker)
-
     def _on_io_node_updated(self, node_id: str, updates: dict[str, Any]) -> None:
         self.undo_stack.push(UpdateIoNodeCommand(self._td_engine, node_id, updates))
         self.sync_active_track_bindings()
 
     def _on_io_node_delete_requested(self, node_id: str) -> None:
+        node = self._td_engine.get_io_node(node_id)
+        parent_id = node.instance_id if node is not None else None
         self.undo_stack.push(DeleteIoNodeCommand(self._td_engine, node_id))
+        if parent_id and self._td_engine.graph.get_piece(parent_id) is not None:
+            self._td_engine.select_piece(parent_id)
+            self.properties_widget.selection_tabs.setCurrentIndex(
+                self.properties_widget.SENSORS_TAB_INDEX
+            )
         self.sync_active_track_bindings()
 
     def _on_io_node_add_requested(self, instance_id: str, role: str) -> None:
+        before_ids = set(self._td_engine.graph.io_nodes.keys())
         self.undo_stack.push(AddIoNodeCommand(self._td_engine, instance_id, role=role))
+        after_ids = set(self._td_engine.graph.io_nodes.keys())
+        new_ids = list(after_ids - before_ids)
         self._td_engine.select_piece(instance_id)
         self.canvas._sync_io_markers()
         self.properties_widget.refresh_from_selection()
+        if new_ids:
+            self.properties_widget.select_sensor_in_tab(new_ids[0])
         self.sync_active_track_bindings()
 
     def _on_io_node_edit_requested(self, node_id: str) -> None:
@@ -559,7 +560,6 @@ class TrackDesignerView(BaseView):
         for action in (
             self.action_select_tool,
             self.action_measure_tool,
-            self.action_add_io_marker,
             self.action_grid,
             self.action_snap,
             self.action_power_overlay,

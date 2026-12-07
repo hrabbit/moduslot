@@ -108,24 +108,30 @@ def test_piece_properties_adds_multiple_sensors_and_syncs_dynamic_slots_and_bind
 
     dock = view.properties_widget
     dock.show()
-    assert dock.piece_sensors_card.isHidden() is False
-    assert dock.btn_add_piece_sensor.text() == "+ Add Sensor / I/O"
+    assert dock.selection_tabs.count() == 2
+    assert dock.selection_tabs.tabText(dock.PROPERTIES_TAB_INDEX) == "Properties"
+    assert dock.selection_tabs.tabText(dock.SENSORS_TAB_INDEX) == "Sensors"
+    dock.selection_tabs.setCurrentIndex(dock.SENSORS_TAB_INDEX)
+    assert dock.btn_add_piece_sensor.text() == "+ Add Sensor"
 
-    # Add two sensors to the same piece via the Properties dock button
+    # Add two sensors to the same piece via the Sensors tab button
     qtbot.mouseClick(dock.btn_add_piece_sensor, Qt.MouseButton.LeftButton)
     qtbot.mouseClick(dock.btn_add_piece_sensor, Qt.MouseButton.LeftButton)
 
     attached = [n for n in engine.list_io_nodes() if n.instance_id == piece.instance_id]
     assert len(attached) == 2
+    assert dock.selection_tabs.tabText(dock.SENSORS_TAB_INDEX) == "Sensors (2)"
+    assert dock.piece_sensors_list.count() == 2
 
     # Canvas creates both markers with deterministic stagger (distinct positions)
     m0 = view.canvas._io_marker_items[attached[0].node_id]
     m1 = view.canvas._io_marker_items[attached[1].node_id]
     assert m0.pos() != m1.pos()
 
-    # Edit first marker -> Slot/Lane combo has All + 4 dynamic slots & offset max = 420 mm
+    # Select first marker -> stays in Selection page on Sensors tab with All + 4 dynamic slots
     engine.select_io_node(attached[0].node_id)
-    assert dock.mode_stack.currentIndex() == dock.IO_MARKER_PAGE_INDEX
+    assert dock.mode_stack.currentIndex() == dock.SELECTION_PAGE_INDEX
+    assert dock.selection_tabs.currentIndex() == dock.SENSORS_TAB_INDEX
     assert dock.io_lane_combo.count() == 5  # All + Slot 1..4
     assert dock.io_offset_spin.maximum() == 420.0
 
@@ -148,9 +154,9 @@ def test_piece_properties_adds_multiple_sensors_and_syncs_dynamic_slots_and_bind
     assert bindings[0].slot_label == "Slot 3"
     assert bindings[0].offset_mm == 210.0
 
-    # Back to Piece button jumps straight back to Selection Properties
-    qtbot.mouseClick(dock.btn_io_back_to_piece, Qt.MouseButton.LeftButton)
-    assert dock.mode_stack.currentIndex() == dock.SELECTION_PAGE_INDEX
+    # Switching back to Properties tab works cleanly
+    dock.selection_tabs.setCurrentIndex(dock.PROPERTIES_TAB_INDEX)
+    assert dock.selection_tabs.currentIndex() == dock.PROPERTIES_TAB_INDEX
 
     # Place a 1-lane pit piece and verify its marker exposes only All + Slot 1 (max 175 mm)
     pit_piece = engine.place_at_position("PIT1", 500.0, 0.0, snap=False)

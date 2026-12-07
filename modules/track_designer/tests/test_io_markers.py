@@ -207,7 +207,8 @@ def test_io_marker_dock_binding_test_output_and_canvas_pulse(qtbot: QtBot) -> No
     )
     assert out_node is not None
     dock.show_io_node(out_node.node_id)
-    assert dock.mode_stack.currentIndex() == TrackPropertiesDock.IO_MARKER_PAGE_INDEX
+    assert dock.mode_stack.currentIndex() == TrackPropertiesDock.SELECTION_PAGE_INDEX
+    assert dock.selection_tabs.currentIndex() == TrackPropertiesDock.SENSORS_TAB_INDEX
     assert not dock.io_output_test_container.isHidden()
 
     idx_red3 = dock.io_command_combo.findData("red_3")
