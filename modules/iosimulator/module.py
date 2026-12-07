@@ -92,6 +92,7 @@ class IoSimulatorModule(BaseModule):
         if self.simulator_window is not None and shiboken6.isValid(self.simulator_window):
             self.simulator_window.stop_auto_lap()
             self.simulator_window.close()
+            self.simulator_window.deleteLater()
         self.simulator_window = None
         if self.status_bar_widget is not None and shiboken6.isValid(self.status_bar_widget):
             self.status_bar_widget.hide()

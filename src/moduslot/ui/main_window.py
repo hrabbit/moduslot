@@ -897,6 +897,11 @@ class MainWindow(QMainWindow):
                     mqtt_service=self._mqtt_service,
                     db_manager=self._db_manager,
                 )
+
+        for widget in list(QApplication.topLevelWidgets()):
+            if widget is not self and shiboken6.isValid(widget) and widget.isVisible():
+                widget.close()
+
         event.accept()
 
     def resizeEvent(self, event: QResizeEvent) -> None:

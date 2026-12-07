@@ -128,6 +128,7 @@ class IoSimulatorWindow(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("IoSimulatorWindow")
+        self.setWindowFlag(Qt.WindowType.Window, True)
         self.setWindowTitle("IO Simulator")
         self.setModal(False)
         self.resize(620, 700)

@@ -619,6 +619,11 @@ class ModuleManager(QObject):
             _logger.exception("Error stopping worker thread for module %r", module_id)
 
         try:
+            loaded.module.teardown()
+        except Exception:
+            _logger.exception("Error tearing down module %r", module_id)
+
+        try:
             loaded.engine.teardown()
         except Exception:
             _logger.exception("Error tearing down engine for module %r", module_id)
