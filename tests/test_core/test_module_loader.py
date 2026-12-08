@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -691,3 +692,150 @@ def test_set_module_enabled_dependent_cascade_dirty_guard(
         manager.teardown_all()
         db_mgr.close_all()
         qapp.processEvents()
+
+
+def _write_external_package_module(
+    pkg_dir: Path,
+    mod_id: str,
+    class_name: str,
+    marker_value: str,
+) -> None:
+    """Create a third-party package-style module with intra-package imports."""
+    pkg_dir.mkdir(parents=True, exist_ok=True)
+    (pkg_dir / "__init__.py").write_text("", encoding="utf-8")
+    (pkg_dir / "helper.py").write_text(
+        f'MARKER = "{marker_value}"\n',
+        encoding="utf-8",
+    )
+    manifest = {
+        "id": mod_id,
+        "name": f"External {mod_id}",
+        "version": "1.0.0",
+        "description": "External package test module",
+        "author": "Tester",
+        "icon": "puzzle",
+        "entry_point": f"{mod_id}.module:{class_name}",
+        "dependencies": {},
+        "has_view": False,
+    }
+    (pkg_dir / "module.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (pkg_dir / "module.py").write_text(
+        f"""from {mod_id}.helper import MARKER
+from moduslot.modules.base import BaseEngine, BaseModule, BaseView
+
+
+class _ExtEngine(BaseEngine):
+    def __init__(self) -> None:
+        super().__init__()
+        self.marker = MARKER
+
+
+class {class_name}(BaseModule):
+    def create_engine(self) -> BaseEngine:
+        return _ExtEngine()
+
+    def create_view(self, engine: BaseEngine) -> BaseView | None:
+        return None
+""",
+        encoding="utf-8",
+    )
+
+
+def test_symlinked_external_module_loads_via_sys_path(
+    qapp: QApplication,
+    isolated_runtime_root: Path,
+    tmp_path: Path,
+) -> None:
+    """Symlinked external modules under ~/.moduslot/modules load without PYTHONPATH."""
+    assert qapp is not None
+    external_pkg = tmp_path / "external_repo" / "sample_ext"
+    _write_external_package_module(
+        external_pkg,
+        mod_id="sample_ext",
+        class_name="SampleExtModule",
+        marker_value="from-symlink",
+    )
+
+    modules_dir = isolated_runtime_root / "modules"
+    modules_dir.mkdir(parents=True, exist_ok=True)
+    link_path = modules_dir / "sample_ext"
+    try:
+        os.symlink(external_pkg, link_path, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"Symlinks are not permitted on this platform: {exc}")
+
+    resolved_root = str(modules_dir.resolve())
+    original_sys_path = list(sys.path)
+    bus = EventBus()
+    db_mgr = DatabaseManager()
+    manager = ModuleManager(event_bus=bus, db_manager=db_mgr, search_dirs=[modules_dir])
+    try:
+        assert resolved_root not in sys.path
+        discovered = manager.discover_modules()
+        assert [m.id for m in discovered] == ["sample_ext"]
+
+        assert manager.load_all() == ["sample_ext"]
+        assert resolved_root in sys.path
+        mod = manager.get_module("sample_ext")
+        assert mod is not None
+        assert mod.state == ModuleState.ENABLED
+        engine = manager.get_engine("sample_ext")
+        assert engine is not None
+        assert getattr(engine, "marker", None) == "from-symlink"
+
+        # Disable and re-enable cleanly via the same import-root helper
+        assert manager.set_module_enabled("sample_ext", False) is True
+        assert mod.state == ModuleState.DISABLED
+        assert manager.set_module_enabled("sample_ext", True) is True
+        assert mod.state == ModuleState.ENABLED
+    finally:
+        manager.teardown_all()
+        db_mgr.close_all()
+        qapp.processEvents()
+        sys.path[:] = original_sys_path
+        for name in list(sys.modules):
+            if name == "sample_ext" or name.startswith("sample_ext."):
+                sys.modules.pop(name, None)
+
+
+def test_regular_external_directory_module_loads_via_sys_path(
+    qapp: QApplication,
+    isolated_runtime_root: Path,
+) -> None:
+    """Regular (non-symlinked) external modules under ~/.moduslot/modules load cleanly."""
+    assert qapp is not None
+    modules_dir = isolated_runtime_root / "modules"
+    modules_dir.mkdir(parents=True, exist_ok=True)
+    _write_external_package_module(
+        modules_dir / "sample_dir",
+        mod_id="sample_dir",
+        class_name="SampleDirModule",
+        marker_value="from-regular-dir",
+    )
+
+    resolved_root = str(modules_dir.resolve())
+    original_sys_path = list(sys.path)
+    bus = EventBus()
+    db_mgr = DatabaseManager()
+    manager = ModuleManager(event_bus=bus, db_manager=db_mgr, search_dirs=[modules_dir])
+    try:
+        assert resolved_root not in sys.path
+        discovered = manager.discover_modules()
+        assert [m.id for m in discovered] == ["sample_dir"]
+
+        assert manager.load_module("sample_dir") is True
+        assert resolved_root in sys.path
+        mod = manager.get_module("sample_dir")
+        assert mod is not None
+        assert mod.state == ModuleState.ENABLED
+        engine = manager.get_engine("sample_dir")
+        assert engine is not None
+        assert getattr(engine, "marker", None) == "from-regular-dir"
+    finally:
+        manager.teardown_all()
+        db_mgr.close_all()
+        qapp.processEvents()
+        sys.path[:] = original_sys_path
+        for name in list(sys.modules):
+            if name == "sample_dir" or name.startswith("sample_dir."):
+                sys.modules.pop(name, None)

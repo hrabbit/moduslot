@@ -461,12 +461,28 @@ class ModuleManager(QObject):
             )
 
     def _ensure_package_import_root(self, entry: _DiscoveredEntry) -> None:
-        """Ensure the parent package root is on ``sys.path`` for bundled/package modules."""
+        """Ensure the module's import root is on ``sys.path`` for bundled and external modules."""
         parent_dir = entry.directory.parent
         if (parent_dir / "__init__.py").is_file():
             package_root = str(parent_dir.parent.resolve())
             if package_root not in sys.path:
                 sys.path.insert(0, package_root)
+                importlib.invalidate_caches()
+                _logger.debug(
+                    "Added package import root %r to sys.path for module %r",
+                    package_root,
+                    entry.metadata.id,
+                )
+        else:
+            import_root = str(parent_dir.resolve())
+            if import_root not in sys.path:
+                sys.path.append(import_root)
+                importlib.invalidate_caches()
+                _logger.debug(
+                    "Added external module search path %r to sys.path for module %r",
+                    import_root,
+                    entry.metadata.id,
+                )
 
     def _instantiate_module(self, entry: _DiscoveredEntry) -> BaseModule:
         self._ensure_package_import_root(entry)
@@ -739,6 +755,9 @@ class ModuleManager(QObject):
         thread: QThread | None = None
         engine: BaseEngine | None = None
         try:
+            entry = self._discovered.get(module_id)
+            if entry is not None:
+                self._ensure_package_import_root(entry)
             module.initialize(event_bus=self._event_bus, db_manager=self._db_manager)
             engine = module.engine
             view = module.get_view()
@@ -755,7 +774,6 @@ class ModuleManager(QObject):
             loaded.engine = engine
             loaded.view = view
             loaded.thread = thread
-            entry = self._discovered.get(module_id)
             if entry is not None:
                 self._register_module_help(entry, module)
             self._disabled.pop(module_id, None)
