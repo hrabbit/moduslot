@@ -6,6 +6,7 @@ import ast
 import json
 import logging
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -412,3 +413,39 @@ def test_generated_workspace_contract_tests_and_ruff_pass(tmp_path: Path) -> Non
         env=env,
     )
     assert pytest_proc.returncode == 0, f"{pytest_proc.stdout}\n{pytest_proc.stderr}"
+
+
+@pytest.mark.parametrize("has_view", [True, False])
+def test_scaffolded_workspace_passes_ruff_check_and_format(
+    tmp_path: Path,
+    has_view: bool,
+) -> None:
+    """Scaffolded workspaces pass ruff check and ruff format --check with zero manual fixes."""
+    suffix = "view" if has_view else "headless"
+    module_id = f"telemetry_{suffix}"
+    target = scaffold_module(
+        module_id,
+        target_dir=tmp_path / f"{module_id}_ws",
+        has_view=has_view,
+    )
+
+    venv_ruff = Path(sys.executable).parent / "ruff"
+    ruff_bin = str(venv_ruff) if venv_ruff.is_file() else (shutil.which("ruff") or "ruff")
+
+    check_proc = subprocess.run(
+        [ruff_bin, "check", "."],
+        cwd=target,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert check_proc.returncode == 0, f"{check_proc.stdout}\n{check_proc.stderr}"
+
+    format_proc = subprocess.run(
+        [ruff_bin, "format", "--check", "."],
+        cwd=target,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert format_proc.returncode == 0, f"{format_proc.stdout}\n{format_proc.stderr}"

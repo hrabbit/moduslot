@@ -183,12 +183,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
-
 from moduslot.modules.base import {base_imports}
 from moduslot.services.db import DatabaseManager
 from moduslot.services.event_bus import EventBus
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 
 class {class_prefix}Engine(BaseEngine):
@@ -318,6 +317,8 @@ def _render_pyproject(module_id: str, description: str) -> str:
         'target-version = "py311"\n\n'
         "[tool.ruff.lint]\n"
         'select = ["E", "F", "I", "W"]\n\n'
+        "[tool.ruff.lint.isort]\n"
+        f'known-first-party = ["{module_id}"]\n\n'
         "[tool.pytest.ini_options]\n"
         'testpaths = ["tests"]\n'
         f'addopts = "--cov={module_id} --cov-report=term-missing --cov-fail-under=90"\n'
@@ -457,12 +458,11 @@ import importlib
 import json
 from pathlib import Path
 
-from PySide6.QtWidgets import QWidget
-
 from moduslot.core import paths
 from moduslot.modules.base import BaseModule, ModuleMetadata
 from moduslot.services.db import DatabaseManager
 from moduslot.services.event_bus import EventBus
+from PySide6.QtWidgets import QWidget
 
 
 def _load_manifest() -> dict[str, object]:
@@ -520,9 +520,7 @@ def test_lifecycle_and_contracts(qtbot, tmp_path: Path, monkeypatch) -> None:
         conn = db_manager.get_connection("{module_id}")
         tables = {{
             row[0]
-            for row in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table';"
-            ).fetchall()
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()
         }}
         assert "{module_id}_records" in tables
 
