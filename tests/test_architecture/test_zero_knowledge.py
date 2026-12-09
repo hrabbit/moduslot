@@ -134,7 +134,7 @@ def test_headless_boot_with_empty_module_directory(
         assert window.nav_sidebar.module_ids == []
         assert window.button_bar.action_count == 0
         view_texts = [a.text() for a in window.view_menu.actions() if not a.isSeparator()]
-        assert view_texts == ["Toolbar", "Status Bar", "Fullscreen", "Message Inspector"]
+        assert view_texts == ["Toolbar", "Status Bar", "Fullscreen"]
 
         dialog = PreferencesDialog(
             config_manager=window._config_manager,
@@ -179,7 +179,7 @@ def test_headless_boot_with_dashboard_only(
         assert window.module_dock.isHidden()
 
         view_texts = [a.text() for a in window.view_menu.actions() if not a.isSeparator()]
-        assert view_texts == ["Toolbar", "Status Bar", "Fullscreen", "Message Inspector"]
+        assert view_texts == ["Toolbar", "Status Bar", "Fullscreen"]
 
         dialog = PreferencesDialog(
             config_manager=window._config_manager,

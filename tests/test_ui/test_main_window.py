@@ -145,7 +145,7 @@ def test_main_window_six_zones_module_switching_and_actions(
     # Unknown module returns False
     assert window.switch_to_module("nonexistent") is False
 
-    # Menu actions: View menu excludes Toggle Theme, includes Message Inspector; About works
+    # Menu actions: View menu excludes Toggle Theme & Message Inspector; Tools has Message Inspector
     assert not hasattr(window, "toggle_theme_action")
     view_menus = [
         action.menu()
@@ -155,12 +155,19 @@ def test_main_window_six_zones_module_switching_and_actions(
     assert len(view_menus) == 1
     view_action_texts = [a.text() for a in view_menus[0].actions()]
     assert "Toggle Theme" not in view_action_texts
-    assert "Message Inspector" in view_action_texts
+    assert "Message Inspector" not in view_action_texts
 
+    tools_action_texts = [a.text() for a in window.tools_menu.actions() if not a.isSeparator()]
+    assert tools_action_texts[:2] == ["Reload Modules", "Message Inspector"]
+
+    bus.mqtt_status_changed.emit("connected")
     window.toggle_inspector_action.trigger()
-    assert window.inspector_drawer.is_open is True
+    assert window.inspector_window.is_open is True
+    assert window.inspector_window.isWindow() is True
+    assert window.inspector_window.isVisible() is True
     window.toggle_inspector_action.trigger()
-    assert window.inspector_drawer.is_open is False
+    assert window.inspector_window.is_open is False
+    assert window.inspector_window.isVisible() is False
 
     with patch.object(QMessageBox, "about") as mock_about:
         window.about_action.trigger()
@@ -469,7 +476,7 @@ def test_main_window_view_menu_toggles_and_config_persistence(
         dashboard_view_texts = [a.text() for a in window.view_menu.actions() if not a.isSeparator()]
         assert "Toolbar" in dashboard_view_texts
         assert "Status Bar" in dashboard_view_texts
-        assert "Message Inspector" in dashboard_view_texts
+        assert "Message Inspector" not in dashboard_view_texts
         assert "Technical Specifications" not in dashboard_view_texts
         assert "Module Panel" not in dashboard_view_texts
 
@@ -891,3 +898,92 @@ def test_main_window_hides_status_bar_widget_when_module_starts_disabled(
         assert pill.isVisible() is False
     finally:
         window.close()
+
+
+def test_message_inspector_popout_tools_menu_and_offline_lifecycle(
+    qtbot: QtBot,
+    isolated_runtime_root: Path,
+) -> None:
+    """Message Inspector pops out, lives under Tools below Reload Modules, and tracks offline."""
+    del isolated_runtime_root
+    from PySide6.QtWidgets import QDockWidget
+
+    bus = EventBus()
+    db_mgr = DatabaseManager()
+    mqtt_svc = MqttService(event_bus=bus)
+    mod_mgr = ModuleManager(event_bus=bus, db_manager=db_mgr, search_dirs=[])
+
+    window = MainWindow(
+        event_bus=bus,
+        db_manager=db_mgr,
+        mqtt_service=mqtt_svc,
+        module_manager=mod_mgr,
+    )
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+
+    try:
+        # 1. View menu cleanup: no Message Inspector in View
+        view_texts = [a.text() for a in window.view_menu.actions() if not a.isSeparator()]
+        assert "Message Inspector" not in view_texts
+
+        # 2. Tools menu placement: immediately after Reload Modules
+        tools_texts = [a.text() for a in window.tools_menu.actions() if not a.isSeparator()]
+        reload_idx = tools_texts.index("Reload Modules")
+        assert tools_texts[reload_idx + 1] == "Message Inspector"
+        assert window.toggle_inspector_action.isCheckable() is True
+
+        # 3. Offline disables both Tools -> Message Inspector and status bar Inspector button
+        bus.mqtt_status_changed.emit("disconnected")
+        assert window.toggle_inspector_action.isEnabled() is False
+        assert window.app_status_bar._inspector_btn.isEnabled() is False
+
+        # Connected re-enables both
+        bus.mqtt_status_changed.emit("connected")
+        assert window.toggle_inspector_action.isEnabled() is True
+        assert window.app_status_bar._inspector_btn.isEnabled() is True
+
+        # 4. Triggering Tools -> Message Inspector opens standalone top-level window
+        window.toggle_inspector_action.trigger()
+        inspector = window.inspector_window
+        assert inspector.isWindow() is True
+        assert inspector.isVisible() is True
+        assert not isinstance(inspector, QDockWidget)
+        assert inspector.parent() is None
+        assert window.toggle_inspector_action.isChecked() is True
+        assert window.app_status_bar._inspector_btn.isChecked() is True
+
+        # 5. Closing pop-out window via OS close unchecks both menu action and status bar button
+        inspector.close()
+        assert inspector.isVisible() is False
+        assert window.toggle_inspector_action.isChecked() is False
+        assert window.app_status_bar._inspector_btn.isChecked() is False
+
+        # 6. Opening via status bar button, then unchecking Tools -> Message Inspector hides it
+        window.app_status_bar._inspector_btn.click()
+        assert inspector.isVisible() is True
+        assert window.toggle_inspector_action.isChecked() is True
+
+        window.toggle_inspector_action.trigger()
+        assert inspector.isVisible() is False
+        assert window.toggle_inspector_action.isChecked() is False
+        assert window.app_status_bar._inspector_btn.isChecked() is False
+
+        # 7. Disconnecting while open keeps pop-out window open with offline banner visible
+        window.toggle_inspector_action.trigger()
+        assert inspector.isVisible() is True
+        bus.mqtt_status_changed.emit("disconnected")
+        assert inspector.isVisible() is True
+        assert inspector.offline_banner.isVisible() is True
+        assert window.toggle_inspector_action.isEnabled() is False
+        assert window.app_status_bar._inspector_btn.isEnabled() is False
+
+        # 8. Closing MainWindow closes the open pop-out window cleanly
+        window.close()
+        assert inspector.isVisible() is False
+    finally:
+        if window.inspector_window.isVisible():
+            window.inspector_window.close()
+        if window.isVisible():
+            window.close()

@@ -35,7 +35,7 @@ from moduslot.ui.button_bar import SFButtonBar
 from moduslot.ui.help_dialog import HelpDialog
 from moduslot.ui.icons import IconManager, get_icon_manager
 from moduslot.ui.preferences.dialog import PreferencesDialog
-from moduslot.ui.widgets.inspector_drawer import MessageInspectorDrawer
+from moduslot.ui.widgets.inspector_drawer import MessageInspectorWindow
 from moduslot.ui.widgets.nav_sidebar import NavSidebar
 from moduslot.ui.widgets.status_bar import AppStatusBar
 from moduslot.ui.widgets.toast import ToastManager
@@ -199,13 +199,15 @@ class MainWindow(QMainWindow):
         self._register_global_shortcut(self.toggle_fullscreen_action, "F11")
         self.toggle_fullscreen_action.triggered.connect(self._on_fullscreen_action_toggled)
 
-        self.view_menu.addSeparator()
-        self.toggle_inspector_action = self.view_menu.addAction("Message Inspector")
-        self.toggle_inspector_action.triggered.connect(self._toggle_inspector)
-
-        tools_menu = menu_bar.addMenu("Tools")
-        self.reload_modules_action = tools_menu.addAction("Reload Modules")
+        self.tools_menu = menu_bar.addMenu("Tools")
+        self.reload_modules_action = self.tools_menu.addAction("Reload Modules")
         self.reload_modules_action.triggered.connect(self.register_loaded_modules)
+        self.toggle_inspector_action = self.tools_menu.addAction(
+            self._i18n.t("core.message_inspector", default="Message Inspector")
+        )
+        self.toggle_inspector_action.setCheckable(True)
+        self.toggle_inspector_action.setChecked(False)
+        self.toggle_inspector_action.toggled.connect(self._on_inspector_action_toggled)
 
         help_menu = menu_bar.addMenu("Help")
         self.help_action = help_menu.addAction("ModuSlot Help")
@@ -222,7 +224,7 @@ class MainWindow(QMainWindow):
             "File": self.file_menu,
             "Edit": edit_menu,
             "View": self.view_menu,
-            "Tools": tools_menu,
+            "Tools": self.tools_menu,
             "Help": help_menu,
         }
 
@@ -376,14 +378,18 @@ class MainWindow(QMainWindow):
 
         self.workspace_stack = QStackedWidget(workspace_column)
         self.workspace_stack.setObjectName("WorkspaceStack")
-        self.inspector_drawer = MessageInspectorDrawer(
+        self.inspector_window = MessageInspectorWindow(
             event_bus=self._event_bus,
             mqtt_service=self._mqtt_service,
-            parent=workspace_column,
+            theme_manager=self._theme_manager,
+            parent=None,
         )
+        self.inspector_drawer = self.inspector_window
+        self._event_bus.message_inspector_toggled.connect(self._sync_inspector_action_checked)
+        self._event_bus.mqtt_status_changed.connect(self._on_mqtt_status_changed)
+        self._on_mqtt_status_changed(self._mqtt_service.status)
 
         workspace_layout.addWidget(self.workspace_stack, 1)
-        workspace_layout.addWidget(self.inspector_drawer)
         self._workspace_host.setCentralWidget(workspace_column)
         body_layout.addWidget(self._workspace_host, 1)
 
@@ -784,8 +790,22 @@ class MainWindow(QMainWindow):
         self._event_bus.active_module_changed.emit(module_id)
         return True
 
-    def _toggle_inspector(self) -> None:
-        self._event_bus.message_inspector_toggled.emit(not self.inspector_drawer.is_open)
+    def _on_inspector_action_toggled(self, checked: bool) -> None:
+        self._event_bus.message_inspector_toggled.emit(bool(checked))
+
+    def _sync_inspector_action_checked(self, is_open: bool) -> None:
+        if not shiboken6.isValid(self) or not shiboken6.isValid(self.toggle_inspector_action):
+            return
+        if self.toggle_inspector_action.isChecked() != bool(is_open):
+            self.toggle_inspector_action.blockSignals(True)
+            self.toggle_inspector_action.setChecked(bool(is_open))
+            self.toggle_inspector_action.blockSignals(False)
+
+    def _on_mqtt_status_changed(self, state: str) -> None:
+        if not shiboken6.isValid(self) or not shiboken6.isValid(self.toggle_inspector_action):
+            return
+        is_connected = state.strip().lower() == "connected"
+        self.toggle_inspector_action.setEnabled(is_connected)
 
     def open_help(
         self,
@@ -885,6 +905,8 @@ class MainWindow(QMainWindow):
 
         if self._help_dialog is not None and shiboken6.isValid(self._help_dialog):
             self._help_dialog.close()
+        if shiboken6.isValid(self.inspector_window) and self.inspector_window.isVisible():
+            self.inspector_window.close()
         self._persist_ui_visibility()
         if not self._shutdown_performed:
             self._shutdown_performed = True

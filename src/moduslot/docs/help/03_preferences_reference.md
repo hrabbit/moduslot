@@ -14,7 +14,7 @@ Open the Preferences dialog at any time via **Edit → ModuSlot Preferences** (`
 - **Host & Port**: Configure the bind address and TCP port (default `127.0.0.1:1883`) for the embedded Message service (MQTT broker) used by external hardware bridges and sensors.
 - **Autostart on Launch**: Automatically starts the Message service when ModuSlot launches (can be overridden for a single run with `--no-mqtt`).
 - **Live Connection Status**: Displays current service state (`Online`, `Offline`, `Connecting...`, `Error`) matching the grouped status bar Message service + Inspector control.
-- **Message Inspector**: When the Message service is online, click **Inspector** in the status bar to inspect live traffic or publish test payloads. The Inspector button is disabled whenever the Message service is offline.
+- **Message Inspector**: When the Message service is online, open the standalone **Message Inspector** pop-out window via **Tools → Message Inspector** or by clicking **Inspector** in the status bar to inspect live traffic or publish test payloads side-by-side with the main workspace. Both controls are disabled whenever the Message service is offline.
 
 ## Installed Modules Tab
 

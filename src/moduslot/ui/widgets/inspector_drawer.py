@@ -1,16 +1,19 @@
-"""Collapsible slide-out MQTT telemetry inspector drawer."""
+"""Standalone modeless pop-out MQTT Message Inspector window."""
 
 from __future__ import annotations
 
 import json
 
-from PySide6.QtCore import QSize, Qt
+import shiboken6
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QComboBox,
     QHBoxLayout,
     QHeaderView,
+    QLabel,
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
@@ -21,6 +24,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from moduslot.core.i18n import get_i18n
+from moduslot.core.theme import ThemeManager, get_theme_manager
 from moduslot.services.event_bus import EventBus, get_event_bus
 from moduslot.services.mqtt_service import (
     MqttMessage,
@@ -30,7 +35,10 @@ from moduslot.services.mqtt_service import (
 )
 from moduslot.ui.icons import IconManager
 
-DRAWER_OPEN_HEIGHT_PX = 240
+DEFAULT_WINDOW_WIDTH_PX = 920
+DEFAULT_WINDOW_HEIGHT_PX = 620
+MIN_WINDOW_WIDTH_PX = 640
+MIN_WINDOW_HEIGHT_PX = 420
 _COLUMNS = ("Timestamp", "Dir", "Topic", "Payload", "QoS", "Retain")
 STANDARD_PUBLISH_TOPICS: tuple[str, ...] = (
     "moduslot/toast",
@@ -61,32 +69,39 @@ def _format_payload_detail(payload: str) -> str:
     return json.dumps(parsed, indent=2, sort_keys=True)
 
 
-class MessageInspectorDrawer(QWidget):
-    """Bottom-docked collapsible MQTT telemetry inspector drawer."""
+class MessageInspectorWindow(QWidget):
+    """Standalone modeless pop-out window for inspecting and publishing MQTT telemetry."""
+
+    visibility_changed = Signal(bool)
 
     def __init__(
         self,
         event_bus: EventBus | None = None,
         mqtt_service: MqttService | None = None,
+        theme_manager: ThemeManager | None = None,
         parent: QWidget | None = None,
     ) -> None:
-        super().__init__(parent)
-        self.setObjectName("MessageInspectorDrawer")
-        self.setStyleSheet(
-            "QWidget#MessageInspectorDrawer {"
-            "  background-color: #111827;"
-            "  border-top: 1px solid #374151;"
-            "}"
-        )
+        super().__init__(parent, Qt.WindowType.Window)
+        self.setObjectName("MessageInspectorWindow")
+        self.setWindowTitle(get_i18n().t("core.message_inspector", default="Message Inspector"))
+        self.resize(DEFAULT_WINDOW_WIDTH_PX, DEFAULT_WINDOW_HEIGHT_PX)
+        self.setMinimumSize(MIN_WINDOW_WIDTH_PX, MIN_WINDOW_HEIGHT_PX)
 
         self._event_bus = event_bus if event_bus is not None else get_event_bus()
         self._mqtt_service = mqtt_service if mqtt_service is not None else get_mqtt_service()
+        self._theme_manager = theme_manager if theme_manager is not None else get_theme_manager()
         self._is_open = False
         self._visible_messages: list[MqttMessage] = []
 
         root_layout = QVBoxLayout(self)
-        root_layout.setContentsMargins(8, 6, 8, 6)
-        root_layout.setSpacing(6)
+        root_layout.setContentsMargins(10, 8, 10, 8)
+        root_layout.setSpacing(8)
+
+        # Offline status banner (shown whenever Message service is not connected)
+        self.offline_banner = QLabel(OFFLINE_WARNING_MESSAGE, self)
+        self.offline_banner.setObjectName("inspector_offline_banner")
+        self.offline_banner.setWordWrap(True)
+        root_layout.addWidget(self.offline_banner)
 
         # Top control strip
         controls_layout = QHBoxLayout()
@@ -198,25 +213,76 @@ class MessageInspectorDrawer(QWidget):
         self._mqtt_service.message_received.connect(self._on_mqtt_activity)
         self._mqtt_service.message_published.connect(self._on_mqtt_activity)
         self._event_bus.message_inspector_toggled.connect(self.set_open)
+        self._event_bus.mqtt_status_changed.connect(self._on_mqtt_status_changed)
+        self._theme_manager.theme_changed.connect(self._apply_theme_styles)
 
-        self.setFixedHeight(0)
+        self._apply_theme_styles()
+        self._on_mqtt_status_changed(self._mqtt_service.status)
         self.hide()
 
     @property
     def is_open(self) -> bool:
-        """Return True while the telemetry drawer is expanded."""
+        """Return True while the Message Inspector window is visible."""
         return self._is_open
 
+    def _apply_theme_styles(self, *_args: object) -> None:
+        """Apply theme-reactive QSS tokens and refresh button icons."""
+        if not shiboken6.isValid(self):
+            return
+        bg_surface = self._theme_manager.get_color_token("bg-surface")
+        bg_card = self._theme_manager.get_color_token("bg-card")
+        border_warning = self._theme_manager.get_color_token("accent-warning")
+        text_primary = self._theme_manager.get_color_token("text-primary")
+        self.setStyleSheet(
+            f"QWidget#MessageInspectorWindow {{"
+            f"  background-color: {bg_surface};"
+            f"  color: {text_primary};"
+            f"}}"
+            f"QLabel#inspector_offline_banner {{"
+            f"  background-color: {bg_card};"
+            f"  border: 1px solid {border_warning};"
+            f"  border-radius: 4px;"
+            f"  color: {text_primary};"
+            f"  padding: 6px 10px;"
+            f"}}"
+        )
+        self._refresh_publish_icon()
+
+    def _on_mqtt_status_changed(self, state: str) -> None:
+        """Show or hide the offline banner based on Message service connection state."""
+        if not shiboken6.isValid(self):
+            return
+        is_connected = state.strip().lower() == "connected"
+        self.offline_banner.setVisible(not is_connected)
+
     def set_open(self, is_open: bool) -> None:
-        """Expand or collapse the drawer."""
-        self._is_open = bool(is_open)
-        if self._is_open:
-            self.setFixedHeight(DRAWER_OPEN_HEIGHT_PX)
+        """Show/focus or hide the standalone Message Inspector window."""
+        target = bool(is_open)
+        if target:
+            was_open = self._is_open
+            self._is_open = True
+            self._on_mqtt_status_changed(self._mqtt_service.status)
             self.show()
+            self.raise_()
+            self.activateWindow()
             self.refresh_table()
+            if not was_open:
+                self.visibility_changed.emit(True)
         else:
-            self.setFixedHeight(0)
+            was_open = self._is_open
+            self._is_open = False
             self.hide()
+            if was_open:
+                self.visibility_changed.emit(False)
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        """Hide cleanly on OS titlebar close and synchronize toggle controls."""
+        was_open = self._is_open
+        self._is_open = False
+        event.accept()
+        if was_open:
+            self.visibility_changed.emit(False)
+            self._event_bus.message_inspector_toggled.emit(False)
 
     def refresh_table(self) -> None:
         """Reload filtered telemetry records from ``MqttService`` into the table."""
@@ -311,3 +377,7 @@ class MessageInspectorDrawer(QWidget):
 
     def _on_close_clicked(self) -> None:
         self._event_bus.message_inspector_toggled.emit(False)
+
+
+# Backward-compatible alias
+MessageInspectorDrawer = MessageInspectorWindow

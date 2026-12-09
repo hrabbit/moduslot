@@ -12,7 +12,10 @@ from pytestqt.qtbot import QtBot
 from moduslot.services.event_bus import EventBus
 from moduslot.services.mqtt_service import MqttService
 from moduslot.ui.widgets.inspector_drawer import (
-    DRAWER_OPEN_HEIGHT_PX,
+    DEFAULT_WINDOW_HEIGHT_PX,
+    DEFAULT_WINDOW_WIDTH_PX,
+    MIN_WINDOW_HEIGHT_PX,
+    MIN_WINDOW_WIDTH_PX,
     OFFLINE_WARNING_MESSAGE,
     PRESET_LAP1_PAYLOAD,
     PRESET_LAP1_TOPIC,
@@ -20,6 +23,7 @@ from moduslot.ui.widgets.inspector_drawer import (
     PRESET_TOAST_TOPIC,
     STANDARD_PUBLISH_TOPICS,
     MessageInspectorDrawer,
+    MessageInspectorWindow,
 )
 
 
@@ -34,19 +38,26 @@ def _make_connected_mqtt(bus: EventBus) -> tuple[MqttService, MagicMock]:
 
 
 def test_inspector_drawer_toggle_filtering_selection_and_clear(qtbot: QtBot) -> None:
-    """MessageInspectorDrawer toggles open/closed, filters messages, formats JSON, and clears."""
+    """MessageInspectorWindow pops out, filters messages, formats JSON, and clears."""
     bus = EventBus()
     mqtt_svc, mock_client = _make_connected_mqtt(bus)
-    drawer = MessageInspectorDrawer(event_bus=bus, mqtt_service=mqtt_svc)
+    drawer = MessageInspectorWindow(event_bus=bus, mqtt_service=mqtt_svc)
     qtbot.addWidget(drawer)
 
+    assert MessageInspectorDrawer is MessageInspectorWindow
+    assert drawer.isWindow() is True
     assert drawer.is_open is False
-    assert drawer.height() == 0
+    assert not drawer.isVisible()
+    assert drawer.minimumWidth() == MIN_WINDOW_WIDTH_PX
+    assert drawer.minimumHeight() == MIN_WINDOW_HEIGHT_PX
+    assert drawer.width() >= DEFAULT_WINDOW_WIDTH_PX
+    assert drawer.height() >= DEFAULT_WINDOW_HEIGHT_PX
 
     # Open via EventBus
     bus.message_inspector_toggled.emit(True)
     assert drawer.is_open is True
-    assert drawer.height() == DRAWER_OPEN_HEIGHT_PX
+    assert drawer.isVisible() is True
+    assert not drawer.offline_banner.isVisible()
 
     # Publish outgoing JSON and receive incoming plain text
     mqtt_svc.publish("sensors/lane1", '{"lap": 1, "ms": 4210}', qos=1, retain=True)
@@ -93,14 +104,31 @@ def test_inspector_drawer_toggle_filtering_selection_and_clear(qtbot: QtBot) -> 
     assert drawer.table.rowCount() == 0
     assert mqtt_svc.get_history() == []
 
-    # Close button emits EventBus.message_inspector_toggled(False) and collapses drawer
+    # Close button emits EventBus.message_inspector_toggled(False) and hides window
     with qtbot.waitSignal(bus.message_inspector_toggled, timeout=1000) as close_blocker:
         qtbot.mouseClick(drawer.close_btn, Qt.MouseButton.LeftButton)
     assert close_blocker.args == [False]
     assert drawer.is_open is False
-    assert drawer.maximumHeight() == 0
     assert not drawer.isVisible()
 
+    # Re-open, then close via OS titlebar closeEvent -> emits message_inspector_toggled(False)
+    bus.message_inspector_toggled.emit(True)
+    assert drawer.is_open is True
+    assert drawer.isVisible() is True
+    with qtbot.waitSignal(bus.message_inspector_toggled, timeout=1000) as os_close_blocker:
+        drawer.close()
+    assert os_close_blocker.args == [False]
+    assert drawer.is_open is False
+    assert not drawer.isVisible()
+
+    # Re-open and disconnect -> window stays open with offline banner visible
+    bus.message_inspector_toggled.emit(True)
+    assert drawer.isVisible() is True
+    bus.mqtt_status_changed.emit("disconnected")
+    assert drawer.isVisible() is True
+    assert drawer.offline_banner.isVisible() is True
+
+    drawer.close()
     mqtt_svc.stop()
 
 

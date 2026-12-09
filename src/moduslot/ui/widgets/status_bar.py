@@ -173,6 +173,7 @@ class AppStatusBar(QStatusBar):
 
         self._event_bus.status_badge_updated.connect(self.update_status_badge)
         self._event_bus.mqtt_status_changed.connect(self.set_mqtt_status)
+        self._event_bus.message_inspector_toggled.connect(self._sync_inspector_button_checked)
         self._mqtt_service.activity_tick.connect(self.trigger_activity_flicker)
         self._icon_manager.icons_updated.connect(self._refresh_icons)
 
@@ -388,6 +389,14 @@ class AppStatusBar(QStatusBar):
 
     def _on_inspector_toggled(self, checked: bool) -> None:
         self._event_bus.message_inspector_toggled.emit(checked)
+
+    def _sync_inspector_button_checked(self, is_open: bool) -> None:
+        if not shiboken6.isValid(self) or not shiboken6.isValid(self._inspector_btn):
+            return
+        if self._inspector_btn.isChecked() != bool(is_open):
+            self._inspector_btn.blockSignals(True)
+            self._inspector_btn.setChecked(bool(is_open))
+            self._inspector_btn.blockSignals(False)
 
     def update_memory_badge(self) -> None:
         """Refresh the process RSS memory telemetry badge."""
