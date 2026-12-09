@@ -151,6 +151,7 @@ def _render_manifest(
 
 def _render_module_py(
     *,
+    module_id: str,
     display_name: str,
     class_prefix: str,
     has_view: bool,
@@ -172,7 +173,11 @@ class {class_prefix}View(BaseView):
     ) -> None:
         super().__init__(engine=engine, parent=parent)
         layout = QVBoxLayout(self)
-        title = QLabel("{display_name}", self)
+        title_text = get_i18n().t(
+            "{module_id}.title",
+            default="{display_name}",
+        )
+        title = QLabel(title_text, self)
         layout.addWidget(title)
 '''
         create_view_body = f"        return {class_prefix}View(engine=engine)"
@@ -183,6 +188,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from moduslot.core.i18n import get_i18n
 from moduslot.modules.base import {base_imports}
 from moduslot.services.db import DatabaseManager
 from moduslot.services.event_bus import EventBus
@@ -200,7 +206,11 @@ class {class_prefix}PreferencesWidget(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("{display_name} settings", self))
+        settings_label = get_i18n().t(
+            "{module_id}.settings_title",
+            default="{display_name} settings",
+        )
+        layout.addWidget(QLabel(settings_label, self))
 
     def save_settings(self) -> None:
         """Persist modified preferences when the user confirms the dialog."""
@@ -255,7 +265,11 @@ class {class_prefix}Module(BaseModule):
 
     def get_dock_panel(self) -> tuple[str, QWidget | None]:
         """Return ``(title, widget)`` for the shell's right properties dock."""
-        return ("{display_name} Properties", None)
+        dock_title = get_i18n().t(
+            "{module_id}.dock_title",
+            default="{display_name} Properties",
+        )
+        return (dock_title, None)
 
     def get_preferences_widget(self, parent: QWidget | None = None) -> QWidget:
         """Return a fresh preferences widget instance on every call."""
@@ -295,6 +309,7 @@ def _render_en_i18n(module_id: str, display_name: str) -> str:
     data = {
         f"{module_id}.title": display_name,
         f"{module_id}.dock_title": f"{display_name} Properties",
+        f"{module_id}.settings_title": f"{display_name} settings",
     }
     return json.dumps(data, indent=2) + "\n"
 
@@ -345,7 +360,20 @@ Before modifying any code, read both bundled reference documents in `docs/`:
 - Return a fresh `QWidget` instance on every `get_preferences_widget()` call
   (never cache destroyed Qt widgets).
 
-## 3. Test Isolation & Quality Gates
+## 3. Mandatory UI & i18n Standards
+- **Sidebar Icon (`module.json`)**: Whenever `"has_view": true`, declare a valid `IconManager`
+  `icon` token in `{module_id}/module.json` for the 56px sidebar and Preferences list.
+- **Toolbar Icon + Text Parity**: Every `QAction` returned by `get_toolbar_actions()` (and any
+  custom toolbar button) must provide **both** an `IconManager` icon **and** a translated text
+  label so `ToolButtonIconOnly`, `ToolButtonTextOnly`, and `ToolButtonTextBesideIcon` modes all
+  render cleanly.
+- **Mandatory `i18n` Language Files**: All user-facing strings (menus, toolbar actions, dock
+  panel titles, form labels, buttons, tooltips, dialogs, preferences, status badges, and dynamic
+  help topic titles) must be defined in `{module_id}/i18n/en.json` and resolved via
+  `get_i18n().t("{module_id}.<key>", default="...")` (or `self.context.i18n.t(...)`)—never
+  hardcoded as raw string literals in UI code.
+
+## 4. Test Isolation & Quality Gates
 - Isolate all automated tests using `tmp_path` and `monkeypatch`; never read from or write
   to the user's real `~/.moduslot/` directory.
 - Before committing any change, all three checks must pass cleanly:
@@ -718,6 +746,7 @@ def scaffold_module_detailed(
     )
     (module_dir / "module.py").write_text(
         _render_module_py(
+            module_id=validated_id,
             display_name=display_name,
             class_prefix=class_prefix,
             has_view=has_view,

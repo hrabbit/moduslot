@@ -449,3 +449,54 @@ def test_scaffolded_workspace_passes_ruff_check_and_format(
         check=False,
     )
     assert format_proc.returncode == 0, f"{format_proc.stdout}\n{format_proc.stderr}"
+
+
+def test_bundled_sdk_docs_match_repo_docs() -> None:
+    """Bundled SDK handbook and scaffold guide match the repo docs/ copies byte-for-byte."""
+    repo_root = Path(__file__).resolve().parents[2]
+    repo_docs = repo_root / "docs"
+    bundled_docs = repo_root / "src" / "moduslot" / "docs"
+
+    for doc_name in (HANDBOOK_DOC, GUIDE_DOC):
+        repo_text = (repo_docs / doc_name).read_text(encoding="utf-8")
+        bundled_text = (bundled_docs / doc_name).read_text(encoding="utf-8")
+        assert bundled_text == repo_text
+        for required_token in (
+            "ToolButtonIconOnly",
+            "ToolButtonTextOnly",
+            "ToolButtonTextBesideIcon",
+            "i18n/en.json",
+            "IconManager",
+        ):
+            assert required_token in repo_text
+
+
+def test_scaffolded_agents_md_and_module_enforce_ui_and_i18n_standards(tmp_path: Path) -> None:
+    """Generated AGENTS.md and starter module enforce sidebar icon, toolbar parity, and i18n."""
+    target = scaffold_module("race_telemetry", target_dir=tmp_path / "race_telemetry_ws")
+
+    agents_text = (target / "AGENTS.md").read_text(encoding="utf-8")
+    for expected in (
+        "Sidebar Icon",
+        "has_view",
+        "IconManager",
+        "ToolButtonIconOnly",
+        "ToolButtonTextOnly",
+        "ToolButtonTextBesideIcon",
+        "i18n/en.json",
+        "i18n.t(",
+    ):
+        assert expected in agents_text
+
+    en_json = json.loads(
+        (target / "race_telemetry" / "i18n" / "en.json").read_text(encoding="utf-8")
+    )
+    module_py = (target / "race_telemetry" / "module.py").read_text(encoding="utf-8")
+    for key in (
+        "race_telemetry.title",
+        "race_telemetry.dock_title",
+        "race_telemetry.settings_title",
+    ):
+        assert key in en_json
+        assert key in module_py
+    assert "get_i18n().t(" in module_py
