@@ -8,10 +8,15 @@
 - Hold **`Shift`** to constrain measurements to **45° / 90°** angle increments.
 - Live distance and angle readouts appear in the midpoint CAD badge pill and the persistent status bar; press **`Esc`** or right-click to cancel.
 
-## Circuit Health Solver & Power Overlay
+## Circuit Health Solver, Flow Direction & Power Overlay
 
 - **Single Powerbase Rule**: Place a Powerbase piece to root the directed multigraph reachability solver.
-- **Reachability & Inert Slots**: Traces every reachable guide slot from the Powerbase exit terminals while filtering inert offset ports, and reports exact or slop-bridged loop closure.
+- **Track Flow Direction & Start Grid / Powerbase Arrows**:
+  - Every start-grid (`is_start_grid: true`) and powerbase (`is_powerbase: true` / `is_power_feed: true`) piece renders a large, high-contrast directional arrow on the canvas pointing in the circuit's active travel direction.
+  - When the layout uses only bidirectional parts, flow direction defaults to the primary start-grid / powerbase orientation (`"forward"`) and can be reversed at any time using **`Swap Flow Direction`** in the **Properties** tab of any start-grid or powerbase piece (updating all start-grid/powerbase arrows synchronously, supporting Undo/Redo, and persisting to `metadata.flow_direction`).
+  - When one or more **directional parts** (such as digital lane changers or pit divergers/merges) are placed and agree on a travel direction, the layout's flow direction automatically updates to match them and locks **`Swap Flow Direction`** until all directional parts are removed.
+  - **Directional Conflict Detection**: If two or more directional parts contradict each other's travel direction, all conflicting pieces are highlighted in red on the canvas with an error tooltip, **`Swap Flow Direction`** stays locked, and the **Circuit Health** card displays an error banner with **`Inspect Conflict`** to select the contradicting pieces so you can flip, rotate, or remove them.
+- **Reachability & Inert Slots**: Traces every reachable guide slot from the Powerbase exit terminals in the active flow direction while filtering inert offset ports, and reports exact or slop-bridged loop closure.
 - **Gap Locator**: Open gaps display pulsating amber/red beacons with dimension badges; click **Locate Gap** in the Properties dock to pan directly to the gap.
 - **Power Overlay**: Toggle **Power Overlay** on the toolbar to render the Layer 3 rail voltage-drop heatmap and **Booster Tap Recommended** pins.
 

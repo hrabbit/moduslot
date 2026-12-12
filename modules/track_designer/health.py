@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections import deque
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
@@ -15,6 +15,7 @@ from modules.track_designer.models import (
     PartLookupFn,
     PlacedPiece,
     TrackCircuitGraph,
+    normalize_flow_direction,
 )
 from moduslot.core.config import ConfigManager, get_config_manager
 
@@ -74,6 +75,20 @@ class MatchedTerminalGap:
 
 
 @dataclass(frozen=True)
+class FlowDirectionState:
+    """Resolved track flow direction, lock state, and directional conflict diagnostics."""
+
+    direction: str = "forward"
+    is_locked: bool = False
+    has_conflict: bool = False
+    conflicting_instance_ids: frozenset[str] = frozenset()
+    source: str = "start_grid"
+    primary_anchor_id: str | None = None
+    anchor_instance_ids: tuple[str, ...] = ()
+    anchor_directions: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class CircuitHealthReport:
     """Structured output of ``CircuitHealthAnalyzer.evaluate``."""
 
@@ -99,6 +114,7 @@ class CircuitHealthReport:
     max_allowed_gap_mm: float = 0.0
     max_allowed_deflection_deg: float = DEFAULT_SLOP_ANGLE_TOLERANCE_DEG
     matched_terminal_gaps: tuple[MatchedTerminalGap, ...] = ()
+    flow_state: FlowDirectionState = field(default_factory=FlowDirectionState)
 
 
 @dataclass(frozen=True)
@@ -145,6 +161,303 @@ def is_powerbase_part(part_def: dict[str, Any] | None) -> bool:
         return True
     electrical = part_def.get("electrical")
     return isinstance(electrical, dict) and bool(electrical.get("is_power_feed"))
+
+
+def is_start_grid_part(part_def: dict[str, Any] | None) -> bool:
+    """Return True when ``part_def`` represents a start-grid track piece."""
+    if not isinstance(part_def, dict):
+        return False
+    if bool(part_def.get("is_start_grid")):
+        return True
+    category = str(part_def.get("category") or "").strip().lower()
+    return category in {"start grid", "start_grid"}
+
+
+def is_flow_anchor_part(part_def: dict[str, Any] | None) -> bool:
+    """Return True when ``part_def`` is a start-grid or powerbase flow anchor."""
+    return is_start_grid_part(part_def) or is_powerbase_part(part_def)
+
+
+def get_directional_part_constraint(part_def: dict[str, Any] | None) -> str | None:
+    """Return ``'forward'`` or ``'reverse'`` if ``part_def`` restricts travel direction."""
+    if not isinstance(part_def, dict):
+        return None
+    raw_allowed = part_def.get("allowed_direction")
+    if isinstance(raw_allowed, str):
+        cleaned = raw_allowed.strip().lower()
+        if cleaned in {"forward", "reverse"}:
+            return cleaned
+    if bool(part_def.get("is_directional")):
+        return "forward"
+    slots = part_def.get("slots", [])
+    if isinstance(slots, list):
+        for slot in slots:
+            if isinstance(slot, dict) and not bool(slot.get("bidirectional", True)):
+                return "forward"
+    return None
+
+
+def _piece_terminal_sides(
+    piece: PlacedPiece,
+    part_def: dict[str, Any] | None,
+) -> tuple[set[str], set[str], set[str], set[str]]:
+    """Return ``(entry_terms, exit_terms, entry_ports, exit_ports)`` in canonical forward order."""
+    entry_terms: set[str] = set()
+    exit_terms: set[str] = set()
+    entry_ports: set[str] = set()
+    exit_ports: set[str] = set()
+    if not isinstance(part_def, dict):
+        return entry_terms, exit_terms, entry_ports, exit_ports
+
+    pterms = _extract_piece_port_terminals(piece, part_def)
+    term_to_port: dict[str, str] = {}
+    for port_id, tlist in pterms.items():
+        for tid, _ in tlist:
+            term_to_port[tid] = port_id
+
+    slots = part_def.get("slots", [])
+    if isinstance(slots, list):
+        for slot in slots:
+            if not isinstance(slot, dict):
+                continue
+            s_tid = str(slot.get("start_terminal_id") or "").strip()
+            e_tid = str(slot.get("end_terminal_id") or "").strip()
+            if s_tid:
+                entry_terms.add(s_tid)
+                if s_tid in term_to_port:
+                    entry_ports.add(term_to_port[s_tid])
+            if e_tid:
+                exit_terms.add(e_tid)
+                if e_tid in term_to_port:
+                    exit_ports.add(term_to_port[e_tid])
+
+    if not entry_ports and not exit_ports:
+        port_ids = list(pterms.keys())
+        if len(port_ids) >= 2:
+            entry_ports.add(port_ids[0])
+            exit_ports.add(port_ids[1])
+            entry_terms.update(tid for tid, _ in pterms[port_ids[0]])
+            exit_terms.update(tid for tid, _ in pterms[port_ids[1]])
+
+    return entry_terms, exit_terms, entry_ports, exit_ports
+
+
+def compute_piece_forward_vector(
+    piece: PlacedPiece,
+    part_def: dict[str, Any] | None,
+) -> tuple[tuple[float, float], tuple[float, float], float]:
+    """Return ``(center_world, unit_forward_dir, piece_length_mm)`` for ``piece``."""
+    center_x, center_y = float(piece.position[0]), float(piece.position[1])
+    length_mm = 175.0
+    if not isinstance(part_def, dict):
+        return ((center_x, center_y), piece.world_normal(0.0, 1.0), length_mm)
+
+    surface = part_def.get("surface", {})
+    if isinstance(surface, dict):
+        raw_len = surface.get("length_mm")
+        if isinstance(raw_len, (int, float)) and float(raw_len) > 0.0:
+            length_mm = float(raw_len)
+        poly = surface.get("boundary_polygon", [])
+        if isinstance(poly, list) and poly:
+            world_pts = [
+                piece.world_point(float(pt["x"]), float(pt["y"]))
+                for pt in poly
+                if isinstance(pt, dict) and "x" in pt and "y" in pt
+            ]
+            if world_pts:
+                center_x = sum(p[0] for p in world_pts) / len(world_pts)
+                center_y = sum(p[1] for p in world_pts) / len(world_pts)
+
+    pterms = _extract_piece_port_terminals(piece, part_def)
+    term_pos: dict[str, tuple[float, float]] = {}
+    for tlist in pterms.values():
+        for tid, wpos in tlist:
+            term_pos[tid] = wpos
+
+    dx_sum = 0.0
+    dy_sum = 0.0
+    slots = part_def.get("slots", [])
+    if isinstance(slots, list):
+        for slot in slots:
+            if not isinstance(slot, dict):
+                continue
+            s_tid = str(slot.get("start_terminal_id") or "").strip()
+            e_tid = str(slot.get("end_terminal_id") or "").strip()
+            if s_tid in term_pos and e_tid in term_pos:
+                sx, sy = term_pos[s_tid]
+                ex, ey = term_pos[e_tid]
+                dx_sum += ex - sx
+                dy_sum += ey - sy
+
+    if math.hypot(dx_sum, dy_sum) <= 1e-6:
+        raw_ports = part_def.get("ports", [])
+        if isinstance(raw_ports, list) and len(raw_ports) >= 2:
+            p0 = raw_ports[0].get("position", {}) if isinstance(raw_ports[0], dict) else {}
+            p1 = raw_ports[1].get("position", {}) if isinstance(raw_ports[1], dict) else {}
+            w0 = piece.world_point(float(p0.get("x", 0.0)), float(p0.get("y", 0.0)))
+            w1 = piece.world_point(float(p1.get("x", 0.0)), float(p1.get("y", 0.0)))
+            dx_sum = w1[0] - w0[0]
+            dy_sum = w1[1] - w0[1]
+
+    vec_len = math.hypot(dx_sum, dy_sum)
+    if vec_len > 1e-6:
+        fwd_vec = (dx_sum / vec_len, dy_sum / vec_len)
+        length_mm = max(length_mm, vec_len)
+    else:
+        fwd_vec = piece.world_normal(0.0, 1.0)
+
+    return ((center_x, center_y), fwd_vec, length_mm)
+
+
+def _compute_component_parities(
+    graph: TrackCircuitGraph,
+    lookup: PartLookupFn | None,
+) -> tuple[dict[str, int], dict[str, int]]:
+    """Assign each piece ``(component_id, parity in {+1, -1})`` via topological BFS."""
+    sides_map: dict[str, tuple[set[str], set[str], set[str], set[str]]] = {}
+    for iid, piece in graph.pieces.items():
+        part_def = lookup(piece.part_number) if lookup is not None else None
+        sides_map[iid] = _piece_terminal_sides(piece, part_def)
+
+    adj: dict[str, list[tuple[str, int]]] = {iid: [] for iid in graph.pieces}
+    for iid, piece in graph.pieces.items():
+        e_in, e_out, p_in, p_out = sides_map[iid]
+        for local_tid, (other_id, _other_port, other_tid) in piece.connected_terminals.items():
+            if other_id not in graph.pieces:
+                continue
+            o_in, o_out, _, _ = sides_map[other_id]
+            if (local_tid in e_out and other_tid in o_in) or (
+                local_tid in e_in and other_tid in o_out
+            ):
+                rel = 1
+            elif (local_tid in e_out and other_tid in o_out) or (
+                local_tid in e_in and other_tid in o_in
+            ):
+                rel = -1
+            else:
+                rel = 1
+            adj[iid].append((other_id, rel))
+
+        for port_id, (other_id, other_port) in piece.connected_ports.items():
+            if other_id not in graph.pieces:
+                continue
+            _, _, op_in, op_out = sides_map[other_id]
+            if (port_id in p_out and other_port in op_in) or (
+                port_id in p_in and other_port in op_out
+            ):
+                rel = 1
+            elif (port_id in p_out and other_port in op_out) or (
+                port_id in p_in and other_port in op_in
+            ):
+                rel = -1
+            else:
+                rel = 1
+            adj[iid].append((other_id, rel))
+
+    comp_id: dict[str, int] = {}
+    parity: dict[str, int] = {}
+    next_comp = 0
+    for start_id in graph.pieces:
+        if start_id in comp_id:
+            continue
+        comp_id[start_id] = next_comp
+        parity[start_id] = 1
+        queue: deque[str] = deque([start_id])
+        while queue:
+            cur = queue.popleft()
+            cur_p = parity[cur]
+            for nxt, rel in adj.get(cur, ()):
+                if nxt not in comp_id:
+                    comp_id[nxt] = next_comp
+                    parity[nxt] = cur_p * rel
+                    queue.append(nxt)
+        next_comp += 1
+    return comp_id, parity
+
+
+def evaluate_flow_direction(
+    graph: TrackCircuitGraph,
+    lookup: PartLookupFn | None,
+) -> FlowDirectionState:
+    """Resolve circuit flow direction, lock state, and directional part conflicts."""
+    stored_dir = normalize_flow_direction(getattr(graph, "flow_direction", "forward"))
+    pieces = list(graph.pieces.values())
+    if not pieces:
+        return FlowDirectionState(direction=stored_dir)
+
+    anchor_ids: list[str] = []
+    directional_parts: list[tuple[str, str]] = []  # (instance_id, local_allowed_dir)
+    part_defs: dict[str, dict[str, Any] | None] = {}
+    for piece in pieces:
+        pdef = lookup(piece.part_number) if lookup is not None else None
+        part_defs[piece.instance_id] = pdef
+        if is_flow_anchor_part(pdef):
+            anchor_ids.append(piece.instance_id)
+        constraint = get_directional_part_constraint(pdef)
+        if constraint is not None:
+            directional_parts.append((piece.instance_id, constraint))
+
+    primary_anchor_id: str | None = anchor_ids[0] if anchor_ids else pieces[0].instance_id
+    comp_id, parity = _compute_component_parities(graph, lookup)
+
+    fwd_vecs: dict[str, tuple[float, float]] = {}
+    for piece in pieces:
+        _, vec, _ = compute_piece_forward_vector(piece, part_defs[piece.instance_id])
+        fwd_vecs[piece.instance_id] = vec
+
+    def _relative_sign(ref_id: str, target_id: str) -> int:
+        if comp_id.get(ref_id) == comp_id.get(target_id):
+            return parity.get(ref_id, 1) * parity.get(target_id, 1)
+        rv = fwd_vecs[ref_id]
+        tv = fwd_vecs[target_id]
+        dot = rv[0] * tv[0] + rv[1] * tv[1]
+        return 1 if dot >= 0.0 else -1
+
+    # Compute implied flow direction (relative to primary_anchor_id) for each directional part
+    implied_by_piece: dict[str, str] = {}
+    if primary_anchor_id is not None:
+        for iid, local_dir in directional_parts:
+            rel = _relative_sign(primary_anchor_id, iid)
+            local_sign = 1 if local_dir == "forward" else -1
+            implied_by_piece[iid] = "forward" if (rel * local_sign) > 0 else "reverse"
+
+    distinct_implied = set(implied_by_piece.values())
+    if not directional_parts:
+        resolved_dir = stored_dir
+        is_locked = False
+        has_conflict = False
+        conflicting_ids: frozenset[str] = frozenset()
+        source = "start_grid"
+    elif len(distinct_implied) == 1:
+        resolved_dir = next(iter(distinct_implied))
+        is_locked = True
+        has_conflict = False
+        conflicting_ids = frozenset()
+        source = "directional_parts"
+    else:
+        resolved_dir = stored_dir
+        is_locked = True
+        has_conflict = True
+        conflicting_ids = frozenset(implied_by_piece.keys())
+        source = "conflict"
+
+    anchor_directions: dict[str, str] = {}
+    if primary_anchor_id is not None:
+        resolved_sign = 1 if resolved_dir == "forward" else -1
+        for aid in anchor_ids:
+            rel = _relative_sign(primary_anchor_id, aid)
+            anchor_directions[aid] = "forward" if (rel * resolved_sign) > 0 else "reverse"
+
+    return FlowDirectionState(
+        direction=resolved_dir,
+        is_locked=is_locked,
+        has_conflict=has_conflict,
+        conflicting_instance_ids=conflicting_ids,
+        source=source,
+        primary_anchor_id=primary_anchor_id if anchor_ids else None,
+        anchor_instance_ids=tuple(anchor_ids),
+        anchor_directions=anchor_directions,
+    )
 
 
 def _opposing_deflection_deg(
@@ -509,8 +822,10 @@ def _powerbase_root_sets(
     graph: TrackCircuitGraph,
     powerbase_ids: list[str],
     lookup: PartLookupFn | None,
+    *,
+    preferred_direction: str | None = None,
 ) -> list[set[_NodeState]]:
-    """Return candidate Powerbase exit root sets ``S`` (forward first, optional reverse)."""
+    """Return candidate Powerbase exit root sets ``S`` respecting ``preferred_direction``."""
     forward_roots: set[_NodeState] = set()
     reverse_roots: set[_NodeState] = set()
     all_bidirectional = True
@@ -549,10 +864,15 @@ def _powerbase_root_sets(
         reverse_roots.update(pb_rev)
 
     candidates: list[set[_NodeState]] = []
-    if forward_roots:
-        candidates.append(forward_roots)
-    if all_bidirectional and reverse_roots and reverse_roots != forward_roots:
+    if preferred_direction == "reverse" and all_bidirectional and reverse_roots:
         candidates.append(reverse_roots)
+        if forward_roots and forward_roots != reverse_roots:
+            candidates.append(forward_roots)
+    else:
+        if forward_roots:
+            candidates.append(forward_roots)
+        if all_bidirectional and reverse_roots and reverse_roots != forward_roots:
+            candidates.append(reverse_roots)
     return candidates
 
 
@@ -636,6 +956,8 @@ def _select_best_reachability(
     lookup: PartLookupFn | None,
     slop_bridge: tuple[OpenPortInfo, OpenPortInfo] | None = None,
     virtual_terminal_bridges: Sequence[MatchedTerminalGap] = (),
+    *,
+    preferred_direction: str | None = None,
 ) -> tuple[_ReachabilityResult, dict[tuple[str, str], str]]:
     """Run directed reachability for candidate Powerbase polarities and return the best."""
     fwd, rev, term_to_port, mated_terminals = _build_directed_slot_graph(
@@ -644,7 +966,12 @@ def _select_best_reachability(
         slop_bridge=slop_bridge,
         virtual_terminal_bridges=virtual_terminal_bridges,
     )
-    candidates = _powerbase_root_sets(graph, powerbase_ids, lookup)
+    candidates = _powerbase_root_sets(
+        graph,
+        powerbase_ids,
+        lookup,
+        preferred_direction=preferred_direction,
+    )
     if not candidates:
         return (
             _ReachabilityResult(
@@ -831,6 +1158,7 @@ class CircuitHealthAnalyzer:
                 slop_bridge=None,
             )
 
+        flow_state = evaluate_flow_direction(graph, lookup)
         open_ports = graph.get_all_open_ports(lookup) if lookup is not None else []
         powerbase_ids: list[str] = []
         if lookup is not None:
@@ -840,8 +1168,19 @@ class CircuitHealthAnalyzer:
         has_powerbase = bool(powerbase_ids)
 
         if has_powerbase:
-            return self._evaluate_with_powerbase(graph, lookup, powerbase_ids, open_ports)
-        return self._evaluate_without_powerbase(graph, lookup, open_ports)
+            return self._evaluate_with_powerbase(
+                graph,
+                lookup,
+                powerbase_ids,
+                open_ports,
+                flow_state=flow_state,
+            )
+        return self._evaluate_without_powerbase(
+            graph,
+            lookup,
+            open_ports,
+            flow_state=flow_state,
+        )
 
     def _evaluate_with_powerbase(
         self,
@@ -849,10 +1188,20 @@ class CircuitHealthAnalyzer:
         lookup: PartLookupFn | None,
         powerbase_ids: list[str],
         all_open_ports: list[OpenPortInfo],
+        *,
+        flow_state: FlowDirectionState | None = None,
     ) -> CircuitHealthReport:
         """Evaluate directed reachability rooted at placed Powerbase exit terminals."""
+        resolved_flow = (
+            flow_state if flow_state is not None else evaluate_flow_direction(graph, lookup)
+        )
         piece_count = len(graph.pieces)
-        reach, term_to_port = _select_best_reachability(graph, powerbase_ids, lookup)
+        reach, term_to_port = _select_best_reachability(
+            graph,
+            powerbase_ids,
+            lookup,
+            preferred_direction=resolved_flow.direction,
+        )
 
         active_open_term_set = reach.reachable_open_terminals | reach.return_open_terminals
         active_open_port_keys = {
@@ -917,6 +1266,7 @@ class CircuitHealthAnalyzer:
                     powerbase_ids,
                     lookup,
                     virtual_terminal_bridges=within_tol_bridges,
+                    preferred_direction=resolved_flow.direction,
                 )
                 if bridged_reach.is_closed:
                     used_bridges = [
@@ -950,6 +1300,7 @@ class CircuitHealthAnalyzer:
                     powerbase_ids,
                     lookup,
                     slop_bridge=best_pair,
+                    preferred_direction=resolved_flow.direction,
                 )
                 if bridged_reach.is_closed:
                     bridged_closed = True
@@ -1014,6 +1365,7 @@ class CircuitHealthAnalyzer:
             max_allowed_gap_mm=allowed_gap_mm,
             max_allowed_deflection_deg=allowed_angle_deg,
             matched_terminal_gaps=matched_terminal_gaps,
+            flow_state=resolved_flow,
         )
 
     def _evaluate_without_powerbase(
@@ -1021,8 +1373,13 @@ class CircuitHealthAnalyzer:
         graph: TrackCircuitGraph,
         lookup: PartLookupFn | None,
         open_ports: list[OpenPortInfo],
+        *,
+        flow_state: FlowDirectionState | None = None,
     ) -> CircuitHealthReport:
         """Evaluate layouts without a placed Powerbase (always flags Missing Powerbase)."""
+        resolved_flow = (
+            flow_state if flow_state is not None else evaluate_flow_direction(graph, lookup)
+        )
         piece_count = len(graph.pieces)
         all_open_terminals = graph.get_all_open_terminals(lookup) if lookup is not None else []
         best_pair, gap_mm, angle_deg, matched_terminal_gaps = _resolve_primary_gap(
@@ -1099,4 +1456,5 @@ class CircuitHealthAnalyzer:
             matched_terminal_gaps=()
             if state == CircuitHealthState.CLOSED_CIRCUIT
             else matched_terminal_gaps,
+            flow_state=resolved_flow,
         )

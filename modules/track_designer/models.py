@@ -34,6 +34,11 @@ def io_direction_for_role(role: str) -> str:
     return "output" if role in IO_OUTPUT_ROLES else "input"
 
 
+def normalize_flow_direction(value: object) -> str:
+    """Normalize a track flow direction value to ``'forward'`` or ``'reverse'``."""
+    return "reverse" if str(value or "").strip().lower() == "reverse" else "forward"
+
+
 @dataclass
 class IoNode:
     """Logical I/O sensor or actuator marker anchored to a ``PlacedPiece``."""
@@ -305,6 +310,7 @@ class TrackCircuitGraph:
         self._io_seq: int = 0
         self.space_underlay_path: str | None = None
         self.part_lookup: PartLookupFn | None = None
+        self.flow_direction: str = "forward"
 
     def next_io_node_id(self) -> str:
         """Generate a unique sequential I/O node identifier (``io_1``, ``io_2``, ...)."""
@@ -678,6 +684,9 @@ class TrackCircuitGraph:
         """Serialize the circuit graph into a JSON-compatible document dictionary."""
         return {
             "schema_version": "1.0",
+            "metadata": {
+                "flow_direction": normalize_flow_direction(self.flow_direction),
+            },
             "space_underlay_path": self.space_underlay_path,
             "pieces": [piece.to_dict() for piece in self._pieces.values()],
             "io_nodes": [node.to_dict() for node in self._io_nodes.values()],
@@ -687,6 +696,11 @@ class TrackCircuitGraph:
     def from_dict(cls, data: dict[str, Any]) -> TrackCircuitGraph:
         """Deserialize a ``TrackCircuitGraph`` from a document dictionary."""
         graph = cls()
+        raw_metadata = data.get("metadata")
+        if isinstance(raw_metadata, dict) and "flow_direction" in raw_metadata:
+            graph.flow_direction = normalize_flow_direction(raw_metadata.get("flow_direction"))
+        else:
+            graph.flow_direction = normalize_flow_direction(data.get("flow_direction", "forward"))
         raw_underlay = data.get("space_underlay_path")
         if isinstance(raw_underlay, str) and raw_underlay.strip():
             graph.space_underlay_path = raw_underlay.strip()

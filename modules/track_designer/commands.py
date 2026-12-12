@@ -273,3 +273,14 @@ class DeleteIoNodeCommand(_TrackSnapshotCommand):
     @override
     def _apply_initial(self) -> None:
         self._engine.remove_io_node(self._node_id)
+
+
+class SwapFlowDirectionCommand(_TrackSnapshotCommand):
+    """Swap the layout's track flow direction between forward and reverse."""
+
+    def __init__(self, engine: TrackDesignerEngine) -> None:
+        super().__init__(engine, "Swap Flow Direction")
+
+    @override
+    def _apply_initial(self) -> None:
+        self._engine.swap_flow_direction()

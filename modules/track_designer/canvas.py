@@ -62,7 +62,11 @@ from modules.track_designer.gap_indicator import (
     GAP_HIGHLIGHT_MAX_MM,
     GapIndicatorItem,
 )
-from modules.track_designer.health import CircuitHealthState
+from modules.track_designer.health import (
+    CircuitHealthState,
+    FlowDirectionState,
+    compute_piece_forward_vector,
+)
 from modules.track_designer.io_marker import IoMarkerItem
 from modules.track_designer.models import (
     OpenPortInfo,
@@ -562,6 +566,8 @@ class TrackCanvas(QGraphicsView):
         self._space_underlay_items: list[QGraphicsPolygonItem] = []
         self._space_hole_items: list[QGraphicsPolygonItem] = []
         self._overhanging_piece_ids: set[str] = set()
+        self._flow_state: FlowDirectionState = FlowDirectionState()
+        self._prev_conflict_ids: frozenset[str] = frozenset()
 
         # Interactive CAD Ruler / Measurement Tool state
         self._tool_mode: ToolMode = ToolMode.SELECT
@@ -622,6 +628,21 @@ class TrackCanvas(QGraphicsView):
     def piece_items(self) -> dict[str, TrackPieceGraphicsItem]:
         """Return the live ``instance_id -> TrackPieceGraphicsItem`` scene mapping."""
         return self._piece_items
+
+    @property
+    def flow_state(self) -> FlowDirectionState:
+        """Return the latest resolved ``FlowDirectionState`` for the canvas."""
+        return self._flow_state
+
+    @property
+    def flow_arrow_instance_ids(self) -> tuple[str, ...]:
+        """Return all start-grid/powerbase instance IDs displaying flow arrows."""
+        return self._flow_state.anchor_instance_ids
+
+    @property
+    def conflicting_flow_piece_ids(self) -> frozenset[str]:
+        """Return instance IDs currently highlighted for directional conflicts."""
+        return self._flow_state.conflicting_instance_ids
 
     @property
     def snap_indicator_items(self) -> list[SnapIndicatorItem]:
@@ -1226,8 +1247,37 @@ class TrackCanvas(QGraphicsView):
         if not self._dragging_pieces:
             self._recompute_space_overhangs()
             self.schedule_circuit_analysis()
+        self._sync_flow_state()
         self._sync_io_markers()
         self.viewport().update()
+
+    def _sync_flow_state(self) -> None:
+        """Refresh flow direction state, piece error tooltips, and conflict repaints."""
+        from moduslot.core.i18n import get_i18n
+
+        i18n = get_i18n()
+        self._flow_state = self._engine.evaluate_flow_direction()
+        new_conflicts = self._flow_state.conflicting_instance_ids
+        changed_conflicts = self._prev_conflict_ids ^ new_conflicts
+        self._prev_conflict_ids = new_conflicts
+
+        conflict_tip = i18n.t(
+            "track_designer.flow.conflict_tooltip",
+            default="Conflicting flow direction with other directional parts",
+        )
+        locked_tip = i18n.t(
+            "track_designer.flow.locked_tooltip",
+            default="Flow direction locked by directional track pieces",
+        )
+        for iid, item in self._piece_items.items():
+            if iid in new_conflicts:
+                item.setToolTip(conflict_tip)
+            elif iid in self._flow_state.anchor_instance_ids and self._flow_state.is_locked:
+                item.setToolTip(locked_tip)
+            else:
+                item.setToolTip("")
+            if iid in changed_conflicts:
+                item.update()
 
     @property
     def io_marker_items(self) -> dict[str, IoMarkerItem]:
@@ -1458,6 +1508,9 @@ class TrackCanvas(QGraphicsView):
         ):
             self._draw_booster_tap_markers(painter, self._power_simulation.booster_taps)
 
+        if self._flow_state.anchor_instance_ids:
+            self._draw_flow_direction_arrows(painter, tokens)
+
     def _draw_placed_piece(
         self,
         painter: QPainter,
@@ -1570,6 +1623,108 @@ class TrackCanvas(QGraphicsView):
             painter.setPen(QPen(QColor("#EF4444"), 4.5))
             painter.drawPolygon(poly)
 
+        # Directional conflict error highlight
+        if instance_id in self._flow_state.conflicting_instance_ids:
+            danger = QColor(tokens.get("accent_danger", "#EF4444"))
+            err_fill = QColor(danger)
+            err_fill.setAlpha(105)
+            painter.setBrush(QBrush(err_fill))
+            painter.setPen(QPen(danger, 6.0))
+            painter.drawPolygon(poly)
+
+        painter.restore()
+
+    def _draw_flow_direction_arrows(
+        self,
+        painter: QPainter,
+        tokens: dict[str, str],
+    ) -> None:
+        """Render prominent high-contrast flow arrows over every start-grid/powerbase piece."""
+        state = self._flow_state
+        if not state.anchor_instance_ids:
+            return
+
+        if state.has_conflict:
+            arrow_color = QColor(tokens.get("accent_danger", "#EF4444"))
+        elif state.is_locked:
+            arrow_color = QColor(tokens.get("accent_electric", "#38BDF8"))
+        else:
+            arrow_color = QColor(tokens.get("accent_success", "#10B981"))
+
+        halo_color = QColor(tokens.get("bg_canvas", "#0B0F19"))
+        halo_color.setAlpha(215)
+
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        for anchor_id in state.anchor_instance_ids:
+            piece = self._engine.graph.get_piece(anchor_id)
+            if piece is None:
+                continue
+            part_def = self._engine.get_part_definition(piece.part_number)
+            (cx, cy), (fx, fy), length_mm = compute_piece_forward_vector(piece, part_def)
+            if self._dragging_pieces and anchor_id in self._drag_piece_ids:
+                cx += self._drag_delta[0]
+                cy += self._drag_delta[1]
+
+            local_dir = state.anchor_directions.get(anchor_id, state.direction)
+            if local_dir == "reverse":
+                fx, fy = -fx, -fy
+
+            # Perpendicular unit vector
+            px, py = -fy, fx
+            arrow_len = max(90.0, min(length_mm * 0.58, 220.0))
+            half_len = arrow_len * 0.5
+            shaft_half_w = max(12.0, arrow_len * 0.11)
+            head_half_w = max(28.0, arrow_len * 0.27)
+            head_len = max(36.0, arrow_len * 0.36)
+
+            tail_x = cx - fx * half_len
+            tail_y = cy - fy * half_len
+            tip_x = cx + fx * half_len
+            tip_y = cy + fy * half_len
+            neck_x = tip_x - fx * head_len
+            neck_y = tip_y - fy * head_len
+
+            arrow_poly = QPolygonF(
+                [
+                    QPointF(tail_x + px * shaft_half_w, tail_y + py * shaft_half_w),
+                    QPointF(neck_x + px * shaft_half_w, neck_y + py * shaft_half_w),
+                    QPointF(neck_x + px * head_half_w, neck_y + py * head_half_w),
+                    QPointF(tip_x, tip_y),
+                    QPointF(neck_x - px * head_half_w, neck_y - py * head_half_w),
+                    QPointF(neck_x - px * shaft_half_w, neck_y - py * shaft_half_w),
+                    QPointF(tail_x - px * shaft_half_w, tail_y - py * shaft_half_w),
+                ]
+            )
+            painter.setPen(
+                QPen(
+                    halo_color,
+                    6.0,
+                    Qt.PenStyle.SolidLine,
+                    Qt.PenCapStyle.RoundCap,
+                    Qt.PenJoinStyle.RoundJoin,
+                )
+            )
+            painter.setBrush(QBrush(arrow_color))
+            painter.drawPolygon(arrow_poly)
+
+            # Subtle badge dot at arrow center when locked or in conflict
+            if state.is_locked or state.has_conflict:
+                badge_r = max(11.0, arrow_len * 0.09)
+                painter.setPen(QPen(arrow_color, 2.5))
+                painter.setBrush(QBrush(halo_color))
+                painter.drawEllipse(QPointF(cx, cy), badge_r, badge_r)
+                badge_font = QFont()
+                badge_font.setPixelSize(max(12, int(badge_r * 1.25)))
+                badge_font.setBold(True)
+                painter.setFont(badge_font)
+                painter.setPen(QPen(arrow_color))
+                symbol = "!" if state.has_conflict else "L"
+                painter.drawText(
+                    QRectF(cx - badge_r, cy - badge_r, badge_r * 2.0, badge_r * 2.0),
+                    Qt.AlignmentFlag.AlignCenter,
+                    symbol,
+                )
         painter.restore()
 
     def _draw_booster_tap_markers(

@@ -27,6 +27,7 @@ from modules.track_designer.commands import (
     FlipPartCommand,
     PlacePartCommand,
     RotatePartsCommand,
+    SwapFlowDirectionCommand,
     UpdateIoNodeCommand,
 )
 from modules.track_designer.dock import TrackPropertiesDock
@@ -178,6 +179,12 @@ class TrackDesignerView(BaseView):
         self.properties_widget.flip_requested.connect(self._on_flip_requested)
         self.properties_widget.delete_requested.connect(self._on_delete_requested)
         self.properties_widget.locate_gap_requested.connect(self.canvas.locate_gap)
+        self.properties_widget.swap_flow_direction_requested.connect(
+            self._on_swap_flow_direction_requested
+        )
+        self.properties_widget.select_flow_conflict_requested.connect(
+            self._on_select_flow_conflict_requested
+        )
         self.properties_widget.io_node_updated.connect(self._on_io_node_updated)
         self.properties_widget.io_node_delete_requested.connect(self._on_io_node_delete_requested)
         self.properties_widget.io_node_add_requested.connect(self._on_io_node_add_requested)
@@ -682,6 +689,23 @@ class TrackDesignerView(BaseView):
             self._event_bus.status_badge_updated.emit("Status", text)
         else:
             self._event_bus.status_badge_updated.emit("", "Ready")
+
+    def _on_swap_flow_direction_requested(self) -> None:
+        """Push a reversible ``SwapFlowDirectionCommand`` when flow is not locked."""
+        state = self._td_engine.evaluate_flow_direction()
+        if state.is_locked:
+            return
+        self.undo_stack.push(SwapFlowDirectionCommand(self._td_engine))
+
+    def _on_select_flow_conflict_requested(self) -> None:
+        """Select all conflicting directional pieces on the canvas and center on them."""
+        state = self._td_engine.evaluate_flow_direction()
+        if not state.conflicting_instance_ids:
+            return
+        self._td_engine.select_pieces(sorted(state.conflicting_instance_ids))
+        bounds = self.canvas.compute_selection_bounds()
+        if bounds is not None and not bounds.isEmpty():
+            self.canvas.centerOn(bounds.center())
 
     def _on_units_changed(self, _unit_system: str) -> None:
         """Refresh active ruler overlay and status telemetry when unit preference changes."""

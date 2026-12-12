@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 )
 
 from modules.track_designer.engine import TrackDesignerEngine
+from modules.track_designer.health import is_flow_anchor_part
 from modules.track_designer.io_marker import format_slot_label, get_available_slots
 from modules.track_designer.models import ALL_IO_ROLES, IoNode
 from moduslot.core.i18n import get_i18n
@@ -69,6 +70,8 @@ class TrackPropertiesDock(QWidget):
     flip_requested = Signal()
     delete_requested = Signal()
     locate_gap_requested = Signal()
+    swap_flow_direction_requested = Signal()
+    select_flow_conflict_requested = Signal()
     io_node_updated = Signal(str, dict)
     io_node_delete_requested = Signal(str)
     io_node_add_requested = Signal(str, str)
@@ -142,6 +145,8 @@ class TrackPropertiesDock(QWidget):
         self.btn_delete.clicked.connect(self.delete_requested.emit)
         self.btn_show_in_part_manager.clicked.connect(self.on_show_in_part_manager_clicked)
         self.btn_locate_gap.clicked.connect(self.locate_gap_requested.emit)
+        self.btn_swap_flow_direction.clicked.connect(self.swap_flow_direction_requested.emit)
+        self.btn_select_flow_conflict.clicked.connect(self.select_flow_conflict_requested.emit)
 
         # Wire Engine state updates
         self._engine.selection_changed.connect(self.refresh_from_selection)
@@ -203,6 +208,28 @@ class TrackPropertiesDock(QWidget):
         self.btn_locate_gap.setToolTip("Center and zoom the canvas onto the open circuit gap")
         self.btn_locate_gap.hide()
         health_layout.addWidget(self.btn_locate_gap)
+
+        i18n = get_i18n()
+        self.flow_conflict_banner = QLabel("", self.health_card)
+        self.flow_conflict_banner.setObjectName("lbl_flow_conflict_warning")
+        self.flow_conflict_banner.setWordWrap(True)
+        self.flow_conflict_banner.hide()
+        health_layout.addWidget(self.flow_conflict_banner)
+
+        self.btn_select_flow_conflict = QPushButton(
+            i18n.t("track_designer.flow.inspect_conflict", default="Inspect Conflict"),
+            self.health_card,
+        )
+        self.btn_select_flow_conflict.setObjectName("btn_select_flow_conflict")
+        self.btn_select_flow_conflict.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_select_flow_conflict.setToolTip(
+            i18n.t(
+                "track_designer.flow.inspect_conflict_tooltip",
+                default="Select conflicting directional track pieces on the canvas",
+            )
+        )
+        self.btn_select_flow_conflict.hide()
+        health_layout.addWidget(self.btn_select_flow_conflict)
 
         layout.addWidget(self.health_card)
 
@@ -469,6 +496,45 @@ class TrackPropertiesDock(QWidget):
         layer_layout.addLayout(layer_btn_row)
         layout.addWidget(self.layer_card)
 
+        # Flow Direction Control (shown for start-grid & powerbase pieces)
+        self.flow_direction_card = QFrame(page)
+        self.flow_direction_card.setObjectName("FlowDirectionCard")
+        flow_layout = QVBoxLayout(self.flow_direction_card)
+        flow_layout.setContentsMargins(10, 10, 10, 10)
+        flow_layout.setSpacing(6)
+
+        self.flow_direction_header = QLabel(
+            i18n.t("track_designer.flow.header", default="FLOW DIRECTION"),
+            self.flow_direction_card,
+        )
+        self.flow_direction_header.setFont(hdr_font)
+        flow_layout.addWidget(self.flow_direction_header)
+
+        self.flow_direction_label = QLabel(
+            i18n.t("track_designer.flow.forward", default="Forward (Entry → Exit)"),
+            self.flow_direction_card,
+        )
+        self.flow_direction_label.setObjectName("lbl_flow_direction")
+        self.flow_direction_label.setWordWrap(True)
+        flow_layout.addWidget(self.flow_direction_label)
+
+        self.flow_status_label = QLabel("", self.flow_direction_card)
+        self.flow_status_label.setObjectName("lbl_flow_direction_status")
+        self.flow_status_label.setWordWrap(True)
+        self.flow_status_label.hide()
+        flow_layout.addWidget(self.flow_status_label)
+
+        self.btn_swap_flow_direction = QPushButton(
+            i18n.t("track_designer.flow.swap_button", default="Swap Flow Direction"),
+            self.flow_direction_card,
+        )
+        self.btn_swap_flow_direction.setObjectName("btn_swap_flow_direction")
+        self.btn_swap_flow_direction.setCursor(Qt.CursorShape.PointingHandCursor)
+        flow_layout.addWidget(self.btn_swap_flow_direction)
+
+        self.flow_direction_card.hide()
+        layout.addWidget(self.flow_direction_card)
+
         # Action Buttons
         actions_row = QHBoxLayout()
         actions_row.setContentsMargins(0, 0, 0, 0)
@@ -542,6 +608,7 @@ class TrackPropertiesDock(QWidget):
             self.selection_header_card,
             self.rotation_card,
             self.layer_card,
+            self.flow_direction_card,
         ):
             if shiboken6.isValid(card):
                 card.setStyleSheet(card_qss)
@@ -559,6 +626,7 @@ class TrackPropertiesDock(QWidget):
             self.header_label,
             self.rotation_header,
             self.layer_header,
+            self.flow_direction_header,
         ):
             if shiboken6.isValid(hdr):
                 hdr.setStyleSheet(hdr_qss)
@@ -566,6 +634,22 @@ class TrackPropertiesDock(QWidget):
         if shiboken6.isValid(self.health_warning_label):
             self.health_warning_label.setStyleSheet(
                 "color: #F59E0B; background: transparent; border: none; font-weight: 600;"
+            )
+
+        danger_color = self._tokens.get("accent_danger", "#EF4444")
+        if shiboken6.isValid(self.flow_conflict_banner):
+            self.flow_conflict_banner.setStyleSheet(
+                f"color: {danger_color}; background: transparent; border: none; font-weight: 600;"
+            )
+
+        if shiboken6.isValid(self.btn_swap_flow_direction):
+            swap_icon = "flip" if self._icon_manager.has_icon("flip") else "sync"
+            self.btn_swap_flow_direction.setIcon(
+                self._icon_manager.get_icon(
+                    swap_icon,
+                    color_token="text-primary",
+                    size=QSize(16, 16),
+                )
             )
 
         if shiboken6.isValid(self.btn_view_in_catalog):
@@ -659,6 +743,30 @@ class TrackPropertiesDock(QWidget):
         self.health_warning_label.setText("")
         self.health_warning_label.hide()
         self.health_detail_label.setToolTip("")
+
+        flow_has_conflict = bool(health_data.get("flow_has_conflict", False))
+        flow_conflicting_ids = health_data.get("flow_conflicting_ids", [])
+        if flow_has_conflict:
+            i18n = get_i18n()
+            conflict_count = (
+                len(flow_conflicting_ids) if isinstance(flow_conflicting_ids, list) else 0
+            )
+            conflict_msg = i18n.t(
+                "track_designer.flow.conflict_banner",
+                default=(
+                    f"Directional conflict detected across {conflict_count} piece(s). "
+                    "Flip, rotate, or remove contradicting directional parts."
+                ),
+            )
+            self.flow_conflict_banner.setText(conflict_msg)
+            self.flow_conflict_banner.show()
+            self.btn_select_flow_conflict.setEnabled(True)
+            self.btn_select_flow_conflict.show()
+        else:
+            self.flow_conflict_banner.setText("")
+            self.flow_conflict_banner.hide()
+            self.btn_select_flow_conflict.setEnabled(False)
+            self.btn_select_flow_conflict.hide()
 
         if piece_count == 0:
             self.health_status_label.setText("No pieces placed")
@@ -1187,6 +1295,7 @@ class TrackPropertiesDock(QWidget):
                 self._base_angle_deg = 0.0
                 self.selection_summary_label.setText("No pieces selected")
                 self.btn_view_in_catalog.hide()
+                self.flow_direction_card.hide()
                 self.rotation_spinbox.setValue(0.0)
                 self.rotation_slider.setValue(0)
                 self.rotation_spinbox.setEnabled(False)
@@ -1216,6 +1325,7 @@ class TrackPropertiesDock(QWidget):
                 )
                 self.z_index_label.setText(f"Z-Index: {piece.z_index}")
                 self.btn_view_in_catalog.show()
+                self._refresh_flow_direction_card(part_def)
                 self._refresh_piece_sensors(piece.instance_id)
             else:
                 primary = (
@@ -1233,6 +1343,7 @@ class TrackPropertiesDock(QWidget):
                 else:
                     self.z_index_label.setText("Z-Index: Mixed")
                 self.btn_view_in_catalog.hide()
+                self.flow_direction_card.hide()
                 self._refresh_piece_sensors(None)
 
             self.rotation_spinbox.setEnabled(True)
@@ -1244,6 +1355,73 @@ class TrackPropertiesDock(QWidget):
             self._is_updating = False
             self.rotation_spinbox.blockSignals(prev_spin_blocked)
             self.rotation_slider.blockSignals(prev_slider_blocked)
+
+    def _refresh_flow_direction_card(self, part_def: dict[str, Any] | None) -> None:
+        """Show and synchronize the Flow Direction card for start-grid/powerbase pieces."""
+        if not is_flow_anchor_part(part_def):
+            self.flow_direction_card.hide()
+            return
+
+        i18n = get_i18n()
+        flow_state = self._engine.evaluate_flow_direction()
+        if flow_state.direction == "reverse":
+            dir_text = i18n.t("track_designer.flow.reverse", default="Reversed (Exit → Entry)")
+        else:
+            dir_text = i18n.t("track_designer.flow.forward", default="Forward (Entry → Exit)")
+        self.flow_direction_label.setText(dir_text)
+
+        if flow_state.has_conflict:
+            self.flow_status_label.setText(
+                i18n.t(
+                    "track_designer.flow.status_conflict",
+                    default="Conflict: directional parts disagree on travel direction",
+                )
+            )
+            danger = self._tokens.get("accent_danger", "#EF4444")
+            self.flow_status_label.setStyleSheet(
+                f"color: {danger}; background: transparent; border: none; font-weight: 600;"
+            )
+            self.flow_status_label.show()
+            self.btn_swap_flow_direction.setEnabled(False)
+            self.btn_swap_flow_direction.setToolTip(
+                i18n.t(
+                    "track_designer.flow.swap_conflict_tooltip",
+                    default="Resolve conflicting directional parts before changing flow direction",
+                )
+            )
+        elif flow_state.is_locked:
+            self.flow_status_label.setText(
+                i18n.t(
+                    "track_designer.flow.status_locked",
+                    default="Locked by directional track pieces",
+                )
+            )
+            accent = self._tokens.get("accent_electric", "#38BDF8")
+            self.flow_status_label.setStyleSheet(
+                f"color: {accent}; background: transparent; border: none; font-weight: 600;"
+            )
+            self.flow_status_label.show()
+            self.btn_swap_flow_direction.setEnabled(False)
+            self.btn_swap_flow_direction.setToolTip(
+                i18n.t(
+                    "track_designer.flow.swap_locked_tooltip",
+                    default=(
+                        "Directional parts on the track determine and lock the flow direction"
+                    ),
+                )
+            )
+        else:
+            self.flow_status_label.setText("")
+            self.flow_status_label.hide()
+            self.btn_swap_flow_direction.setEnabled(True)
+            self.btn_swap_flow_direction.setToolTip(
+                i18n.t(
+                    "track_designer.flow.swap_tooltip",
+                    default="Swap the circuit's racing flow direction between forward and reverse",
+                )
+            )
+
+        self.flow_direction_card.show()
 
     def _on_spinbox_changed(self, value: float) -> None:
         if self._is_updating or not self._engine.selected_piece_ids:

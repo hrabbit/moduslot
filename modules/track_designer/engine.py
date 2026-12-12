@@ -15,6 +15,8 @@ from PySide6.QtCore import QObject, Signal
 from modules.track_designer.health import (
     CircuitHealthAnalyzer,
     CircuitHealthReport,
+    FlowDirectionState,
+    evaluate_flow_direction,
 )
 from modules.track_designer.models import (
     IoNode,
@@ -25,6 +27,7 @@ from modules.track_designer.models import (
     TrackHead,
     compute_mated_transform,
     io_direction_for_role,
+    normalize_flow_direction,
 )
 from modules.track_designer.placement import (
     compute_strict_port_mating,
@@ -1113,9 +1116,49 @@ class TrackDesignerEngine(BaseEngine):
         self.circuit_changed.emit()
         return settings
 
+    def evaluate_flow_direction(self) -> FlowDirectionState:
+        """Compute flow direction state and auto-sync graph direction when locked cleanly."""
+        self._graph.part_lookup = self.get_part_definition
+        state = evaluate_flow_direction(self._graph, self.get_part_definition)
+        if (
+            state.is_locked
+            and not state.has_conflict
+            and self._graph.flow_direction != state.direction
+        ):
+            self._graph.flow_direction = state.direction
+        return state
+
+    @property
+    def flow_direction(self) -> str:
+        """Return the active resolved track flow direction (``'forward'`` or ``'reverse'``)."""
+        return self.evaluate_flow_direction().direction
+
+    def set_flow_direction(self, direction: str) -> bool:
+        """Set the layout flow direction when not locked by directional parts."""
+        state = self.evaluate_flow_direction()
+        if state.is_locked:
+            return False
+        normalized = normalize_flow_direction(direction)
+        if self._graph.flow_direction == normalized:
+            return True
+        self._graph.flow_direction = normalized
+        self.circuit_changed.emit()
+        return True
+
+    def swap_flow_direction(self) -> bool:
+        """Toggle between ``'forward'`` and ``'reverse'`` when not locked by directional parts."""
+        state = self.evaluate_flow_direction()
+        if state.is_locked:
+            return False
+        next_dir = "reverse" if state.direction == "forward" else "forward"
+        self._graph.flow_direction = next_dir
+        self.circuit_changed.emit()
+        return True
+
     def evaluate_circuit_health(self) -> CircuitHealthReport:
         """Evaluate circuit closure, slop-tolerance bridging, and lane continuity."""
         self._graph.part_lookup = self.get_part_definition
+        self.evaluate_flow_direction()
         return self._health_analyzer.evaluate(
             self._graph,
             part_lookup=self.get_part_definition,
@@ -1199,6 +1242,11 @@ class TrackDesignerEngine(BaseEngine):
             "footprint_height_m": height_m,
             "footprint_area_m2": area_m2,
             "bom": bom,
+            "flow_direction": report.flow_state.direction,
+            "flow_locked": report.flow_state.is_locked,
+            "flow_has_conflict": report.flow_state.has_conflict,
+            "flow_source": report.flow_state.source,
+            "flow_conflicting_ids": sorted(report.flow_state.conflicting_instance_ids),
         }
 
     def capture_snapshot(self) -> dict[str, Any]:
