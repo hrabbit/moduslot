@@ -1,6 +1,6 @@
-# ModuSlot Module Developer Handbook & API Reference (v1.0.6)
+# ModuSlot Module Developer Handbook & API Reference (v1.0.7)
 
-**Document Version**: `1.0.6`  
+**Document Version**: `1.0.7`  
 **Target API**: ModuSlot Module API `v1.0.0`  
 **Minimum Runtime**: Python `>= 3.11`, PySide6 (Qt 6), SQLite 3 (WAL mode)
 
@@ -277,6 +277,7 @@ ModuSlot provides a unified, searchable, modeless Help Browser (`Help -> ModuSlo
    from pathlib import Path
    from moduslot.core.help import HelpTopic
 
+
    def get_help_topics(self) -> list[HelpTopic]:
        return [
            HelpTopic(
@@ -432,16 +433,10 @@ class MyPluginModule(BaseModule):
     def initialize(self) -> None:
         migrations_dir = Path(__file__).parent / "migrations"
         if migrations_dir.exists():
-            self.context.app.db_manager.run_migrations(
-                self.context.db_path, migrations_dir
-            )
+            self.context.app.db_manager.run_migrations(self.context.db_path, migrations_dir)
         t = self.context.i18n.t
-        self._view = MyPluginView(
-            t("my_plugin.workspace_title", default="My Plugin Workspace")
-        )
-        self._dock = QLabel(
-            t("my_plugin.dock_placeholder", default="Properties")
-        )
+        self._view = MyPluginView(t("my_plugin.workspace_title", default="My Plugin Workspace"))
+        self._dock = QLabel(t("my_plugin.dock_placeholder", default="Properties"))
 
     def teardown(self) -> None:
         self._view = None
@@ -450,9 +445,7 @@ class MyPluginModule(BaseModule):
     def get_dock_panel(self) -> tuple[str, Optional[QWidget]]:
         if self._dock is None:
             return ("", None)
-        title = self.context.i18n.t(
-            "my_plugin.dock_title", default="My Plugin Properties"
-        )
+        title = self.context.i18n.t("my_plugin.dock_title", default="My Plugin Properties")
         return (title, self._dock)
 
     def get_menu_actions(self) -> dict[str, list[QAction]]:
