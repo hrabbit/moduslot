@@ -356,6 +356,13 @@ class SketcherView(BaseView):
         self.properties_dock.update_from_result(result)
 
     def _on_worker_solution_ready(self, result: SolverResult) -> None:
+        if result.success and result.is_closed and result.track_set is None:
+            space_path = self._sketcher_engine.space_path
+            result.track_set = result.to_track_set_dict(
+                space_underlay_path=str(space_path) if space_path else None,
+                track_mode=self._sketcher_engine.resolve_track_mode(result.pieces),
+                flow_direction="forward",
+            )
         self._sketcher_engine.set_last_result(result)
         self._apply_solver_result(result)
 

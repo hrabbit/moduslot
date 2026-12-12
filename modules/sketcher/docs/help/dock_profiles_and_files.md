@@ -13,7 +13,7 @@ Pinned above the tabs in the right-hand **Track Generator** dock:
 - **Metrics Card**: Displays **Drawn Sketch Length**, **Generated Track Length**, and **Loop Closure Slop** ($\Delta d$ and $\Delta\theta$).
 - **Track Opacity Slider**: Adjusts the opacity of the synthesized track overlay relative to your freehand strokes.
 - **BOM Table**: Itemized Bill of Materials of catalog SKUs used in the generated circuit.
-- **`🚀 Export to Track Designer`**: Hands the generated track directly to **Track Designer** for fine-tuning and electrical analysis.
+- **`🚀 Export to Track Designer`**: Hands the generated track directly to **Track Designer** for fine-tuning and electrical analysis. Generated tracks default to **Analog** mode (unless using a digital-only track system) and **Forward** flow direction (`metadata.track_mode` and `metadata.flow_direction`), both of which can be adjusted in Track Designer.
 
 ## `Profiles` Tab & Tunable Solver Parameters
 

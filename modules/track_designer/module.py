@@ -410,12 +410,38 @@ class TrackDesignerModule(BaseModule):
         """Load a hand-off track document and space underlay emitted by another module."""
         if not isinstance(self._view, TrackDesignerView) or not isinstance(payload, dict):
             return False
+
+        def _apply_handoff_metadata() -> None:
+            if not isinstance(self._engine, TrackDesignerEngine):
+                return
+            meta = payload.get("metadata")
+            track_set = payload.get("track_set")
+            ts_meta = track_set.get("metadata") if isinstance(track_set, dict) else None
+            raw_mode = (
+                payload.get("track_mode")
+                or (meta.get("track_mode") if isinstance(meta, dict) else None)
+                or (ts_meta.get("track_mode") if isinstance(ts_meta, dict) else None)
+            )
+            raw_flow = (
+                payload.get("flow_direction")
+                or (meta.get("flow_direction") if isinstance(meta, dict) else None)
+                or (ts_meta.get("flow_direction") if isinstance(ts_meta, dict) else None)
+            )
+            if isinstance(raw_mode, str) and raw_mode.strip():
+                self._engine.set_track_mode(raw_mode)
+            if isinstance(raw_flow, str) and raw_flow.strip():
+                self._engine.set_flow_direction(raw_flow)
+            self._engine.evaluate_flow_direction()
+            self._engine.evaluate_track_mode()
+            self._view.flush_circuit_analysis()
+
         track_path_raw = payload.get("track_path")
         if isinstance(track_path_raw, str) and track_path_raw.strip():
             path = Path(track_path_raw)
             if path.is_file():
                 loaded = self._view.load_document(path)
                 if loaded:
+                    _apply_handoff_metadata()
                     self._view.canvas.zoom_to_fit()
                 return loaded
         space_path_raw = payload.get("space_underlay_path")
@@ -425,6 +451,7 @@ class TrackDesignerModule(BaseModule):
                 self._view.canvas.set_space_underlay(space_path)
                 if isinstance(self._engine, TrackDesignerEngine):
                     self._engine.set_space_underlay_path(space_path)
+        _apply_handoff_metadata()
         self._view.canvas.zoom_to_fit()
         return True
 

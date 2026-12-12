@@ -99,6 +99,45 @@ class BomItem:
     unit_length_mm: float
 
 
+def _is_digital_only_system_types(raw_types: Any) -> bool:
+    """Return True when ``raw_types`` declares ``'digital'`` without analog/analogue."""
+    if not isinstance(raw_types, list) or not raw_types:
+        return False
+    normalized = {str(item).strip().lower() for item in raw_types if str(item).strip()}
+    return "digital" in normalized and "analog" not in normalized and "analogue" not in normalized
+
+
+def resolve_generated_track_mode(
+    system_id: str,
+    pieces: Sequence[FittedPiece] = (),
+    parts_engine: Any = None,
+) -> str:
+    """Resolve default ``track_mode`` (``'digital'`` if digital-only, else ``'analog'``)."""
+    if parts_engine is not None and system_id:
+        sys_def: Any = None
+        if hasattr(parts_engine, "get_system"):
+            sys_def = parts_engine.get_system(system_id)
+        elif hasattr(parts_engine, "list_systems"):
+            for candidate in parts_engine.list_systems():
+                if (
+                    isinstance(candidate, dict)
+                    and str(candidate.get("system_id") or "").strip() == system_id
+                ):
+                    sys_def = candidate
+                    break
+        if isinstance(sys_def, dict) and _is_digital_only_system_types(sys_def.get("system_types")):
+            return "digital"
+
+    for piece in pieces:
+        pdef: Any = piece.part_def if isinstance(piece.part_def, dict) and piece.part_def else None
+        if pdef is None and parts_engine is not None and hasattr(parts_engine, "get_part"):
+            pdef = parts_engine.get_part(piece.part_number)
+        if isinstance(pdef, dict) and _is_digital_only_system_types(pdef.get("system_types")):
+            return "digital"
+
+    return "analog"
+
+
 @dataclass
 class SolverResult:
     """Complete output of ``BaseSolver.solve()`` enforcing the Strict Closed-Circuit Invariant."""
@@ -122,14 +161,23 @@ class SolverResult:
         self,
         name: str = "Sketched Track Layout",
         space_underlay_path: str | None = None,
+        *,
+        track_mode: str = "analog",
+        flow_direction: str = "forward",
     ) -> dict[str, Any]:
         """Serialize into a Tier 5 Track Designer / TrackSet JSON payload."""
+        resolved_mode = "digital" if str(track_mode).strip().lower() == "digital" else "analog"
+        resolved_flow = "reverse" if str(flow_direction).strip().lower() == "reverse" else "forward"
         return {
             "schema_version": "1.0",
             "entity_type": "track_set",
             "name": name,
             "brand": self.brand,
             "system_id": self.system_id,
+            "metadata": {
+                "track_mode": resolved_mode,
+                "flow_direction": resolved_flow,
+            },
             "space_underlay_path": space_underlay_path,
             "pieces": [piece.to_placed_piece_dict() for piece in self.pieces],
             "bom": [

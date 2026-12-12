@@ -18,6 +18,7 @@ from modules.sketcher.solver import (
     SolverResult,
     create_solver,
 )
+from modules.sketcher.solver.base import FittedPiece, resolve_generated_track_mode
 from modules.sketcher.storage import (
     RecentSketchesManager,
     SketchDocument,
@@ -305,6 +306,14 @@ class SketcherEngine(BaseEngine):
             solver_config=solver_cfg,
         )
 
+    def resolve_track_mode(self, pieces: Sequence[FittedPiece] = ()) -> str:
+        """Resolve default ``track_mode`` for the active system and generated pieces."""
+        return resolve_generated_track_mode(
+            self._system_id,
+            pieces=pieces,
+            parts_engine=self._parts_engine,
+        )
+
     def solve_sync(
         self,
         stroke_points: Sequence[tuple[float, float]],
@@ -320,8 +329,11 @@ class SketcherEngine(BaseEngine):
             progress_callback=progress_callback,
         )
         if result.success and result.is_closed:
+            track_mode = self.resolve_track_mode(result.pieces)
             result.track_set = result.to_track_set_dict(
                 space_underlay_path=str(self._space_path) if self._space_path else None,
+                track_mode=track_mode,
+                flow_direction="forward",
             )
         self.set_last_result(result)
         return result
@@ -377,9 +389,13 @@ class SketcherEngine(BaseEngine):
             return None
 
         space_str = str(self._space_path) if self._space_path is not None else None
+        track_mode = self.resolve_track_mode(self._last_result.pieces)
+        flow_direction = "forward"
         track_set = self._last_result.to_track_set_dict(
             name=self._space_id or "Sketched Track Layout",
             space_underlay_path=space_str,
+            track_mode=track_mode,
+            flow_direction=flow_direction,
         )
         # Write a seed file under ~/.moduslot/documents/tracks/ for Track Designer hand-off
         tracks_dir = paths.get_tracks_dir()
@@ -391,6 +407,9 @@ class SketcherEngine(BaseEngine):
             "source_module": "sketcher",
             "track_path": str(seed_path),
             "track_set": track_set,
+            "metadata": dict(track_set["metadata"]),
+            "track_mode": track_mode,
+            "flow_direction": flow_direction,
             "pieces": track_set["pieces"],
             "bom": track_set["bom"],
             "space_id": self._space_id,

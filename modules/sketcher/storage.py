@@ -15,6 +15,21 @@ SKETCH_FILE_EXTENSION = ".mssketch"
 MAX_RECENT_SKETCHES = 10
 
 
+def _normalize_generated_track_metadata(track: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Ensure ``generated_track['metadata']`` includes ``track_mode`` and ``flow_direction``."""
+    if not isinstance(track, dict):
+        return None
+    normalized = dict(track)
+    raw_meta = normalized.get("metadata")
+    meta = dict(raw_meta) if isinstance(raw_meta, dict) else {}
+    raw_mode = meta.get("track_mode", normalized.get("track_mode", "analog"))
+    raw_flow = meta.get("flow_direction", normalized.get("flow_direction", "forward"))
+    meta["track_mode"] = "digital" if str(raw_mode).strip().lower() == "digital" else "analog"
+    meta["flow_direction"] = "reverse" if str(raw_flow).strip().lower() == "reverse" else "forward"
+    normalized["metadata"] = meta
+    return normalized
+
+
 @dataclass
 class SketchDocument:
     """Serializable native ``.mssketch`` document payload."""
@@ -38,7 +53,7 @@ class SketchDocument:
             "system_id": self.system_id,
             "stroke_points": [[float(x), float(y)] for x, y in self.stroke_points],
             "is_closed": bool(self.is_closed),
-            "generated_track": self.generated_track,
+            "generated_track": _normalize_generated_track_metadata(self.generated_track),
         }
 
     @classmethod
@@ -59,7 +74,9 @@ class SketchDocument:
             system_id=str(data.get("system_id", "scalextric_sport_132")),
             stroke_points=pts,
             is_closed=bool(data.get("is_closed", False)),
-            generated_track=gen if isinstance(gen, dict) else None,
+            generated_track=_normalize_generated_track_metadata(
+                gen if isinstance(gen, dict) else None
+            ),
         )
 
 
