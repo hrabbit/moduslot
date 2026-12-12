@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (
 )
 
 from modules.track_designer.engine import TrackDesignerEngine
-from modules.track_designer.health import is_flow_anchor_part
+from modules.track_designer.health import is_flow_anchor_part, is_powerbase_part
 from modules.track_designer.io_marker import format_slot_label, get_available_slots
 from modules.track_designer.models import ALL_IO_ROLES, IoNode
 from moduslot.core.i18n import get_i18n
@@ -72,6 +72,8 @@ class TrackPropertiesDock(QWidget):
     locate_gap_requested = Signal()
     swap_flow_direction_requested = Signal()
     select_flow_conflict_requested = Signal()
+    track_mode_change_requested = Signal(str)
+    select_mode_conflict_requested = Signal()
     io_node_updated = Signal(str, dict)
     io_node_delete_requested = Signal(str)
     io_node_add_requested = Signal(str, str)
@@ -147,6 +149,11 @@ class TrackPropertiesDock(QWidget):
         self.btn_locate_gap.clicked.connect(self.locate_gap_requested.emit)
         self.btn_swap_flow_direction.clicked.connect(self.swap_flow_direction_requested.emit)
         self.btn_select_flow_conflict.clicked.connect(self.select_flow_conflict_requested.emit)
+        self.btn_select_mode_conflict.clicked.connect(self.select_mode_conflict_requested.emit)
+        self.track_mode_combo.currentIndexChanged.connect(self._on_global_track_mode_changed)
+        self.selection_track_mode_combo.currentIndexChanged.connect(
+            self._on_selection_track_mode_changed
+        )
 
         # Wire Engine state updates
         self._engine.selection_changed.connect(self.refresh_from_selection)
@@ -231,7 +238,62 @@ class TrackPropertiesDock(QWidget):
         self.btn_select_flow_conflict.hide()
         health_layout.addWidget(self.btn_select_flow_conflict)
 
+        self.mode_conflict_banner = QLabel("", self.health_card)
+        self.mode_conflict_banner.setObjectName("lbl_mode_conflict_warning")
+        self.mode_conflict_banner.setWordWrap(True)
+        self.mode_conflict_banner.hide()
+        health_layout.addWidget(self.mode_conflict_banner)
+
+        self.btn_select_mode_conflict = QPushButton(
+            i18n.t("track_designer.mode.inspect_conflict", default="Inspect Mode Conflict"),
+            self.health_card,
+        )
+        self.btn_select_mode_conflict.setObjectName("btn_select_mode_conflict")
+        self.btn_select_mode_conflict.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_select_mode_conflict.setToolTip(
+            i18n.t(
+                "track_designer.mode.inspect_conflict_tooltip",
+                default="Select incompatible analog and digital track pieces on the canvas",
+            )
+        )
+        self.btn_select_mode_conflict.hide()
+        health_layout.addWidget(self.btn_select_mode_conflict)
+
         layout.addWidget(self.health_card)
+
+        # Track Mode Card (Analog / Digital)
+        self.track_mode_card = QFrame(page)
+        self.track_mode_card.setObjectName("TrackModeCard")
+        mode_layout = QVBoxLayout(self.track_mode_card)
+        mode_layout.setContentsMargins(10, 10, 10, 10)
+        mode_layout.setSpacing(6)
+
+        self.track_mode_header = QLabel(
+            i18n.t("track_designer.mode.header", default="TRACK MODE"),
+            self.track_mode_card,
+        )
+        self.track_mode_header.setFont(hdr_font)
+        mode_layout.addWidget(self.track_mode_header)
+
+        self.track_mode_combo = QComboBox(self.track_mode_card)
+        self.track_mode_combo.setObjectName("combo_track_mode")
+        self.track_mode_combo.addItem(
+            i18n.t("track_designer.mode.analog", default="Analog"),
+            "analog",
+        )
+        self.track_mode_combo.addItem(
+            i18n.t("track_designer.mode.digital", default="Digital"),
+            "digital",
+        )
+        mode_layout.addWidget(self.track_mode_combo)
+
+        self.track_mode_status_label = QLabel("", self.track_mode_card)
+        self.track_mode_status_label.setObjectName("lbl_track_mode_status")
+        self.track_mode_status_label.setWordWrap(True)
+        self.track_mode_status_label.hide()
+        mode_layout.addWidget(self.track_mode_status_label)
+
+        layout.addWidget(self.track_mode_card)
 
         # Lane Metrics & Footprint Card
         self.metrics_card = QFrame(page)
@@ -535,6 +597,41 @@ class TrackPropertiesDock(QWidget):
         self.flow_direction_card.hide()
         layout.addWidget(self.flow_direction_card)
 
+        # Selection Track Mode Card (shown on Powerbase Properties tab)
+        self.selection_track_mode_card = QFrame(page)
+        self.selection_track_mode_card.setObjectName("SelectionTrackModeCard")
+        sel_mode_layout = QVBoxLayout(self.selection_track_mode_card)
+        sel_mode_layout.setContentsMargins(10, 10, 10, 10)
+        sel_mode_layout.setSpacing(6)
+
+        self.selection_track_mode_header = QLabel(
+            i18n.t("track_designer.mode.header", default="TRACK MODE"),
+            self.selection_track_mode_card,
+        )
+        self.selection_track_mode_header.setFont(hdr_font)
+        sel_mode_layout.addWidget(self.selection_track_mode_header)
+
+        self.selection_track_mode_combo = QComboBox(self.selection_track_mode_card)
+        self.selection_track_mode_combo.setObjectName("combo_selection_track_mode")
+        self.selection_track_mode_combo.addItem(
+            i18n.t("track_designer.mode.analog", default="Analog"),
+            "analog",
+        )
+        self.selection_track_mode_combo.addItem(
+            i18n.t("track_designer.mode.digital", default="Digital"),
+            "digital",
+        )
+        sel_mode_layout.addWidget(self.selection_track_mode_combo)
+
+        self.selection_track_mode_status_label = QLabel("", self.selection_track_mode_card)
+        self.selection_track_mode_status_label.setObjectName("lbl_selection_track_mode_status")
+        self.selection_track_mode_status_label.setWordWrap(True)
+        self.selection_track_mode_status_label.hide()
+        sel_mode_layout.addWidget(self.selection_track_mode_status_label)
+
+        self.selection_track_mode_card.hide()
+        layout.addWidget(self.selection_track_mode_card)
+
         # Action Buttons
         actions_row = QHBoxLayout()
         actions_row.setContentsMargins(0, 0, 0, 0)
@@ -603,12 +700,14 @@ class TrackPropertiesDock(QWidget):
         )
         for card in (
             self.health_card,
+            self.track_mode_card,
             self.metrics_card,
             self.electrical_card,
             self.selection_header_card,
             self.rotation_card,
             self.layer_card,
             self.flow_direction_card,
+            self.selection_track_mode_card,
         ):
             if shiboken6.isValid(card):
                 card.setStyleSheet(card_qss)
@@ -619,6 +718,7 @@ class TrackPropertiesDock(QWidget):
         )
         for hdr in (
             self.health_header,
+            self.track_mode_header,
             self.lane_header,
             self.footprint_header,
             self.electrical_header,
@@ -627,6 +727,7 @@ class TrackPropertiesDock(QWidget):
             self.rotation_header,
             self.layer_header,
             self.flow_direction_header,
+            self.selection_track_mode_header,
         ):
             if shiboken6.isValid(hdr):
                 hdr.setStyleSheet(hdr_qss)
@@ -639,6 +740,10 @@ class TrackPropertiesDock(QWidget):
         danger_color = self._tokens.get("accent_danger", "#EF4444")
         if shiboken6.isValid(self.flow_conflict_banner):
             self.flow_conflict_banner.setStyleSheet(
+                f"color: {danger_color}; background: transparent; border: none; font-weight: 600;"
+            )
+        if shiboken6.isValid(self.mode_conflict_banner):
+            self.mode_conflict_banner.setStyleSheet(
                 f"color: {danger_color}; background: transparent; border: none; font-weight: 600;"
             )
 
@@ -767,6 +872,30 @@ class TrackPropertiesDock(QWidget):
             self.flow_conflict_banner.hide()
             self.btn_select_flow_conflict.setEnabled(False)
             self.btn_select_flow_conflict.hide()
+
+        mode_has_conflict = bool(health_data.get("track_mode_has_conflict", False))
+        mode_conflicting_ids = health_data.get("track_mode_conflicting_ids", [])
+        if mode_has_conflict:
+            i18n = get_i18n()
+            m_count = len(mode_conflicting_ids) if isinstance(mode_conflicting_ids, list) else 0
+            mode_msg = i18n.t(
+                "track_designer.mode.conflict_banner",
+                default=(
+                    f"Analog/Digital conflict detected across {m_count} piece(s). "
+                    "Remove incompatible analog-only or digital-only parts."
+                ),
+            )
+            self.mode_conflict_banner.setText(mode_msg)
+            self.mode_conflict_banner.show()
+            self.btn_select_mode_conflict.setEnabled(True)
+            self.btn_select_mode_conflict.show()
+        else:
+            self.mode_conflict_banner.setText("")
+            self.mode_conflict_banner.hide()
+            self.btn_select_mode_conflict.setEnabled(False)
+            self.btn_select_mode_conflict.hide()
+
+        self._refresh_track_mode_controls()
 
         if piece_count == 0:
             self.health_status_label.setText("No pieces placed")
@@ -1296,6 +1425,7 @@ class TrackPropertiesDock(QWidget):
                 self.selection_summary_label.setText("No pieces selected")
                 self.btn_view_in_catalog.hide()
                 self.flow_direction_card.hide()
+                self.selection_track_mode_card.hide()
                 self.rotation_spinbox.setValue(0.0)
                 self.rotation_slider.setValue(0)
                 self.rotation_spinbox.setEnabled(False)
@@ -1326,6 +1456,7 @@ class TrackPropertiesDock(QWidget):
                 self.z_index_label.setText(f"Z-Index: {piece.z_index}")
                 self.btn_view_in_catalog.show()
                 self._refresh_flow_direction_card(part_def)
+                self._refresh_selection_track_mode_card(part_def)
                 self._refresh_piece_sensors(piece.instance_id)
             else:
                 primary = (
@@ -1344,6 +1475,7 @@ class TrackPropertiesDock(QWidget):
                     self.z_index_label.setText("Z-Index: Mixed")
                 self.btn_view_in_catalog.hide()
                 self.flow_direction_card.hide()
+                self.selection_track_mode_card.hide()
                 self._refresh_piece_sensors(None)
 
             self.rotation_spinbox.setEnabled(True)
@@ -1422,6 +1554,94 @@ class TrackPropertiesDock(QWidget):
             )
 
         self.flow_direction_card.show()
+
+    def _sync_mode_combo_and_status(
+        self,
+        combo: QComboBox,
+        status_label: QLabel,
+    ) -> None:
+        i18n = get_i18n()
+        state = self._engine.evaluate_track_mode()
+        combo.blockSignals(True)
+        idx = combo.findData(state.mode)
+        combo.setCurrentIndex(idx if idx >= 0 else 0)
+        combo.setEnabled(not state.is_locked)
+        combo.blockSignals(False)
+
+        if state.has_conflict:
+            msg = i18n.t(
+                "track_designer.mode.status_conflict",
+                default="Conflict: analog-only and digital-only parts cannot be mixed",
+            )
+            tip = i18n.t(
+                "track_designer.mode.tooltip_conflict",
+                default="Resolve analog/digital part conflict before changing track mode",
+            )
+            danger = self._tokens.get("accent_danger", "#EF4444")
+            status_label.setText(msg)
+            status_label.setStyleSheet(
+                f"color: {danger}; background: transparent; border: none; font-weight: 600;"
+            )
+            status_label.show()
+            combo.setToolTip(tip)
+        elif state.lock_reason == "digital_parts":
+            msg = i18n.t(
+                "track_designer.mode.status_locked_digital",
+                default="Locked to Digital: digital-only parts are installed on the track",
+            )
+            accent = self._tokens.get("accent_electric", "#38BDF8")
+            status_label.setText(msg)
+            status_label.setStyleSheet(
+                f"color: {accent}; background: transparent; border: none; font-weight: 600;"
+            )
+            status_label.show()
+            combo.setToolTip(msg)
+        elif state.lock_reason == "analog_parts":
+            msg = i18n.t(
+                "track_designer.mode.status_locked_analog",
+                default="Locked to Analog: analog-only parts are installed on the track",
+            )
+            accent = self._tokens.get("accent_electric", "#38BDF8")
+            status_label.setText(msg)
+            status_label.setStyleSheet(
+                f"color: {accent}; background: transparent; border: none; font-weight: 600;"
+            )
+            status_label.show()
+            combo.setToolTip(msg)
+        else:
+            status_label.setText("")
+            status_label.hide()
+            combo.setToolTip(
+                i18n.t(
+                    "track_designer.mode.tooltip_unlocked",
+                    default="Switch layout electrical mode between Analog and Digital",
+                )
+            )
+
+    def _refresh_track_mode_controls(self) -> None:
+        self._sync_mode_combo_and_status(self.track_mode_combo, self.track_mode_status_label)
+        self._sync_mode_combo_and_status(
+            self.selection_track_mode_combo,
+            self.selection_track_mode_status_label,
+        )
+
+    def _refresh_selection_track_mode_card(self, part_def: dict[str, Any] | None) -> None:
+        if not is_powerbase_part(part_def):
+            self.selection_track_mode_card.hide()
+            return
+        self._sync_mode_combo_and_status(
+            self.selection_track_mode_combo,
+            self.selection_track_mode_status_label,
+        )
+        self.selection_track_mode_card.show()
+
+    def _on_global_track_mode_changed(self, _index: int) -> None:
+        mode = str(self.track_mode_combo.currentData() or "analog")
+        self.track_mode_change_requested.emit(mode)
+
+    def _on_selection_track_mode_changed(self, _index: int) -> None:
+        mode = str(self.selection_track_mode_combo.currentData() or "analog")
+        self.track_mode_change_requested.emit(mode)
 
     def _on_spinbox_changed(self, value: float) -> None:
         if self._is_updating or not self._engine.selected_piece_ids:

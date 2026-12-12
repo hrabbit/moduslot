@@ -27,6 +27,7 @@ from modules.track_designer.commands import (
     FlipPartCommand,
     PlacePartCommand,
     RotatePartsCommand,
+    SetTrackModeCommand,
     SwapFlowDirectionCommand,
     UpdateIoNodeCommand,
 )
@@ -184,6 +185,12 @@ class TrackDesignerView(BaseView):
         )
         self.properties_widget.select_flow_conflict_requested.connect(
             self._on_select_flow_conflict_requested
+        )
+        self.properties_widget.track_mode_change_requested.connect(
+            self._on_track_mode_change_requested
+        )
+        self.properties_widget.select_mode_conflict_requested.connect(
+            self._on_select_mode_conflict_requested
         )
         self.properties_widget.io_node_updated.connect(self._on_io_node_updated)
         self.properties_widget.io_node_delete_requested.connect(self._on_io_node_delete_requested)
@@ -700,6 +707,23 @@ class TrackDesignerView(BaseView):
     def _on_select_flow_conflict_requested(self) -> None:
         """Select all conflicting directional pieces on the canvas and center on them."""
         state = self._td_engine.evaluate_flow_direction()
+        if not state.conflicting_instance_ids:
+            return
+        self._td_engine.select_pieces(sorted(state.conflicting_instance_ids))
+        bounds = self.canvas.compute_selection_bounds()
+        if bounds is not None and not bounds.isEmpty():
+            self.canvas.centerOn(bounds.center())
+
+    def _on_track_mode_change_requested(self, mode: str) -> None:
+        """Push a reversible ``SetTrackModeCommand`` when track mode is not locked."""
+        state = self._td_engine.evaluate_track_mode()
+        if state.is_locked or state.mode == mode:
+            return
+        self.undo_stack.push(SetTrackModeCommand(self._td_engine, mode))
+
+    def _on_select_mode_conflict_requested(self) -> None:
+        """Select all conflicting analog/digital pieces on the canvas and center on them."""
+        state = self._td_engine.evaluate_track_mode()
         if not state.conflicting_instance_ids:
             return
         self._td_engine.select_pieces(sorted(state.conflicting_instance_ids))

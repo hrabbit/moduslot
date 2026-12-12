@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -16,8 +16,11 @@ from modules.track_designer.models import (
     PlacedPiece,
     TrackCircuitGraph,
     normalize_flow_direction,
+    normalize_track_mode,
 )
 from moduslot.core.config import ConfigManager, get_config_manager
+
+SystemLookupFn = Callable[[str], dict[str, Any] | None]
 
 DEFAULT_TOLERANCE_MODE = "dynamic"
 DEFAULT_SLOP_PER_PIECE_MM = 2.0
@@ -89,6 +92,17 @@ class FlowDirectionState:
 
 
 @dataclass(frozen=True)
+class TrackModeState:
+    """Resolved track electrical mode (``'analog'`` | ``'digital'``), lock, and conflict state."""
+
+    mode: str = "analog"
+    is_locked: bool = False
+    lock_reason: str = "none"
+    has_conflict: bool = False
+    conflicting_instance_ids: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
 class CircuitHealthReport:
     """Structured output of ``CircuitHealthAnalyzer.evaluate``."""
 
@@ -115,6 +129,7 @@ class CircuitHealthReport:
     max_allowed_deflection_deg: float = DEFAULT_SLOP_ANGLE_TOLERANCE_DEG
     matched_terminal_gaps: tuple[MatchedTerminalGap, ...] = ()
     flow_state: FlowDirectionState = field(default_factory=FlowDirectionState)
+    mode_state: TrackModeState = field(default_factory=TrackModeState)
 
 
 @dataclass(frozen=True)
@@ -457,6 +472,86 @@ def evaluate_flow_direction(
         primary_anchor_id=primary_anchor_id if anchor_ids else None,
         anchor_instance_ids=tuple(anchor_ids),
         anchor_directions=anchor_directions,
+    )
+
+
+def classify_part_system_mode(
+    part_def: dict[str, Any] | None,
+    system_def: dict[str, Any] | None = None,
+) -> str:
+    """Classify a part's electrical mode as ``'digital_only'``, ``'analog_only'``, or ``'dual'``."""
+    raw_types: Any = None
+    if isinstance(part_def, dict):
+        raw_types = part_def.get("system_types")
+    if (not isinstance(raw_types, list) or not raw_types) and isinstance(system_def, dict):
+        raw_types = system_def.get("system_types")
+    if not isinstance(raw_types, list) or not raw_types:
+        return "dual"
+
+    normalized = {str(item).strip().lower() for item in raw_types if str(item).strip()}
+    has_digital = "digital" in normalized
+    has_analog = "analog" in normalized or "analogue" in normalized
+    if has_digital and not has_analog:
+        return "digital_only"
+    if has_analog and not has_digital:
+        return "analog_only"
+    return "dual"
+
+
+def evaluate_track_mode(
+    graph: TrackCircuitGraph,
+    lookup: PartLookupFn | None,
+    system_lookup: SystemLookupFn | None = None,
+) -> TrackModeState:
+    """Resolve track electrical mode (analog/digital), auto-locking, and conflicts."""
+    stored_mode = normalize_track_mode(getattr(graph, "track_mode", "analog"))
+    pieces = list(graph.pieces.values())
+    if not pieces:
+        return TrackModeState(mode=stored_mode)
+
+    digital_only_ids: set[str] = set()
+    analog_only_ids: set[str] = set()
+    for piece in pieces:
+        part_def = lookup(piece.part_number) if lookup is not None else None
+        sys_id = ""
+        if isinstance(part_def, dict):
+            sys_id = str(part_def.get("system_id") or piece.system_id or "").strip()
+        elif piece.system_id:
+            sys_id = piece.system_id.strip()
+        system_def = system_lookup(sys_id) if (system_lookup is not None and sys_id) else None
+        classification = classify_part_system_mode(part_def, system_def)
+        if classification == "digital_only":
+            digital_only_ids.add(piece.instance_id)
+        elif classification == "analog_only":
+            analog_only_ids.add(piece.instance_id)
+
+    if digital_only_ids and analog_only_ids:
+        return TrackModeState(
+            mode=stored_mode,
+            is_locked=True,
+            lock_reason="conflict",
+            has_conflict=True,
+            conflicting_instance_ids=frozenset(digital_only_ids | analog_only_ids),
+        )
+    if digital_only_ids:
+        return TrackModeState(
+            mode="digital",
+            is_locked=True,
+            lock_reason="digital_parts",
+            has_conflict=False,
+        )
+    if analog_only_ids:
+        return TrackModeState(
+            mode="analog",
+            is_locked=True,
+            lock_reason="analog_parts",
+            has_conflict=False,
+        )
+    return TrackModeState(
+        mode=stored_mode,
+        is_locked=False,
+        lock_reason="none",
+        has_conflict=False,
     )
 
 
@@ -1132,12 +1227,17 @@ class CircuitHealthAnalyzer:
         circuit_graph: TrackCircuitGraph | Any,
         *,
         part_lookup: PartLookupFn | None = None,
+        system_lookup: SystemLookupFn | None = None,
     ) -> CircuitHealthReport:
         """Evaluate the topological and electrical health of ``circuit_graph``."""
         graph, lookup = _resolve_graph_and_lookup(
             circuit_graph,
             part_lookup if part_lookup is not None else self._part_lookup,
         )
+        resolved_sys_lookup = system_lookup
+        if resolved_sys_lookup is None and hasattr(circuit_graph, "get_system_definition"):
+            resolved_sys_lookup = circuit_graph.get_system_definition
+        mode_state = evaluate_track_mode(graph, lookup, resolved_sys_lookup)
         pieces = graph.all_pieces()
         piece_count = len(pieces)
         if piece_count == 0:
@@ -1156,6 +1256,7 @@ class CircuitHealthAnalyzer:
                 angle_deflection_deg=0.0,
                 lane_lengths_m={},
                 slop_bridge=None,
+                mode_state=mode_state,
             )
 
         flow_state = evaluate_flow_direction(graph, lookup)
@@ -1174,12 +1275,14 @@ class CircuitHealthAnalyzer:
                 powerbase_ids,
                 open_ports,
                 flow_state=flow_state,
+                mode_state=mode_state,
             )
         return self._evaluate_without_powerbase(
             graph,
             lookup,
             open_ports,
             flow_state=flow_state,
+            mode_state=mode_state,
         )
 
     def _evaluate_with_powerbase(
@@ -1190,11 +1293,13 @@ class CircuitHealthAnalyzer:
         all_open_ports: list[OpenPortInfo],
         *,
         flow_state: FlowDirectionState | None = None,
+        mode_state: TrackModeState | None = None,
     ) -> CircuitHealthReport:
         """Evaluate directed reachability rooted at placed Powerbase exit terminals."""
         resolved_flow = (
             flow_state if flow_state is not None else evaluate_flow_direction(graph, lookup)
         )
+        resolved_mode = mode_state if mode_state is not None else evaluate_track_mode(graph, lookup)
         piece_count = len(graph.pieces)
         reach, term_to_port = _select_best_reachability(
             graph,
@@ -1366,6 +1471,7 @@ class CircuitHealthAnalyzer:
             max_allowed_deflection_deg=allowed_angle_deg,
             matched_terminal_gaps=matched_terminal_gaps,
             flow_state=resolved_flow,
+            mode_state=resolved_mode,
         )
 
     def _evaluate_without_powerbase(
@@ -1375,11 +1481,13 @@ class CircuitHealthAnalyzer:
         open_ports: list[OpenPortInfo],
         *,
         flow_state: FlowDirectionState | None = None,
+        mode_state: TrackModeState | None = None,
     ) -> CircuitHealthReport:
         """Evaluate layouts without a placed Powerbase (always flags Missing Powerbase)."""
         resolved_flow = (
             flow_state if flow_state is not None else evaluate_flow_direction(graph, lookup)
         )
+        resolved_mode = mode_state if mode_state is not None else evaluate_track_mode(graph, lookup)
         piece_count = len(graph.pieces)
         all_open_terminals = graph.get_all_open_terminals(lookup) if lookup is not None else []
         best_pair, gap_mm, angle_deg, matched_terminal_gaps = _resolve_primary_gap(
@@ -1457,4 +1565,5 @@ class CircuitHealthAnalyzer:
             if state == CircuitHealthState.CLOSED_CIRCUIT
             else matched_terminal_gaps,
             flow_state=resolved_flow,
+            mode_state=resolved_mode,
         )

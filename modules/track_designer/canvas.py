@@ -65,6 +65,7 @@ from modules.track_designer.gap_indicator import (
 from modules.track_designer.health import (
     CircuitHealthState,
     FlowDirectionState,
+    TrackModeState,
     compute_piece_forward_vector,
 )
 from modules.track_designer.io_marker import IoMarkerItem
@@ -568,6 +569,8 @@ class TrackCanvas(QGraphicsView):
         self._overhanging_piece_ids: set[str] = set()
         self._flow_state: FlowDirectionState = FlowDirectionState()
         self._prev_conflict_ids: frozenset[str] = frozenset()
+        self._mode_state: TrackModeState = TrackModeState()
+        self._prev_mode_conflict_ids: frozenset[str] = frozenset()
 
         # Interactive CAD Ruler / Measurement Tool state
         self._tool_mode: ToolMode = ToolMode.SELECT
@@ -643,6 +646,16 @@ class TrackCanvas(QGraphicsView):
     def conflicting_flow_piece_ids(self) -> frozenset[str]:
         """Return instance IDs currently highlighted for directional conflicts."""
         return self._flow_state.conflicting_instance_ids
+
+    @property
+    def mode_state(self) -> TrackModeState:
+        """Return the latest resolved ``TrackModeState`` for the canvas."""
+        return self._mode_state
+
+    @property
+    def conflicting_mode_piece_ids(self) -> frozenset[str]:
+        """Return instance IDs currently highlighted for analog/digital mode conflicts."""
+        return self._mode_state.conflicting_instance_ids
 
     @property
     def snap_indicator_items(self) -> list[SnapIndicatorItem]:
@@ -1252,26 +1265,40 @@ class TrackCanvas(QGraphicsView):
         self.viewport().update()
 
     def _sync_flow_state(self) -> None:
-        """Refresh flow direction state, piece error tooltips, and conflict repaints."""
+        """Refresh flow/mode state, piece error tooltips, and conflict repaints."""
         from moduslot.core.i18n import get_i18n
 
         i18n = get_i18n()
         self._flow_state = self._engine.evaluate_flow_direction()
-        new_conflicts = self._flow_state.conflicting_instance_ids
-        changed_conflicts = self._prev_conflict_ids ^ new_conflicts
-        self._prev_conflict_ids = new_conflicts
+        self._mode_state = self._engine.evaluate_track_mode()
+        new_flow_conflicts = self._flow_state.conflicting_instance_ids
+        new_mode_conflicts = self._mode_state.conflicting_instance_ids
+        changed_conflicts = (self._prev_conflict_ids ^ new_flow_conflicts) | (
+            self._prev_mode_conflict_ids ^ new_mode_conflicts
+        )
+        self._prev_conflict_ids = new_flow_conflicts
+        self._prev_mode_conflict_ids = new_mode_conflicts
 
         conflict_tip = i18n.t(
             "track_designer.flow.conflict_tooltip",
             default="Conflicting flow direction with other directional parts",
+        )
+        mode_conflict_tip = i18n.t(
+            "track_designer.mode.conflict_tooltip",
+            default="Incompatible analog and digital-only track parts on the same layout",
         )
         locked_tip = i18n.t(
             "track_designer.flow.locked_tooltip",
             default="Flow direction locked by directional track pieces",
         )
         for iid, item in self._piece_items.items():
-            if iid in new_conflicts:
-                item.setToolTip(conflict_tip)
+            tips: list[str] = []
+            if iid in new_flow_conflicts:
+                tips.append(conflict_tip)
+            if iid in new_mode_conflicts:
+                tips.append(mode_conflict_tip)
+            if tips:
+                item.setToolTip("\n".join(tips))
             elif iid in self._flow_state.anchor_instance_ids and self._flow_state.is_locked:
                 item.setToolTip(locked_tip)
             else:
@@ -1623,8 +1650,11 @@ class TrackCanvas(QGraphicsView):
             painter.setPen(QPen(QColor("#EF4444"), 4.5))
             painter.drawPolygon(poly)
 
-        # Directional conflict error highlight
-        if instance_id in self._flow_state.conflicting_instance_ids:
+        # Directional or analog/digital mode conflict error highlight
+        if (
+            instance_id in self._flow_state.conflicting_instance_ids
+            or instance_id in self._mode_state.conflicting_instance_ids
+        ):
             danger = QColor(tokens.get("accent_danger", "#EF4444"))
             err_fill = QColor(danger)
             err_fill.setAlpha(105)

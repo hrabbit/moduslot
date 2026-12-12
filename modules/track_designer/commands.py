@@ -284,3 +284,16 @@ class SwapFlowDirectionCommand(_TrackSnapshotCommand):
     @override
     def _apply_initial(self) -> None:
         self._engine.swap_flow_direction()
+
+
+class SetTrackModeCommand(_TrackSnapshotCommand):
+    """Switch the layout's electrical track mode between analog and digital."""
+
+    def __init__(self, engine: TrackDesignerEngine, mode: str) -> None:
+        normalized = "digital" if str(mode).strip().lower() == "digital" else "analog"
+        super().__init__(engine, f"Set Track Mode ({normalized.title()})")
+        self._mode = normalized
+
+    @override
+    def _apply_initial(self) -> None:
+        self._engine.set_track_mode(self._mode)

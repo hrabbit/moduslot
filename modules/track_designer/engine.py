@@ -16,7 +16,9 @@ from modules.track_designer.health import (
     CircuitHealthAnalyzer,
     CircuitHealthReport,
     FlowDirectionState,
+    TrackModeState,
     evaluate_flow_direction,
+    evaluate_track_mode,
 )
 from modules.track_designer.models import (
     IoNode,
@@ -28,6 +30,7 @@ from modules.track_designer.models import (
     compute_mated_transform,
     io_direction_for_role,
     normalize_flow_direction,
+    normalize_track_mode,
 )
 from modules.track_designer.placement import (
     compute_strict_port_mating,
@@ -1155,13 +1158,44 @@ class TrackDesignerEngine(BaseEngine):
         self.circuit_changed.emit()
         return True
 
+    def evaluate_track_mode(self) -> TrackModeState:
+        """Compute track electrical mode state and auto-sync when locked cleanly."""
+        self._graph.part_lookup = self.get_part_definition
+        state = evaluate_track_mode(
+            self._graph,
+            self.get_part_definition,
+            self.get_system_definition,
+        )
+        if state.is_locked and not state.has_conflict and self._graph.track_mode != state.mode:
+            self._graph.track_mode = normalize_track_mode(state.mode)
+        return state
+
+    @property
+    def track_mode(self) -> str:
+        """Return the active resolved track mode (``'analog'`` or ``'digital'``)."""
+        return self.evaluate_track_mode().mode
+
+    def set_track_mode(self, mode: str) -> bool:
+        """Set the layout track mode when not locked by mode-restricted parts."""
+        state = self.evaluate_track_mode()
+        if state.is_locked:
+            return False
+        normalized = normalize_track_mode(mode)
+        if self._graph.track_mode == normalized:
+            return True
+        self._graph.track_mode = normalized
+        self.circuit_changed.emit()
+        return True
+
     def evaluate_circuit_health(self) -> CircuitHealthReport:
         """Evaluate circuit closure, slop-tolerance bridging, and lane continuity."""
         self._graph.part_lookup = self.get_part_definition
         self.evaluate_flow_direction()
+        self.evaluate_track_mode()
         return self._health_analyzer.evaluate(
             self._graph,
             part_lookup=self.get_part_definition,
+            system_lookup=self.get_system_definition,
         )
 
     def evaluate_power_distribution(self) -> PowerSimulationResult:
@@ -1247,6 +1281,11 @@ class TrackDesignerEngine(BaseEngine):
             "flow_has_conflict": report.flow_state.has_conflict,
             "flow_source": report.flow_state.source,
             "flow_conflicting_ids": sorted(report.flow_state.conflicting_instance_ids),
+            "track_mode": report.mode_state.mode,
+            "track_mode_locked": report.mode_state.is_locked,
+            "track_mode_lock_reason": report.mode_state.lock_reason,
+            "track_mode_has_conflict": report.mode_state.has_conflict,
+            "track_mode_conflicting_ids": sorted(report.mode_state.conflicting_instance_ids),
         }
 
     def capture_snapshot(self) -> dict[str, Any]:

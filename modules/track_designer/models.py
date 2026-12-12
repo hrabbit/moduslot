@@ -8,7 +8,7 @@ import uuid
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from PySide6.QtCore import QPointF
 
@@ -37,6 +37,11 @@ def io_direction_for_role(role: str) -> str:
 def normalize_flow_direction(value: object) -> str:
     """Normalize a track flow direction value to ``'forward'`` or ``'reverse'``."""
     return "reverse" if str(value or "").strip().lower() == "reverse" else "forward"
+
+
+def normalize_track_mode(value: object) -> Literal["analog", "digital"]:
+    """Normalize a track electrical mode value to ``'analog'`` or ``'digital'``."""
+    return "digital" if str(value or "").strip().lower() == "digital" else "analog"
 
 
 @dataclass
@@ -311,6 +316,7 @@ class TrackCircuitGraph:
         self.space_underlay_path: str | None = None
         self.part_lookup: PartLookupFn | None = None
         self.flow_direction: str = "forward"
+        self.track_mode: Literal["analog", "digital"] = "analog"
 
     def next_io_node_id(self) -> str:
         """Generate a unique sequential I/O node identifier (``io_1``, ``io_2``, ...)."""
@@ -686,6 +692,7 @@ class TrackCircuitGraph:
             "schema_version": "1.0",
             "metadata": {
                 "flow_direction": normalize_flow_direction(self.flow_direction),
+                "track_mode": normalize_track_mode(self.track_mode),
             },
             "space_underlay_path": self.space_underlay_path,
             "pieces": [piece.to_dict() for piece in self._pieces.values()],
@@ -701,6 +708,10 @@ class TrackCircuitGraph:
             graph.flow_direction = normalize_flow_direction(raw_metadata.get("flow_direction"))
         else:
             graph.flow_direction = normalize_flow_direction(data.get("flow_direction", "forward"))
+        if isinstance(raw_metadata, dict) and "track_mode" in raw_metadata:
+            graph.track_mode = normalize_track_mode(raw_metadata.get("track_mode"))
+        else:
+            graph.track_mode = normalize_track_mode(data.get("track_mode", "analog"))
         raw_underlay = data.get("space_underlay_path")
         if isinstance(raw_underlay, str) and raw_underlay.strip():
             graph.space_underlay_path = raw_underlay.strip()

@@ -30,6 +30,7 @@ The **Track Designer** (`track_designer`) persists interactive circuit layouts a
     "units": "mm",
     "description": "Custom digital slot car layout",
     "flow_direction": "forward",
+    "track_mode": "analog",
     "active_space_file": "/home/user/.moduslot/documents/spaces/Basement_Slot_Room.json"
   },
   "placed_pieces": [
@@ -87,6 +88,7 @@ The **Track Designer** (`track_designer`) persists interactive circuit layouts a
 | `metadata.units` | `string` | No | Coordinate units (`"mm"`). |
 | `metadata.description` | `string` | No | Optional user notes. |
 | `metadata.flow_direction` | `string` | No | Active track flow direction (`"forward"` or `"reverse"`, default `"forward"`) relative to the primary start-grid / powerbase anchor. Automatically locked when directional track pieces are present. |
+| `metadata.track_mode` | `string` | No | Active track electrical mode (`"analog"` or `"digital"`, default `"analog"`). Automatically switches and locks to `"digital"` when digital-only parts are placed, or `"analog"` when analog-only parts are placed; remains user-toggleable with dual-mode powerbases such as `C8435`. |
 | `metadata.active_space_file` | `string \| null` | No | Path to a Space document (`~/.moduslot/documents/spaces/*.json`) for boundary collision overlays. |
 
 ### 3.2 `placed_pieces`

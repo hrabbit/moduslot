@@ -72,5 +72,17 @@
   "track_designer.flow.conflict_tooltip": "Conflicting flow direction with other directional parts",
   "track_designer.flow.conflict_banner": "Directional conflict detected. Flip, rotate, or remove contradicting directional parts.",
   "track_designer.flow.inspect_conflict": "Inspect Conflict",
-  "track_designer.flow.inspect_conflict_tooltip": "Select conflicting directional track pieces on the canvas"
+  "track_designer.flow.inspect_conflict_tooltip": "Select conflicting directional track pieces on the canvas",
+  "track_designer.mode.header": "TRACK MODE",
+  "track_designer.mode.analog": "Analog",
+  "track_designer.mode.digital": "Digital",
+  "track_designer.mode.tooltip_unlocked": "Switch layout electrical mode between Analog and Digital",
+  "track_designer.mode.tooltip_conflict": "Resolve analog/digital part conflict before changing track mode",
+  "track_designer.mode.status_locked_digital": "Locked to Digital: digital-only parts are installed on the track",
+  "track_designer.mode.status_locked_analog": "Locked to Analog: analog-only parts are installed on the track",
+  "track_designer.mode.status_conflict": "Conflict: analog-only and digital-only parts cannot be mixed",
+  "track_designer.mode.conflict_tooltip": "Incompatible analog and digital-only track parts on the same layout",
+  "track_designer.mode.conflict_banner": "Analog/Digital conflict detected. Remove incompatible analog-only or digital-only parts.",
+  "track_designer.mode.inspect_conflict": "Inspect Mode Conflict",
+  "track_designer.mode.inspect_conflict_tooltip": "Select incompatible analog and digital track pieces on the canvas"
 }
