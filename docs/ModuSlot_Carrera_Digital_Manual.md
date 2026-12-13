@@ -14,6 +14,10 @@ Downstream modules (such as `moduslot-race`, `track_designer`, and `iosimulator`
 ## 1. Module Architecture & Lifecycle
 
 * **Headless Service**: `get_view()` returns `None`; no left-sidebar tab is created. Configuration lives in **`Preferences -> Carrera Digital`** (`CarreraPreferencesWidget`) and the global status bar pill (`CarreraStatusBarWidget`).
+* **Transport & Multi-Device Discovery**:
+  * Uses `carreralib.ControlUnit(device_path)` for both USB Serial and Carrera AppConnect® Bluetooth LE connections (`carreralib` wraps `bleak` to handle `$`-terminated AppConnect® BLE framing and `BleakThread` asyncio isolation across Linux BlueZ, Windows WinRT, and macOS CoreBluetooth).
+  * `CarreraScanDialog` discovers **all** nearby AppConnect® Control Units via `bleak.BleakScanner.discover()` (matching `device.name == "Control_Unit"` or GATT Service UUID `39df7777-b1b4-b90b-57f1-7144ae4e4a6a`) alongside USB serial ports, deduplicating case-insensitively and excluding already-configured paths.
+  * **Pairing Guidance**: Leave the AppConnect® Bluetooth dongle **unpaired** in Windows/Linux OS Bluetooth settings before scanning; manually pairing it at the OS level can prevent `bleak` from opening a direct BLE GATT connection.
 * **Database**: Isolated SQLite database at `~/.moduslot/data/carrera_digital.db` (`configured_carrera_devices` table tracking `id`, `name`, `device_path`, `transport_type`, `firmware_version`, `enabled`, `is_virtual`, `last_connected_at`).
 * **Reactive MQTT Dependency**:
   * Subscribes to `EventBus.mqtt_status_changed(str)`.

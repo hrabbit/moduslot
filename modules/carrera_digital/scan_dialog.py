@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from collections.abc import Callable
-from typing import override
+from typing import Any, override
 
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (
@@ -23,9 +25,130 @@ from modules.carrera_digital.service import scan_carrera_devices
 from modules.carrera_digital.storage import infer_transport_type
 from moduslot.core.i18n import get_i18n
 
+_logger = logging.getLogger("moduslot.modules.carrera_digital")
+
+APPCONNECT_DEVICE_NAME = "Control_Unit"
+APPCONNECT_SERVICE_UUID = "39df7777-b1b4-b90b-57f1-7144ae4e4a6a"
+
+
+def _extract_service_uuids(device: Any, adv_data: Any = None) -> set[str]:
+    """Collect advertised BLE service UUIDs from a bleak device/advertisement pair."""
+    uuids: set[str] = set()
+    if adv_data is not None:
+        raw_adv = getattr(adv_data, "service_uuids", None) or []
+        uuids.update(str(u).strip().lower() for u in raw_adv if u)
+
+    metadata = getattr(device, "metadata", None)
+    if isinstance(metadata, dict):
+        raw_meta = metadata.get("uuids") or []
+        uuids.update(str(u).strip().lower() for u in raw_meta if u)
+
+    raw_direct = getattr(device, "service_uuids", None) or []
+    uuids.update(str(u).strip().lower() for u in raw_direct if u)
+    return uuids
+
+
+def _is_appconnect_ble_device(device: Any, adv_data: Any = None) -> bool:
+    """Return True if a discovered BLE device is a Carrera AppConnect Control Unit."""
+    name = getattr(device, "name", None)
+    if isinstance(name, str) and name.strip() == APPCONNECT_DEVICE_NAME:
+        return True
+    return APPCONNECT_SERVICE_UUID in _extract_service_uuids(device, adv_data)
+
+
+def discover_ble_control_units(timeout: float = 5.0) -> list[tuple[str, str]]:
+    """Discover all nearby Carrera AppConnect BLE Control Units via ``bleak``."""
+    try:
+        from bleak import BleakScanner
+    except ImportError:
+        return []
+
+    try:
+        discovered = asyncio.run(BleakScanner.discover(timeout=timeout))
+    except Exception as exc:
+        _logger.debug("Carrera BLE discovery unavailable or failed: %s", exc)
+        return []
+
+    results: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    items: list[tuple[Any, Any]]
+    if isinstance(discovered, dict):
+        items = [
+            (val[0], val[1]) if isinstance(val, tuple) and len(val) >= 2 else (val, None)
+            for val in discovered.values()
+        ]
+    else:
+        items = [(dev, None) for dev in (discovered or [])]
+
+    for device, adv_data in items:
+        if not _is_appconnect_ble_device(device, adv_data):
+            continue
+        address = str(getattr(device, "address", "") or "").strip()
+        if not address:
+            continue
+        key = address.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        results.append((address, "bluetooth"))
+
+    return results
+
+
+def discover_serial_control_units() -> list[tuple[str, str]]:
+    """Discover available USB serial ports via ``carreralib`` or ``pyserial``."""
+    results: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    for path, transport in scan_carrera_devices():
+        if transport != "serial":
+            continue
+        cleaned = path.strip()
+        key = cleaned.lower()
+        if cleaned and key not in seen:
+            seen.add(key)
+            results.append((cleaned, "serial"))
+
+    if not results:
+        try:
+            from serial.tools import list_ports
+        except ImportError:
+            return results
+        try:
+            for port in list_ports.comports():
+                device = str(getattr(port, "device", "") or "").strip()
+                hwid = str(getattr(port, "hwid", "") or "").strip().lower()
+                if not device or hwid == "n/a":
+                    continue
+                key = device.lower()
+                if key not in seen:
+                    seen.add(key)
+                    results.append((device, "serial"))
+        except Exception as exc:
+            _logger.debug("Serial port enumeration failed: %s", exc)
+
+    return results
+
+
+def discover_carrera_devices(ble_timeout: float = 5.0) -> list[tuple[str, str]]:
+    """Combine USB serial discovery and multi-device ``bleak`` AppConnect BLE discovery."""
+    combined: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for path, transport in [
+        *discover_serial_control_units(),
+        *discover_ble_control_units(timeout=ble_timeout),
+    ]:
+        cleaned = path.strip()
+        key = cleaned.lower()
+        if cleaned and key not in seen:
+            seen.add(key)
+            combined.append((cleaned, transport))
+    return combined
+
 
 class _CarreraScanWorker(QThread):
-    """Background worker executing ``carreralib.connection.scan()`` off the UI thread."""
+    """Background worker executing serial + multi-device BLE discovery off the UI thread."""
 
     scan_finished = Signal(list)
 
@@ -65,7 +188,7 @@ class CarreraScanDialog(QDialog):
         self.resize(480, 380)
 
         self._existing_paths: set[str] = {p.strip().lower() for p in (existing_paths or set())}
-        self._scan_fn = scan_fn if scan_fn is not None else scan_carrera_devices
+        self._scan_fn = scan_fn if scan_fn is not None else discover_carrera_devices
         self._worker: _CarreraScanWorker | None = None
 
         self.selected_device_path: str | None = None
@@ -103,6 +226,21 @@ class CarreraScanDialog(QDialog):
         self.device_list.setObjectName("list_carrera_scanned_devices")
         self.device_list.itemSelectionChanged.connect(self._on_selection_changed)
         layout.addWidget(self.device_list, 1)
+
+        self.pairing_hint_label = QLabel(
+            i18n.t(
+                "carrera_digital.ble_pairing_hint",
+                default=(
+                    "Tip: Carrera AppConnect® uses Bluetooth LE directly — do not manually pair "
+                    "it in OS Bluetooth settings before scanning."
+                ),
+            ),
+            self,
+        )
+        self.pairing_hint_label.setObjectName("label_carrera_ble_pairing_hint")
+        self.pairing_hint_label.setWordWrap(True)
+        self.pairing_hint_label.setStyleSheet("color: #9CA3AF; font-size: 11px;")
+        layout.addWidget(self.pairing_hint_label)
 
         form = QFormLayout()
         self.manual_path_edit = QLineEdit(self)
@@ -175,12 +313,16 @@ class CarreraScanDialog(QDialog):
         self.btn_scan.setEnabled(True)
         self.device_list.clear()
         added = 0
+        seen: set[str] = set()
         for path, transport in results:
-            if path.strip().lower() in self._existing_paths:
+            cleaned = path.strip()
+            key = cleaned.lower()
+            if not cleaned or key in seen or key in self._existing_paths:
                 continue
+            seen.add(key)
             tag = "[BLE]" if transport == "bluetooth" else "[USB]"
-            item = QListWidgetItem(f"{tag} {path}")
-            item.setData(Qt.ItemDataRole.UserRole, (path, transport))
+            item = QListWidgetItem(f"{tag} {cleaned}")
+            item.setData(Qt.ItemDataRole.UserRole, (cleaned, transport))
             self.device_list.addItem(item)
             added += 1
 

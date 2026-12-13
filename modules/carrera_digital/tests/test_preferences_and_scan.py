@@ -257,3 +257,125 @@ def test_status_bar_widget_toggle_and_context_menu(qtbot: QtBot, tmp_path: Path)
         mod.teardown()
         db_mgr.close_all()
         paths.set_runtime_root(None)
+
+
+def test_multi_device_bleak_discovery_filtering_and_exclusion(
+    qtbot: QtBot, monkeypatch: Any
+) -> None:
+    """CarreraScanDialog discovers all unconfigured AppConnect BLE devices alongside serial."""
+    import sys
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import Qt
+
+    from modules.carrera_digital.scan_dialog import (
+        APPCONNECT_SERVICE_UUID,
+        discover_carrera_devices,
+    )
+
+    ble_devices = [
+        SimpleNamespace(name="Control_Unit", address="C6:34:FA:1D:1D:5D", metadata={"uuids": []}),
+        SimpleNamespace(
+            name="AppConnect_Track2",
+            address="AA:BB:CC:DD:EE:02",
+            metadata={"uuids": [APPCONNECT_SERVICE_UUID.upper()]},
+        ),
+        SimpleNamespace(name="Control_Unit", address="11:22:33:44:55:66", metadata={"uuids": []}),
+        SimpleNamespace(name="SomeOtherBLE", address="99:88:77:66:55:44", metadata={"uuids": []}),
+        SimpleNamespace(name="Control_Unit", address="", metadata={"uuids": []}),
+    ]
+
+    class _FakeBleakScanner:
+        @staticmethod
+        async def discover(timeout: float = 5.0) -> list[Any]:
+            assert timeout > 0
+            return ble_devices
+
+    monkeypatch.setitem(sys.modules, "bleak", SimpleNamespace(BleakScanner=_FakeBleakScanner))
+    # carreralib returns a USB serial port plus a duplicate BLE MAC (which is filtered out)
+    monkeypatch.setattr(
+        "modules.carrera_digital.scan_dialog.scan_carrera_devices",
+        lambda: [("/dev/ttyUSB0", "serial"), ("C6:34:FA:1D:1D:5D", "bluetooth")],
+    )
+
+    combined = discover_carrera_devices(ble_timeout=1.0)
+    assert combined == [
+        ("/dev/ttyUSB0", "serial"),
+        ("C6:34:FA:1D:1D:5D", "bluetooth"),
+        ("AA:BB:CC:DD:EE:02", "bluetooth"),
+        ("11:22:33:44:55:66", "bluetooth"),
+    ]
+
+    # Dialog excludes already-configured MAC (case-insensitively) and tags BLE/USB entries
+    dlg = CarreraScanDialog(existing_paths={"11:22:33:44:55:66".lower()})
+    qtbot.addWidget(dlg)
+    assert "Bluetooth LE" in dlg.pairing_hint_label.text()
+    assert "pair" in dlg.pairing_hint_label.text().lower()
+
+    dlg.start_scan()
+    qtbot.waitUntil(lambda: dlg.btn_scan.isEnabled(), timeout=3000)
+
+    items = [dlg.device_list.item(i) for i in range(dlg.device_list.count())]
+    texts = [item.text() for item in items if item is not None]
+    roles = [item.data(Qt.ItemDataRole.UserRole) for item in items if item is not None]
+
+    assert texts == [
+        "[USB] /dev/ttyUSB0",
+        "[BLE] C6:34:FA:1D:1D:5D",
+        "[BLE] AA:BB:CC:DD:EE:02",
+    ]
+    assert roles == [
+        ("/dev/ttyUSB0", "serial"),
+        ("C6:34:FA:1D:1D:5D", "bluetooth"),
+        ("AA:BB:CC:DD:EE:02", "bluetooth"),
+    ]
+    assert all("99:88:77:66:55:44" not in t for t in texts)
+    assert all("11:22:33:44:55:66" not in t for t in texts)
+
+
+def test_bleak_error_fallback_keeps_serial_and_virtual_working(
+    qtbot: QtBot, monkeypatch: Any
+) -> None:
+    """BleakError / missing Bluetooth falls back cleanly to serial ports and Add Virtual CU."""
+    import sys
+    from types import SimpleNamespace
+
+    class _FakeBleakError(RuntimeError):
+        pass
+
+    class _FailingBleakScanner:
+        @staticmethod
+        async def discover(timeout: float = 5.0) -> list[Any]:
+            raise _FakeBleakError(f"Bluetooth adapter unavailable (timeout={timeout})")
+
+    monkeypatch.setitem(sys.modules, "bleak", SimpleNamespace(BleakScanner=_FailingBleakScanner))
+    # Simulate carreralib returning nothing and serial.tools.list_ports finding COM4
+    monkeypatch.setattr("modules.carrera_digital.scan_dialog.scan_carrera_devices", list)
+    fake_list_ports = SimpleNamespace(
+        comports=lambda: [
+            SimpleNamespace(device="COM4", hwid="USB VID:PID=0403:6001"),
+            SimpleNamespace(device="/dev/ttyS0", hwid="n/a"),
+        ]
+    )
+    monkeypatch.setitem(sys.modules, "serial", SimpleNamespace(tools=SimpleNamespace()))
+    monkeypatch.setitem(sys.modules, "serial.tools", SimpleNamespace(list_ports=fake_list_ports))
+    monkeypatch.setitem(sys.modules, "serial.tools.list_ports", fake_list_ports)
+
+    from modules.carrera_digital.scan_dialog import discover_carrera_devices
+
+    assert discover_carrera_devices(ble_timeout=1.0) == [("COM4", "serial")]
+
+    dlg = CarreraScanDialog()
+    qtbot.addWidget(dlg)
+    dlg.start_scan()
+    qtbot.waitUntil(lambda: dlg.btn_scan.isEnabled(), timeout=3000)
+
+    assert dlg.device_list.count() == 1
+    item = dlg.device_list.item(0)
+    assert item is not None
+    assert item.text() == "[USB] COM4"
+
+    # + Add Virtual CU remains usable even when BLE fails
+    dlg.btn_add_virtual.click()
+    assert dlg.selected_virtual is True
+    assert dlg.selected_transport == "virtual"

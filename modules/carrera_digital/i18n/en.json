@@ -24,6 +24,7 @@
   "carrera_digital.scan.add_selected": "Add Selected",
   "carrera_digital.scan.add_manual": "Add Manual",
   "carrera_digital.scan.add_virtual": "+ Add Virtual CU",
+  "carrera_digital.ble_pairing_hint": "Tip: Carrera AppConnect® uses Bluetooth LE directly — do not manually pair it in OS Bluetooth settings before scanning.",
   "carrera_digital.status_bar.label": "Carrera Digital",
   "carrera_digital.status_bar.start": "Start Service",
   "carrera_digital.status_bar.stop": "Stop Service",
