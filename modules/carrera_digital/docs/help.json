@@ -1,0 +1,22 @@
+{
+  "topics": [
+    {
+      "id": "overview",
+      "title": "Carrera Digital Overview",
+      "file": "help/overview.md",
+      "category": "Carrera Digital",
+      "order": 10,
+      "keywords": [
+        "carrera",
+        "digital",
+        "control unit",
+        "appconnect",
+        "usb",
+        "serial",
+        "bluetooth",
+        "virtual cu",
+        "position tower"
+      ]
+    }
+  ]
+}

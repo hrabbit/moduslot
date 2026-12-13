@@ -282,6 +282,7 @@ def test_modules_tab_auto_populates_bundled_modules_and_persists_toggle(
     ordered_ids = tab.get_ordered_module_ids()
     assert "dashboard" not in ordered_ids
     assert set(ordered_ids) == {
+        "carrera_digital",
         "esp32_relay",
         "inventory",
         "iosimulator",
@@ -904,7 +905,7 @@ def test_modules_tab_item_geometry(
     list_widget = dialog.modules_tab.module_list
     assert list_widget.uniformItemSizes() is True
     assert list_widget.spacing() == 2
-    assert list_widget.count() == 8
+    assert list_widget.count() == 9
     assert list_widget.item(0).sizeHint().height() >= 28
     assert list_widget.visualItemRect(list_widget.item(0)).height() >= 28
 

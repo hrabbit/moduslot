@@ -12,6 +12,7 @@ dependencies = [
     "paho-mqtt>=1.6.1",
     "platformdirs>=4.0.0",
     "bleak>=0.21.0",
+    "carreralib>=0.3.0",
 ]
 
 [project.optional-dependencies]
