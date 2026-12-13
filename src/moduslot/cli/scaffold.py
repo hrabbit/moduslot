@@ -62,14 +62,23 @@ def _repo_docs_dir() -> Path:
     return Path(__file__).resolve().parents[3] / "docs"
 
 
+SDK_DOC_FILENAMES: tuple[str, ...] = (
+    "ModuSlot_Module_Developer_Handbook.md",
+    "ModuSlot_Third_Party_Module_SDK_Scaffold_Guide.md",
+    "ModuSlot_IO_Discovery_Contract.md",
+)
+
+
 def _copy_reference_docs(docs_dir: Path) -> list[str]:
-    """Copy SDK markdown docs from root ``docs/`` first, falling back to package resources."""
+    """Copy allowlisted SDK markdown docs from root ``docs/`` first, with resource fallback."""
     docs_dir.mkdir(parents=True, exist_ok=True)
     copied: list[str] = []
+    allowed = set(SDK_DOC_FILENAMES)
 
     repo_docs = _repo_docs_dir()
     if repo_docs.is_dir():
-        for md_file in sorted(repo_docs.glob("*.md")):
+        for doc_name in sorted(SDK_DOC_FILENAMES):
+            md_file = repo_docs / doc_name
             if md_file.is_file():
                 shutil.copy2(md_file, docs_dir / md_file.name)
                 copied.append(md_file.name)
@@ -81,7 +90,7 @@ def _copy_reference_docs(docs_dir: Path) -> list[str]:
                 (
                     entry
                     for entry in pkg_docs.iterdir()
-                    if entry.is_file() and entry.name.endswith(".md")
+                    if entry.is_file() and entry.name in allowed
                 ),
                 key=lambda item: item.name,
             )

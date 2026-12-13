@@ -171,3 +171,5 @@ def test_sync_wiki_stages_real_repository_docs_cleanly(tmp_path: Path) -> None:
     assert (out_dir / "Third-Party-Module-SDK-Scaffold-Guide.md").is_file()
     assert (out_dir / "IO-Discovery-Contract.md").is_file()
     assert (out_dir / "Help-Getting-Started.md").is_file()
+    assert (out_dir / "Carrera-Digital-Manual.md").is_file()
+    assert (out_dir / "Scalextric-ARC-PRO-Manual.md").is_file()

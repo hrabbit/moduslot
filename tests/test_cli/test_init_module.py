@@ -114,6 +114,12 @@ def test_scaffold_generates_complete_workspace_and_bundled_docs(
     ):
         ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
 
+    # Strictly ONLY the 3 allowlisted host SDK docs are copied into <target_dir>/docs/
+    assert sorted(p.name for p in (target / "docs").iterdir()) == sorted(
+        scaffold_mod.SDK_DOC_FILENAMES
+    )
+    assert not (target / "docs" / "ModuSlot_Carrera_Digital_Manual.md").exists()
+    assert not (target / "docs" / "ModuSlot_Scalextric_ARC_PRO_Manual.md").exists()
     # Core workbench help files must NOT leak into scaffolded <target_dir>/docs/
     assert not (target / "docs" / "help").exists()
     assert not (target / "docs" / "01_getting_started.md").exists()
@@ -149,13 +155,15 @@ def test_docs_fallback_to_package_resources_and_empty_stub(
     wheel_docs = tmp_path / "wheel_docs"
     wheel_docs.mkdir()
     (wheel_docs / HANDBOOK_DOC).write_text("# Wheel Handbook\n", encoding="utf-8")
+    (wheel_docs / "ModuSlot_Carrera_Digital_Manual.md").write_text("# Manual\n", encoding="utf-8")
     (wheel_docs / "help").mkdir()
     (wheel_docs / "help" / "01_getting_started.md").write_text("# Core Help\n", encoding="utf-8")
 
     monkeypatch.setattr(scaffold_mod, "_repo_docs_dir", lambda: missing_repo_docs)
     with patch("moduslot.cli.scaffold.importlib.resources.files", return_value=wheel_docs):
         target_fallback = scaffold_module("fallback_mod", target_dir=tmp_path / "fallback")
-    assert (target_fallback / "docs" / HANDBOOK_DOC).is_file()
+    assert sorted(p.name for p in (target_fallback / "docs").iterdir()) == [HANDBOOK_DOC]
+    assert not (target_fallback / "docs" / "ModuSlot_Carrera_Digital_Manual.md").exists()
     assert not (target_fallback / "docs" / "help").exists()
     assert not (target_fallback / "docs" / "01_getting_started.md").exists()
 
