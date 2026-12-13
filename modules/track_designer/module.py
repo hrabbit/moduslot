@@ -458,6 +458,8 @@ class TrackDesignerModule(BaseModule):
     @override
     def get_dashboard_widget(self) -> QWidget | None:
         """Return a summary card displaying saved track count and quick launch."""
+        if not self.is_dashboard_widget_visible():
+            return None
         saved_count = (
             len(self._engine.list_saved_tracks())
             if isinstance(self._engine, TrackDesignerEngine)
@@ -483,6 +485,7 @@ class TrackDesignerModule(BaseModule):
         return TrackDesignerPreferencesWidget(
             engine=engine,
             config_manager=config_manager,
+            event_bus=self._event_bus,
             parent=parent,
         )
 

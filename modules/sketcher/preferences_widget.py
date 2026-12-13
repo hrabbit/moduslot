@@ -23,6 +23,7 @@ from modules.sketcher.config import DEFAULT_SKETCHER_CONFIG
 from modules.sketcher.solver import STRATEGY_CONTINUOUS, STRATEGY_SECTIONAL
 from moduslot.core.config import ConfigManager, get_config_manager
 from moduslot.services.event_bus import EventBus, get_event_bus
+from moduslot.ui.preferences.dashboard_section import DashboardWidgetPreferencesSection
 
 
 class SketcherSettingsForm(QWidget):
@@ -456,6 +457,15 @@ class SketcherPreferencesWidget(QWidget):
         scroll.setWidget(self.form)
         outer.addWidget(scroll, 1)
 
+        self.dashboard_section = DashboardWidgetPreferencesSection(
+            "sketcher",
+            config_manager=config_manager,
+            event_bus=event_bus,
+            parent=self,
+        )
+        self.show_dashboard_checkbox = self.dashboard_section.show_dashboard_checkbox
+        outer.addWidget(self.dashboard_section)
+
         # Expose direct control aliases for backwards compatibility with existing callers/tests
         self.grid_visible_checkbox = self.form.grid_visible_checkbox
         self.grid_spacing_spin = self.form.grid_spacing_spin
@@ -479,10 +489,13 @@ class SketcherPreferencesWidget(QWidget):
     def load_settings(self) -> None:
         """Populate widgets from ``ConfigManager``."""
         self.form.load_settings()
+        self.dashboard_section.load_settings()
 
     def save_settings(self) -> dict[str, Any]:
         """Persist current widget values to ``ConfigManager``."""
-        return self.form.save_settings()
+        values = self.form.save_settings()
+        self.dashboard_section.save_settings()
+        return values
 
     def reset_to_defaults(self) -> dict[str, Any]:
         """Restore all Sketcher preferences to defaults."""

@@ -26,6 +26,8 @@ from modules.track_designer.health import (
     calculate_allowed_gap_mm,
 )
 from moduslot.core.config import ConfigManager, get_config_manager
+from moduslot.services.event_bus import EventBus
+from moduslot.ui.preferences.dashboard_section import DashboardWidgetPreferencesSection
 
 DEFAULT_PREVIEW_PIECE_COUNT = 14
 
@@ -39,12 +41,14 @@ class TrackDesignerPreferencesWidget(QWidget):
         self,
         engine: TrackDesignerEngine | None = None,
         config_manager: ConfigManager | None = None,
+        event_bus: EventBus | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("TrackDesignerPreferencesWidget")
         self._engine = engine
         self._config_manager = config_manager
+        self._event_bus = event_bus
         self._min_gap_floor_mm: float = DEFAULT_MIN_GAP_FLOOR_MM
         self._preview_piece_count: int = self._initial_preview_piece_count()
 
@@ -96,6 +100,15 @@ class TrackDesignerPreferencesWidget(QWidget):
         form.addRow("Calculation:", self.feedback_label)
 
         root.addWidget(tolerance_group)
+
+        self.dashboard_section = DashboardWidgetPreferencesSection(
+            "track_designer",
+            config_manager=config_manager,
+            event_bus=event_bus,
+            parent=self,
+        )
+        self.show_dashboard_checkbox = self.dashboard_section.show_dashboard_checkbox
+        root.addWidget(self.dashboard_section)
         root.addStretch(1)
 
         self.tolerance_mode_combo.currentIndexChanged.connect(self._on_controls_changed)
@@ -195,6 +208,7 @@ class TrackDesignerPreferencesWidget(QWidget):
                 widget.blockSignals(False)
 
         self._on_controls_changed()
+        self.dashboard_section.load_settings()
 
     def save_settings(self) -> None:
         """Persist tolerance settings into ``ConfigManager`` and notify the analyzer."""
@@ -211,6 +225,7 @@ class TrackDesignerPreferencesWidget(QWidget):
 
         cfg.set_section("track_designer", section)
         cfg.save_config(cfg.get_all())
+        self.dashboard_section.save_settings()
 
         if self._engine is not None:
             self._engine.reload_tolerance_settings()

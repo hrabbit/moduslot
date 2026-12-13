@@ -211,6 +211,8 @@ class SketcherModule(BaseModule):
 
     @override
     def get_dashboard_widget(self) -> QWidget | None:
+        if not self.is_dashboard_widget_visible():
+            return None
         return SketcherSummaryCard(event_bus=self._event_bus)
 
     @override

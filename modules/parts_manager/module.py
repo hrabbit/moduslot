@@ -18,11 +18,13 @@ from modules.parts_manager.view import (
     VIEW_MODE_SPLIT,
     PartsManagerView,
 )
+from moduslot.core.config import ConfigManager
 from moduslot.core.i18n import get_i18n
 from moduslot.modules.base import BaseEngine, BaseModule, BaseView
 from moduslot.services.db import DatabaseManager
 from moduslot.services.event_bus import EventBus, get_event_bus
 from moduslot.ui.button_bar import SFSegmentedButtonGroup
+from moduslot.ui.preferences.dashboard_section import ModuleDashboardPreferencesWidget
 
 _I18N_DIR = Path(__file__).resolve().parent / "i18n"
 
@@ -100,6 +102,8 @@ class PartsManagerModule(BaseModule):
 
     def get_dashboard_widget(self) -> QWidget | None:
         """Return a summary card displaying catalog part/brand counts and quick launch."""
+        if not self.is_dashboard_widget_visible():
+            return None
         total_parts = 0
         brand_count = 0
         if isinstance(self._engine, PartsManagerEngine):
@@ -110,6 +114,19 @@ class PartsManagerModule(BaseModule):
             total_parts=total_parts,
             brand_count=brand_count,
             event_bus=self._event_bus,
+        )
+
+    def get_preferences_widget(
+        self,
+        parent: QWidget | None = None,
+        config_manager: ConfigManager | None = None,
+    ) -> QWidget:
+        """Return the Parts Manager Preferences page with Dashboard Widget visibility."""
+        return ModuleDashboardPreferencesWidget(
+            self.get_id(),
+            config_manager=config_manager,
+            event_bus=self._event_bus,
+            parent=parent,
         )
 
     def get_menu_actions(self) -> dict[str, list[QAction]]:

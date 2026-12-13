@@ -28,3 +28,7 @@ Click **Export Inventory** to open the **Inventory Export Dialog** and save repo
 
 - **Format**: Excel-compatible **UTF-8 BOM CSV** (`.csv`) or metadata-rich **JSON** (`.json`).
 - **Scope & Filters**: Export either **In-Stock Only** or **Full Catalog**, with optional **Brand** and **Scale** filters.
+
+## Preferences (`Preferences → Inventory`)
+
+- **Dashboard Widget → Show widget on Dashboard**: Toggle whether the Inventory summary card is displayed on the home Dashboard (updates live on save).

@@ -13,10 +13,50 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QDockWidget, QWidget
 
+from moduslot.core.config import ConfigManager, get_config_manager
 from moduslot.core.help import HelpTopic
 from moduslot.core.resolver import normalize_dependency_map
 from moduslot.services.db import DatabaseManager
 from moduslot.services.event_bus import EventBus
+
+DASHBOARD_WIDGET_VISIBLE_KEY = "show_dashboard_widget"
+
+
+def get_dashboard_widget_visible(
+    module_id: str,
+    config_manager: ConfigManager | None = None,
+) -> bool:
+    """Return whether ``module_id`` should display its summary card on the Dashboard."""
+    cfg = config_manager if config_manager is not None else get_config_manager()
+    get_section = getattr(cfg, "get_section", None)
+    if callable(get_section):
+        section = get_section(module_id)
+        if isinstance(section, dict) and DASHBOARD_WIDGET_VISIBLE_KEY in section:
+            return bool(section[DASHBOARD_WIDGET_VISIBLE_KEY])
+
+    dotted_key = f"{module_id}.{DASHBOARD_WIDGET_VISIBLE_KEY}"
+    get_fn = getattr(cfg, "get", None)
+    if callable(get_fn):
+        dotted_val = get_fn("modules", dotted_key, None)
+        if dotted_val is not None:
+            return bool(dotted_val)
+        nested = get_fn("modules", module_id, None)
+        if isinstance(nested, dict) and DASHBOARD_WIDGET_VISIBLE_KEY in nested:
+            return bool(nested[DASHBOARD_WIDGET_VISIBLE_KEY])
+    return True
+
+
+def set_dashboard_widget_visible(
+    module_id: str,
+    visible: bool,
+    config_manager: ConfigManager | None = None,
+) -> bool:
+    """Persist ``show_dashboard_widget`` for ``module_id`` in ``ConfigManager``."""
+    cfg = config_manager if config_manager is not None else get_config_manager()
+    section = dict(cfg.get_section(module_id) or {})
+    section[DASHBOARD_WIDGET_VISIBLE_KEY] = bool(visible)
+    cfg.set_section(module_id, section)
+    return bool(cfg.save_config(cfg.get_all()))
 
 
 @dataclass(frozen=True, slots=True)
@@ -281,6 +321,24 @@ class BaseModule(ABC):
     def get_preference_widget(self) -> QWidget | None:
         """Return an optional preferences widget contributed to the Module Settings tab."""
         return None
+
+    def is_dashboard_widget_visible(
+        self,
+        config_manager: ConfigManager | None = None,
+    ) -> bool:
+        """Return whether this module's dashboard widget should be shown.
+
+        Reads ``show_dashboard_widget`` from the module's persisted configuration
+        (defaulting to ``True``).
+        """
+        cfg = config_manager
+        if cfg is None:
+            ctx = getattr(self, "_context", None)
+            if ctx is not None:
+                cfg = getattr(ctx, "config", None)
+        if cfg is None:
+            cfg = getattr(self, "_config_manager", None)
+        return get_dashboard_widget_visible(self.get_id(), config_manager=cfg)
 
     def get_dashboard_widget(self) -> QWidget | None:
         """Return a summary or quick-launch card/widget to display on the central Dashboard.

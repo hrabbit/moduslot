@@ -17,6 +17,8 @@ from PySide6.QtWidgets import (
 )
 
 from modules.spaces.engine import DEFAULT_SPACES_CONFIG, SpacesEngine
+from moduslot.services.event_bus import EventBus
+from moduslot.ui.preferences.dashboard_section import DashboardWidgetPreferencesSection
 
 
 class SpacesPreferencesWidget(QWidget):
@@ -27,11 +29,13 @@ class SpacesPreferencesWidget(QWidget):
     def __init__(
         self,
         engine: SpacesEngine,
+        event_bus: EventBus | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("SpacesPreferencesWidget")
         self._engine = engine
+        self._event_bus = event_bus
 
         settings = engine.get_settings()
         self._fill_color: str = str(settings.get("fill_color", DEFAULT_SPACES_CONFIG["fill_color"]))
@@ -86,6 +90,14 @@ class SpacesPreferencesWidget(QWidget):
         colors_form.addRow("Boundary Stroke Color:", stroke_row)
 
         root.addWidget(colors_group)
+
+        self.dashboard_section = DashboardWidgetPreferencesSection(
+            "spaces",
+            event_bus=event_bus,
+            parent=self,
+        )
+        self.show_dashboard_checkbox = self.dashboard_section.show_dashboard_checkbox
+        root.addWidget(self.dashboard_section)
         root.addStretch(1)
         self._refresh_swatches()
 
@@ -147,5 +159,6 @@ class SpacesPreferencesWidget(QWidget):
                 "stroke_color": self._stroke_color,
             }
         )
+        self.dashboard_section.save_settings()
         self.settings_saved.emit(updated)
         return updated

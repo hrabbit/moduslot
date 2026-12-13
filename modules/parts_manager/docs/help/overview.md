@@ -22,4 +22,8 @@ Custom parts loaded from your user overlay are marked with a **`[ User ]`** badg
 | **Open User Catalog Folder** | — | Opens `~/.moduslot/catalog/` in your system file manager. |
 | **Reload Catalog** | `Ctrl+R` | Rescans bundled and user catalog directories and refreshes all downstream modules. |
 
+## Preferences (`Preferences → Parts Manager`)
+
+- **Dashboard Widget → Show widget on Dashboard**: Toggle whether the Parts Manager catalog summary card is displayed on the home Dashboard (updates live on save).
+
 See also: [4-Layer Properties Dock & Custom User Catalog](moduslot-help://parts_manager.properties_and_custom_catalog).

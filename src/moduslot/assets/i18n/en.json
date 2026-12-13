@@ -16,5 +16,7 @@
   "about.hide_license": "Hide License & Exception",
   "status.ready": "Ready",
   "status.modules_active": "{count} modules active",
-  "preferences.mqtt.auto_start": "Start Message service automatically on application startup"
+  "preferences.mqtt.auto_start": "Start Message service automatically on application startup",
+  "preferences.dashboard_widget.group": "Dashboard Widget",
+  "preferences.dashboard_widget.show": "Show widget on Dashboard"
 }

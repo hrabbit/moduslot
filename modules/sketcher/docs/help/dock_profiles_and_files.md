@@ -27,3 +27,7 @@ Pinned above the tabs in the right-hand **Track Generator** dock:
 ## File Menu
 
 - **New Sketch** (`Ctrl+N`), **Open...** (`Ctrl+O`), **Open Recent**, **Save** (`Ctrl+S`), and **Save As...** persist `.mssketch` files in `~/.moduslot/documents/sketches/`.
+
+## Preferences (`Preferences → Sketcher`)
+
+- Configure Grid, Drawing, Pre-Processing, Tight-Feature Protection, Solver Guardrails, and **Dashboard Widget → Show widget on Dashboard** to toggle the Sketcher summary card on the home Dashboard.

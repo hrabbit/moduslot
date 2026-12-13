@@ -33,3 +33,4 @@
 - **Preferences (`Preferences → Track Designer`)**:
   - `tolerance_mode`: **Dynamic** (`2.0 mm/piece`, `4.0 mm` floor, configurable ceiling) or **Fixed** gap tolerance.
   - `slop_per_piece_mm`, `max_gap_ceiling_mm`, and `angular_deflection_deg` (default `5.0°`).
+  - **Dashboard Widget → Show widget on Dashboard**: Toggle whether the Track Designer summary card is displayed on the home Dashboard (updates live on save).

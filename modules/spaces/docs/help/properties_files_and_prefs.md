@@ -23,4 +23,4 @@ Selecting any wall segment activates the right-hand **Space Properties** dock:
 
 ## Spaces Preferences (`Preferences → Spaces`)
 
-Configure default **Grid Spacing** as well as custom **Fill** and **Stroke** colors for valid boundaries, cutouts, and selection highlights.
+Configure default **Grid Spacing**, custom **Fill** and **Stroke** colors for valid boundaries, cutouts, and selection highlights, and **Dashboard Widget → Show widget on Dashboard** to toggle the Spaces summary card on the home Dashboard.

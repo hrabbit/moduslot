@@ -174,6 +174,7 @@ class DashboardView(BaseView):
         self._module_manager.module_unloaded.connect(self._on_modules_changed)
         self._event_bus.preferences_updated.connect(self._on_preferences_updated)
         self._event_bus.module_order_changed.connect(self._on_module_order_changed)
+        self._event_bus.dashboard_changed.connect(self._on_dashboard_changed)
 
         self.refresh_widgets()
         if self._dashboard_engine.last_summary:
@@ -381,6 +382,9 @@ class DashboardView(BaseView):
         self.refresh_widgets()
 
     def _on_preferences_updated(self, _config: dict[str, object]) -> None:
+        self.refresh_widgets()
+
+    def _on_dashboard_changed(self) -> None:
         self.refresh_widgets()
 
     def _build_ribbon_actions(self) -> None:

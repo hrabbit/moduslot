@@ -12,11 +12,13 @@ from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
 from modules.inventory.engine import InventoryEngine
 from modules.inventory.view import InventoryView
+from moduslot.core.config import ConfigManager
 from moduslot.core.i18n import get_i18n
 from moduslot.modules.base import BaseEngine, BaseModule, BaseView, ModuleMetadata
 from moduslot.services.db import DatabaseManager
 from moduslot.services.event_bus import EventBus, get_event_bus
 from moduslot.ui.icons import get_icon_manager
+from moduslot.ui.preferences.dashboard_section import ModuleDashboardPreferencesWidget
 
 _I18N_DIR = Path(__file__).resolve().parent / "i18n"
 
@@ -170,6 +172,8 @@ class InventoryModule(BaseModule):
 
     def get_dashboard_widget(self) -> QWidget | None:
         """Return a summary card displaying owned piece and unique SKU counts."""
+        if not self.is_dashboard_widget_visible():
+            return None
         total_pieces = 0
         unique_skus = 0
         if isinstance(self._engine, InventoryEngine):
@@ -180,6 +184,19 @@ class InventoryModule(BaseModule):
             total_pieces=total_pieces,
             unique_skus=unique_skus,
             event_bus=self._event_bus,
+        )
+
+    def get_preferences_widget(
+        self,
+        parent: QWidget | None = None,
+        config_manager: ConfigManager | None = None,
+    ) -> QWidget:
+        """Return the Inventory Preferences page with Dashboard Widget visibility."""
+        return ModuleDashboardPreferencesWidget(
+            self.get_id(),
+            config_manager=config_manager,
+            event_bus=self._event_bus,
+            parent=parent,
         )
 
     def initialize(self, event_bus: EventBus, db_manager: DatabaseManager) -> None:

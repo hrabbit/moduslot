@@ -1,6 +1,6 @@
-# ModuSlot Module Developer Handbook & API Reference (v1.0.9)
+# ModuSlot Module Developer Handbook & API Reference (v1.0.10)
 
-**Document Version**: `1.0.9`  
+**Document Version**: `1.0.10`  
 **Target API**: ModuSlot Module API `v1.0.0`  
 **Minimum Runtime**: Python `>= 3.11`, PySide6 (Qt 6), SQLite 3 (WAL mode)
 
@@ -249,6 +249,8 @@ Modules can surface lightweight operational indicators and summary metrics outsi
 
 * **Status Bar (`get_status_bar_widgets(self) -> list[QWidget]`)**: Return compact status pills (such as hardware connection LEDs). On `teardown()`, hide your status widgets and stop polling; the shell also toggles visibility automatically via `refresh_status_bar_modules()` when modules are enabled or disabled in Preferences.
 * **Dashboard (`get_dashboard_widget(self) -> Optional[QWidget]`)**: Return a compact summary card widget (`QFrame`) for the home `dashboard` module to display live counts, recent documents, or hardware status without `dashboard` needing any static import of your module.
+  * **Per-Module Visibility Preference**: Guard `get_dashboard_widget()` with `if not self.is_dashboard_widget_visible(): return None`. `BaseModule.is_dashboard_widget_visible()` checks `module_settings.<module_id>.show_dashboard_widget` (and `modules.<module_id>.show_dashboard_widget`, defaulting to `True`).
+  * **Live Refresh (`EventBus.dashboard_changed`)**: Expose a **Dashboard Widget** preference section (`DashboardWidgetPreferencesSection` or `ModuleDashboardPreferencesWidget` from `moduslot.ui.preferences.dashboard_section`) in `get_preferences_widget()` and emit `event_bus.dashboard_changed.emit()` in `save_settings()` so `dashboard` adds or removes the card immediately without restarting.
 
 ### 4.6 Integrated Help System (`get_help_topics`, `get_active_help_topic_id` & `docs/help.json`)
 
@@ -376,20 +378,13 @@ io_nodes = track_data.get("io_nodes", [])
 
 #### Configured Track Sensors & I/O (`io_nodes` + `IoDiscoveryRegistry`)
 
-Track layouts store configured sensors and actuators in the optional top-level `io_nodes` list (see `ModuSlot_Track_Designer_File_Specification` Section 3.5). Each entry describes a logical `role` (`lap_gate`, `sector_gate`, `pit_entry`, `pit_exit`, `speed_trap`, `start_lights`, `flag_indicator`, `power_relay`, `race_control`, `car_control`, `position_tower`), its physical anchor (`instance_id`, `lane`, `offset_mm`), and its `bound_endpoint` (`"<module_id>/<device_id>/<endpoint_id>"`).
+Track layouts store configured sensors and actuators in the optional top-level `io_nodes` list (see `ModuSlot_Track_Designer_File_Specification` Section 3.5). Each entry describes a logical `role` (`lap_gate`, `sector_gate`, `pit_entry`, `pit_exit`, `speed_trap`, `start_lights`, `flag_indicator`, `power_relay`), its physical anchor (`instance_id`, `lane`, `offset_mm`), and its `bound_endpoint` (`"<module_id>/<device_id>/<endpoint_id>"`).
 
-Because modules never import each other directly, consume live hardware/virtual endpoints through `self.context.io_registry` (`IoDiscoveryRegistry`):
+Because modules never import each other directly, both I/O **providers** (hardware bridges, virtual units, simulators) and **consumers** (race control, telemetry, displays) interface exclusively through `self.context.io_registry` (`IoDiscoveryRegistry`), `self.context.mqtt_service`, and `self.context.event_bus`. See **`ModuSlot_IO_Discovery_Contract.md`** for the complete `IoDeviceManifest` / `IoEndpoint` schemas, standardized `kind` taxonomy (`trigger`, `lights`, `relay`, `race_control`, `car_control`, `display`), MQTT topic patterns, and reactive lifecycle rules:
 
 * **Inspect live devices & endpoints**: Call `io_registry.list_devices(online_only=True)` or `io_registry.list_endpoints(direction="input" | "output")` to check which `bound_endpoint` keys from `io_nodes` are currently online and what `commands` outputs support.
 * **Receive sensor triggers**: Connect to `io_registry.io_event_received(endpoint_key: str, payload: dict)` and match `endpoint_key` against the track's `io_nodes` (e.g., `role == "lap_gate"` or `"sector_gate"`).
-  * **Lane-based inputs** (analog hardware) emit `{"lane": <int>, "timestamp_ms": <int>}`.
-  * **Address-based inputs** (digital hardware) emit `{"address": <0..7>, "sector": <int>, "timestamp_ms": <int>}` (where `6` = autonomous car, `7` = pace car).
-* **Drive track outputs**: Call `io_registry.send_output_command(self.context.mqtt_service, endpoint_key, payload)` for standardized output `kind`s:
-  * `"lights"` (`{"state": "green" | "yellow" | "red_1".."red_5" | "off"}`),
-  * `"relay"` (`{"power": true | false}`),
-  * `"race_control"` (`{"command": "start" | "pause" | "reset"}`),
-  * `"car_control"` (`{"command": "set_speed" | "set_brake" | "set_fuel" | "set_power_limit", "address" | "lane": <int>, "value": <int>}`),
-  * `"display"` (`{"command": "set_pos" | "set_lap" | "clear", "address": <int>, "position": <int>, "value": <int>}`).
+* **Drive track outputs**: Call `io_registry.send_output_command(self.context.mqtt_service, endpoint_key, payload)` for bound `start_lights`, `flag_indicator`, or `power_relay` nodes.
 
 ---
 

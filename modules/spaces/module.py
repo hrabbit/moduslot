@@ -269,7 +269,11 @@ class SpacesModule(BaseModule):
         """Instantiate a fresh Spaces Preferences page for the vertical Preferences sidebar."""
         if not isinstance(self._engine, SpacesEngine):
             return None
-        return SpacesPreferencesWidget(engine=self._engine, parent=parent)
+        return SpacesPreferencesWidget(
+            engine=self._engine,
+            event_bus=self._event_bus,
+            parent=parent,
+        )
 
     @override
     def get_preference_widget(self) -> QWidget | None:
@@ -283,6 +287,8 @@ class SpacesModule(BaseModule):
     @override
     def get_dashboard_widget(self) -> QWidget | None:
         """Return a summary card displaying saved spaces count and quick launch."""
+        if not self.is_dashboard_widget_visible():
+            return None
         saved_count = 0
         if isinstance(self._engine, SpacesEngine):
             saved_count = len(self._engine.list_saved_spaces())
