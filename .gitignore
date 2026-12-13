@@ -32,6 +32,3 @@ htmlcov/
 Thumbs.db
 
 Notebook/
-*_watch.py
-*_watch_simple.py
-watcher.py

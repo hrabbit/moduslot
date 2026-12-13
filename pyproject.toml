@@ -37,7 +37,7 @@ moduslot = ["assets/i18n/*.json", "ui/assets/icons/*.svg", "docs/*.md", "docs/he
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-extend-exclude = ["*_watch*.py", "watcher.py", "modules/parts_manager/libs"]
+extend-exclude = ["modules/parts_manager/libs"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "UP", "B", "A", "C4", "SIM", "ARG"]
