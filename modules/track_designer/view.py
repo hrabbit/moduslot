@@ -519,14 +519,20 @@ class TrackDesignerView(BaseView):
 
     def _on_io_node_add_requested(self, instance_id: str, role: str) -> None:
         before_ids = set(self._td_engine.graph.io_nodes.keys())
-        self.undo_stack.push(AddIoNodeCommand(self._td_engine, instance_id, role=role))
+        target_instance = instance_id.strip() or None
+        self.undo_stack.push(AddIoNodeCommand(self._td_engine, target_instance, role=role))
         after_ids = set(self._td_engine.graph.io_nodes.keys())
         new_ids = list(after_ids - before_ids)
-        self._td_engine.select_piece(instance_id)
-        self.canvas._sync_io_markers()
-        self.properties_widget.refresh_from_selection()
-        if new_ids:
-            self.properties_widget.select_sensor_in_tab(new_ids[0])
+        if target_instance is not None:
+            self._td_engine.select_piece(target_instance)
+            self.canvas._sync_io_markers()
+            self.properties_widget.refresh_from_selection()
+            if new_ids:
+                self.properties_widget.select_sensor_in_tab(new_ids[0])
+        else:
+            self.properties_widget.refresh_from_selection()
+            if new_ids:
+                self.properties_widget.select_global_sensor_in_tab(new_ids[0])
         self.sync_active_track_bindings()
 
     def _on_io_node_edit_requested(self, node_id: str) -> None:
@@ -538,6 +544,20 @@ class TrackDesignerView(BaseView):
         bindings: list[TrackIoBinding] = []
         for node in self._td_engine.list_io_nodes():
             if not node.bound_endpoint.strip():
+                continue
+            if node.is_global or not node.instance_id:
+                bindings.append(
+                    TrackIoBinding(
+                        bound_endpoint=node.bound_endpoint.strip(),
+                        marker_label=node.label,
+                        role=node.role,
+                        part_number="GLOBAL",
+                        part_name="Track (Global)",
+                        instance_id="",
+                        slot_label="Global",
+                        offset_mm=0.0,
+                    )
+                )
                 continue
             piece = self._td_engine.graph.get_piece(node.instance_id)
             if piece is None:
@@ -556,8 +576,8 @@ class TrackDesignerView(BaseView):
                     part_number=piece.part_number,
                     part_name=part_name,
                     instance_id=piece.instance_id,
-                    slot_label=format_slot_label(node.lane, part_def),
-                    offset_mm=float(node.offset_mm),
+                    slot_label=format_slot_label(node.lane or "all", part_def),
+                    offset_mm=float(node.offset_mm if node.offset_mm is not None else 0.0),
                 )
             )
         track_name = self.get_document_name()

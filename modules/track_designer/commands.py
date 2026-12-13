@@ -216,12 +216,12 @@ class AddIoNodeCommand(_TrackSnapshotCommand):
     def __init__(
         self,
         engine: TrackDesignerEngine,
-        instance_id: str,
+        instance_id: str | None = None,
         *,
         label: str | None = None,
         role: str = "sector_gate",
-        lane: str = "all",
-        offset_mm: float = 0.0,
+        lane: str | None = "all",
+        offset_mm: float | None = 0.0,
         bound_endpoint: str = "",
     ) -> None:
         super().__init__(engine, "Add I/O Marker")
@@ -229,7 +229,7 @@ class AddIoNodeCommand(_TrackSnapshotCommand):
         self._label = label
         self._role = role
         self._lane = lane
-        self._offset_mm = float(offset_mm)
+        self._offset_mm = float(offset_mm) if offset_mm is not None else None
         self._bound_endpoint = bound_endpoint
         self.created_node: IoNode | None = None
 

@@ -69,6 +69,7 @@ def test_properties_sensors_tab_inline_add_edit_canvas_sync_and_delete(
 
     dock = view.properties_widget
     dock.show()
+    dock.show()
 
     # 1. Tab structure: Properties and Sensors tabs exist; empty state initially
     assert dock.mode_stack.currentIndex() == TrackPropertiesDock.SELECTION_PAGE_INDEX
@@ -98,13 +99,15 @@ def test_properties_sensors_tab_inline_add_edit_canvas_sync_and_delete(
     assert nodes[0].label == "Sector 1 Entry"
     assert nodes[0].offset_mm == 120.0
 
-    # 3. Add a second sensor (output role) -> both appear in the list
-    out_idx = dock.piece_sensor_role_combo.findData("start_lights")
-    assert out_idx >= 0
-    dock.piece_sensor_role_combo.setCurrentIndex(out_idx)
+    # 3. Top Role dropdown is removed; clicking + Add Sensor adds a default sensor and
+    #    allows changing Role in the inline configuration form below.
+    assert not hasattr(dock, "piece_sensor_role_combo")
     qtbot.mouseClick(dock.btn_add_piece_sensor, Qt.MouseButton.LeftButton)
     assert dock.piece_sensors_list.count() == 2
     assert dock.selection_tabs.tabText(TrackPropertiesDock.SENSORS_TAB_INDEX) == "Sensors (2)"
+    out_idx = dock.io_role_combo.findData("start_lights")
+    assert out_idx >= 0
+    dock.io_role_combo.setCurrentIndex(out_idx)
     assert dock.io_output_test_container.isHidden() is False
 
     # 4. Selecting the first canvas IoMarkerItem switches to Sensors tab and selects it in the list
@@ -161,3 +164,138 @@ def test_sensors_tab_supports_race_control_car_control_and_position_tower_roles(
         "position_tower",
     ]
     assert all(n.direction == "output" for n in loaded.io_nodes.values())
+
+
+def test_global_track_sensors_tab_crud_undo_and_serialization(
+    qtbot: QtBot,
+    tmp_path: Path,
+) -> None:
+    """Global Track Sensors tab supports add/edit/bind/test/delete, undo/redo, and round-trip."""
+    import json
+
+    from modules.track_designer.persistence import TrackSerializer
+    from moduslot.core.io_discovery import (
+        IoDeviceManifest,
+        IoEndpoint,
+        discovery_topic,
+        get_io_registry,
+    )
+    from moduslot.services.mqtt_service import MqttMessage
+
+    parts_engine = PartsManagerEngine(
+        user_parts_dir=tmp_path / "user_parts",
+        user_catalog_dir=tmp_path / "user_catalog",
+    )
+    parts_engine.reload_catalog()
+    engine = TrackDesignerEngine(parts_engine=parts_engine)
+    view = TrackDesignerView(engine=engine)
+    qtbot.addWidget(view)
+    view.show()
+    dock = view.properties_widget
+    dock.show()
+
+    registry = get_io_registry()
+    manifest = IoDeviceManifest(
+        module_id="esp32_relay",
+        device_id="esp32_global_1",
+        device_name="Track Controller",
+        hardware_type="esp32_relay",
+        endpoints=[
+            IoEndpoint(
+                endpoint_id="marshal_btn",
+                label="Marshal Button",
+                direction="input",
+                kind="trigger",
+            ),
+            IoEndpoint(
+                endpoint_id="start_gantry",
+                label="Start Gantry",
+                direction="output",
+                kind="lights",
+                commands=["red_1", "green"],
+            ),
+        ],
+    )
+    registry._on_mqtt_message(
+        MqttMessage(
+            timestamp="2026-12-13T00:00:00Z",
+            direction="rx",
+            topic=discovery_topic("esp32_relay", "esp32_global_1"),
+            payload=json.dumps(manifest.to_dict()),
+            retain=True,
+        )
+    )
+
+    piece = engine.place_at_position("C8205", 0.0, 0.0, snap=False)
+    assert piece is not None
+    engine.add_io_node(piece.instance_id, role="lap_gate", label="Piece Gate")
+    engine.select_piece(None)
+    engine.select_io_node(None)
+
+    assert dock.mode_stack.currentIndex() == TrackPropertiesDock.GLOBAL_PAGE_INDEX
+    assert dock.global_tabs.count() == 2
+    assert dock.global_tabs.tabText(TrackPropertiesDock.PROPERTIES_TAB_INDEX) == "Properties"
+    assert dock.global_tabs.tabText(TrackPropertiesDock.SENSORS_TAB_INDEX) == "Sensors"
+
+    dock.global_tabs.setCurrentIndex(TrackPropertiesDock.SENSORS_TAB_INDEX)
+    assert dock.btn_add_global_sensor.text() == "+ Add Sensor"
+
+    qtbot.mouseClick(dock.btn_add_global_sensor, Qt.MouseButton.LeftButton)
+    assert dock.global_sensors_list.count() == 1
+    assert dock.global_tabs.tabText(TrackPropertiesDock.SENSORS_TAB_INDEX) == "Sensors (1)"
+
+    dock.global_io_label_edit.setText("Main Start Lights")
+    dock.global_io_label_edit.editingFinished.emit()
+    gantry_idx = dock.global_io_endpoint_combo.findData("esp32_relay/esp32_global_1/start_gantry")
+    assert gantry_idx >= 0
+    dock.global_io_endpoint_combo.setCurrentIndex(gantry_idx)
+    assert dock.global_io_output_test_container.isHidden() is False
+    qtbot.mouseClick(dock.btn_global_io_test_output, Qt.MouseButton.LeftButton)
+
+    qtbot.mouseClick(dock.btn_add_global_sensor, Qt.MouseButton.LeftButton)
+    assert dock.global_sensors_list.count() == 2
+    assert dock.global_tabs.tabText(TrackPropertiesDock.SENSORS_TAB_INDEX) == "Sensors (2)"
+
+    marshal_role_idx = dock.global_io_role_combo.findData("marshal_pause")
+    assert marshal_role_idx >= 0
+    dock.global_io_role_combo.setCurrentIndex(marshal_role_idx)
+    dock.global_io_label_edit.setText("Track Marshal Pause")
+    dock.global_io_label_edit.editingFinished.emit()
+    marshal_ep_idx = dock.global_io_endpoint_combo.findData(
+        "esp32_relay/esp32_global_1/marshal_btn"
+    )
+    assert marshal_ep_idx >= 0
+    dock.global_io_endpoint_combo.setCurrentIndex(marshal_ep_idx)
+    assert dock.global_io_output_test_container.isHidden() is True
+
+    # Canvas renders only piece-anchored IoMarkerItems, skipping global nodes
+    view.canvas._sync_io_markers()
+    assert len(view.canvas.io_marker_items) == 1
+
+    # Serialize & deserialize via TrackSerializer: global nodes round-trip with instance_id=None
+    save_path = tmp_path / "global_sensors_layout.json"
+    TrackSerializer.save(engine.graph, save_path)
+    payload = json.loads(save_path.read_text(encoding="utf-8"))
+    global_dicts = [n for n in payload["io_nodes"] if n.get("instance_id") is None]
+    assert len(global_dicts) == 2
+    assert {g["role"] for g in global_dicts} == {"start_lights", "marshal_pause"}
+    assert all(
+        g["scope"] == "global" and g["lane"] is None and g["offset_mm"] is None
+        for g in global_dicts
+    )
+
+    restored = TrackSerializer.load(save_path)
+    restored_globals = [n for n in restored.io_nodes.values() if n.is_global]
+    assert len(restored_globals) == 2
+    assert {n.bound_endpoint for n in restored_globals} == {
+        "esp32_relay/esp32_global_1/start_gantry",
+        "esp32_relay/esp32_global_1/marshal_btn",
+    }
+
+    # Delete a global node and verify Undo/Redo restores and re-deletes it cleanly
+    qtbot.mouseClick(dock.btn_global_io_delete, Qt.MouseButton.LeftButton)
+    assert dock.global_sensors_list.count() == 1
+    view.undo_stack.undo()
+    assert dock.global_sensors_list.count() == 2
+    view.undo_stack.redo()
+    assert dock.global_sensors_list.count() == 1

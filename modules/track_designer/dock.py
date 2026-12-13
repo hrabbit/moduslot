@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
 from modules.track_designer.engine import TrackDesignerEngine
 from modules.track_designer.health import is_flow_anchor_part, is_powerbase_part
 from modules.track_designer.io_marker import format_slot_label, get_available_slots
-from modules.track_designer.models import ALL_IO_ROLES, IoNode
+from modules.track_designer.models import ALL_IO_ROLES, GLOBAL_IO_ROLES, IoNode
 from moduslot.core.i18n import get_i18n
 from moduslot.core.io_discovery import IoDiscoveryRegistry, get_io_registry
 from moduslot.core.theme import ThemeManager, get_theme_manager
@@ -107,6 +107,7 @@ class TrackPropertiesDock(QWidget):
         self._refreshing: bool = False
         self._power_overlay_active: bool = False
         self._active_io_node_id: str | None = None
+        self._active_global_io_node_id: str | None = None
         self._active_piece_id: str | None = None
 
         outer_layout = QVBoxLayout(self)
@@ -128,6 +129,7 @@ class TrackPropertiesDock(QWidget):
 
         self._io_registry.devices_changed.connect(self._refresh_io_endpoints_combo)
         self._engine.io_node_selected.connect(self._on_io_node_selected)
+        self._engine.io_nodes_changed.connect(self._on_io_nodes_changed)
 
         scroll.setWidget(self.mode_stack)
         outer_layout.addWidget(scroll)
@@ -168,10 +170,20 @@ class TrackPropertiesDock(QWidget):
     # Page Builders
     # ------------------------------------------------------------------
     def _build_global_page(self) -> QWidget:
-        page = QWidget(self.mode_stack)
-        page.setObjectName("TrackPropertiesGlobalPage")
+        i18n = get_i18n()
+        outer = QWidget(self.mode_stack)
+        outer.setObjectName("TrackPropertiesGlobalPage")
+        outer_layout = QVBoxLayout(outer)
+        outer_layout.setContentsMargins(6, 6, 6, 6)
+        outer_layout.setSpacing(6)
+
+        self.global_tabs = QTabWidget(outer)
+        self.global_tabs.setObjectName("TrackPropertiesGlobalTabs")
+
+        page = QWidget(self.global_tabs)
+        page.setObjectName("TrackPropertiesGlobalPropertiesTab")
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setContentsMargins(6, 8, 6, 8)
         layout.setSpacing(10)
 
         # Circuit Health Card
@@ -377,6 +389,115 @@ class TrackPropertiesDock(QWidget):
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         layout.addWidget(self.bom_table, 1)
 
+        self.global_sensors_tab = self._build_global_sensors_tab()
+        self.global_tabs.addTab(
+            page,
+            i18n.t("track_designer.dock.tab_properties", default="Properties"),
+        )
+        self.global_tabs.addTab(
+            self.global_sensors_tab,
+            i18n.t("track_designer.dock.tab_sensors", default="Sensors"),
+        )
+        outer_layout.addWidget(self.global_tabs, 1)
+        return outer
+
+    def _build_global_sensors_tab(self) -> QWidget:
+        page = QWidget(self.global_tabs)
+        page.setObjectName("TrackPropertiesGlobalSensorsTab")
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(8)
+
+        # Left-aligned Add Sensor bar (no redundant top Role dropdown)
+        add_row = QHBoxLayout()
+        add_row.setContentsMargins(0, 0, 0, 0)
+        add_row.setSpacing(6)
+
+        self.btn_add_global_sensor = QPushButton("+ Add Sensor", page)
+        self.btn_add_global_sensor.setObjectName("btn_add_global_sensor")
+        self.btn_add_global_sensor.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_add_global_sensor.clicked.connect(self._on_add_global_sensor_clicked)
+        add_row.addWidget(self.btn_add_global_sensor)
+        add_row.addStretch(1)
+        layout.addLayout(add_row)
+
+        # Global Track Sensors List
+        self.global_sensors_list = QListWidget(page)
+        self.global_sensors_list.setObjectName("list_global_sensors")
+        self.global_sensors_list.setMaximumHeight(120)
+        self.global_sensors_list.currentItemChanged.connect(
+            self._on_global_sensor_list_selection_changed
+        )
+        layout.addWidget(self.global_sensors_list)
+
+        # Empty State Prompt
+        self.no_global_sensors_label = QLabel(
+            "No global track sensors configured. Click '+ Add Sensor' above to add one.",
+            page,
+        )
+        self.no_global_sensors_label.setObjectName("lbl_no_global_sensors")
+        self.no_global_sensors_label.setWordWrap(True)
+        layout.addWidget(self.no_global_sensors_label)
+
+        # Inline Selected Global Sensor Configuration Form (no Slot / Lane or Offset fields)
+        self.global_sensor_detail_container = QWidget(page)
+        self.global_sensor_detail_container.setObjectName("GlobalSensorDetailFormContainer")
+        detail_layout = QVBoxLayout(self.global_sensor_detail_container)
+        detail_layout.setContentsMargins(0, 4, 0, 0)
+        detail_layout.setSpacing(6)
+
+        form = QFormLayout()
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setSpacing(6)
+
+        self.global_io_label_edit = QLineEdit(self.global_sensor_detail_container)
+        self.global_io_label_edit.setObjectName("edit_global_io_label")
+        self.global_io_label_edit.editingFinished.connect(self._emit_global_io_node_update)
+        form.addRow("Label:", self.global_io_label_edit)
+
+        self.global_io_role_combo = QComboBox(self.global_sensor_detail_container)
+        self.global_io_role_combo.setObjectName("combo_global_io_role")
+        for role in GLOBAL_IO_ROLES:
+            self.global_io_role_combo.addItem(role, role)
+        self.global_io_role_combo.currentIndexChanged.connect(self._on_global_io_role_changed)
+        form.addRow("Role:", self.global_io_role_combo)
+
+        self.global_io_endpoint_combo = QComboBox(self.global_sensor_detail_container)
+        self.global_io_endpoint_combo.setObjectName("combo_global_io_endpoint")
+        self.global_io_endpoint_combo.currentIndexChanged.connect(
+            self._on_global_io_endpoint_changed
+        )
+        form.addRow("Message service (MQTT):", self.global_io_endpoint_combo)
+
+        detail_layout.addLayout(form)
+
+        # Output-only test panel
+        self.global_io_output_test_container = QWidget(self.global_sensor_detail_container)
+        test_layout = QVBoxLayout(self.global_io_output_test_container)
+        test_layout.setContentsMargins(0, 4, 0, 0)
+        test_layout.setSpacing(4)
+        self.global_io_command_combo = QComboBox(self.global_io_output_test_container)
+        self.global_io_command_combo.setObjectName("combo_global_io_test_command")
+        test_layout.addWidget(QLabel("Test Command:", self.global_io_output_test_container))
+        test_layout.addWidget(self.global_io_command_combo)
+        self.btn_global_io_test_output = QPushButton(
+            "⚡ Test Output", self.global_io_output_test_container
+        )
+        self.btn_global_io_test_output.setObjectName("btn_global_io_test_output")
+        self.btn_global_io_test_output.clicked.connect(self._on_global_io_test_output_clicked)
+        test_layout.addWidget(self.btn_global_io_test_output)
+        self.global_io_output_test_container.hide()
+        detail_layout.addWidget(self.global_io_output_test_container)
+
+        self.btn_global_io_delete = QPushButton(
+            "🗑 Delete Sensor", self.global_sensor_detail_container
+        )
+        self.btn_global_io_delete.setObjectName("btn_global_io_delete")
+        self.btn_global_io_delete.clicked.connect(self._on_global_io_delete_clicked)
+        detail_layout.addWidget(self.btn_global_io_delete)
+
+        layout.addWidget(self.global_sensor_detail_container)
+        layout.addStretch(1)
         return page
 
     def _build_selection_page(self) -> QWidget:
@@ -998,6 +1119,7 @@ class TrackPropertiesDock(QWidget):
             self.bom_table.setItem(row_idx, 2, qty_item)
 
         self._refresh_io_summary()
+        self._refresh_global_sensors()
 
     def _refresh_io_summary(self) -> None:
         nodes = self._engine.list_io_nodes()
@@ -1018,22 +1140,17 @@ class TrackPropertiesDock(QWidget):
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(8)
 
-        # Add Sensor Bar
+        # Left-aligned Add Sensor Bar (Role is chosen in the configuration form below)
         add_row = QHBoxLayout()
         add_row.setContentsMargins(0, 0, 0, 0)
         add_row.setSpacing(6)
-
-        self.piece_sensor_role_combo = QComboBox(page)
-        self.piece_sensor_role_combo.setObjectName("combo_piece_sensor_role")
-        for role in ALL_IO_ROLES:
-            self.piece_sensor_role_combo.addItem(role, role)
-        add_row.addWidget(self.piece_sensor_role_combo, 1)
 
         self.btn_add_piece_sensor = QPushButton("+ Add Sensor", page)
         self.btn_add_piece_sensor.setObjectName("btn_add_piece_sensor")
         self.btn_add_piece_sensor.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_add_piece_sensor.clicked.connect(self._on_add_piece_sensor_clicked)
         add_row.addWidget(self.btn_add_piece_sensor)
+        add_row.addStretch(1)
         layout.addLayout(add_row)
 
         # Piece Sensors List
@@ -1121,6 +1238,12 @@ class TrackPropertiesDock(QWidget):
         layout.addStretch(1)
         return page
 
+    def _on_io_nodes_changed(self) -> None:
+        self._refresh_io_summary()
+        self._refresh_global_sensors()
+        if self._active_piece_id:
+            self._refresh_piece_sensors(self._active_piece_id)
+
     def _on_io_node_selected(self, node_id: object) -> None:
         if isinstance(node_id, str) and node_id:
             self.show_io_node(node_id)
@@ -1128,10 +1251,23 @@ class TrackPropertiesDock(QWidget):
             self._active_io_node_id = None
             self.refresh_from_selection()
 
+    def select_global_sensor_in_tab(self, node_id: str) -> None:
+        """Switch to the track-level ``Sensors`` tab and highlight global ``node_id``."""
+        node = self._engine.get_io_node(node_id)
+        if node is None or not node.is_global:
+            return
+        self._active_global_io_node_id = node.node_id
+        self.mode_stack.setCurrentIndex(self.GLOBAL_PAGE_INDEX)
+        self._refresh_global_sensors(select_node_id=node.node_id)
+        self.global_tabs.setCurrentIndex(self.SENSORS_TAB_INDEX)
+
     def select_sensor_in_tab(self, node_id: str) -> None:
         """Switch to the ``Sensors`` tab and highlight ``node_id`` in the sensor list."""
         node = self._engine.get_io_node(node_id)
         if node is None:
+            return
+        if node.is_global:
+            self.select_global_sensor_in_tab(node.node_id)
             return
         self._active_piece_id = node.instance_id
         self._active_io_node_id = node.node_id
@@ -1172,15 +1308,17 @@ class TrackPropertiesDock(QWidget):
             if role_idx >= 0:
                 self.io_role_combo.setCurrentIndex(role_idx)
 
-            piece = self._engine.graph.get_piece(node.instance_id)
+            piece = self._engine.graph.get_piece(node.instance_id) if node.instance_id else None
             part_def = (
                 self._engine.get_part_definition(piece.part_number) if piece is not None else None
             )
             slots = get_available_slots(part_def)
-            self._populate_io_lane_combo(slots, node.lane)
-            max_len = self._max_length_for_selected_slot(slots, node.lane)
+            lane_val = node.lane or "all"
+            self._populate_io_lane_combo(slots, lane_val)
+            max_len = self._max_length_for_selected_slot(slots, lane_val)
             self.io_offset_spin.setRange(0.0, max_len)
-            self.io_offset_spin.setValue(max(0.0, min(max_len, float(node.offset_mm))))
+            offset_val = float(node.offset_mm if node.offset_mm is not None else 0.0)
+            self.io_offset_spin.setValue(max(0.0, min(max_len, offset_val)))
             self._populate_io_endpoints_for_node(node)
         finally:
             self._is_updating = False
@@ -1246,8 +1384,132 @@ class TrackPropertiesDock(QWidget):
         target_id = next(iter(ids)) if len(ids) == 1 else self._active_piece_id
         if not target_id:
             return
-        role = str(self.piece_sensor_role_combo.currentData() or "sector_gate")
-        self.io_node_add_requested.emit(target_id, role)
+        self.io_node_add_requested.emit(target_id, "lap_gate")
+
+    def _on_add_global_sensor_clicked(self) -> None:
+        self.io_node_add_requested.emit("", "start_lights")
+
+    def _refresh_global_sensors(self, *, select_node_id: str | None = None) -> None:
+        global_nodes = [n for n in self._engine.list_io_nodes() if n.is_global]
+        tab_title = f"Sensors ({len(global_nodes)})" if global_nodes else "Sensors"
+        self.global_tabs.setTabText(self.SENSORS_TAB_INDEX, tab_title)
+
+        target_node_id = select_node_id or self._active_global_io_node_id
+        self.global_sensors_list.blockSignals(True)
+        self.global_sensors_list.clear()
+        selected_row = -1
+        for idx, node in enumerate(global_nodes):
+            ep_txt = node.bound_endpoint or "Unbound"
+            item = QListWidgetItem(f"{node.label} [{node.role}] ({ep_txt})")
+            item.setData(Qt.ItemDataRole.UserRole, node.node_id)
+            self.global_sensors_list.addItem(item)
+            if node.node_id == target_node_id:
+                selected_row = idx
+
+        if selected_row < 0 and global_nodes:
+            selected_row = 0
+        if selected_row >= 0:
+            self.global_sensors_list.setCurrentRow(selected_row)
+            chosen_node: IoNode | None = global_nodes[selected_row]
+        else:
+            chosen_node = None
+        self.global_sensors_list.blockSignals(False)
+        self._populate_global_sensor_detail_form(chosen_node)
+
+    def _populate_global_sensor_detail_form(self, node: IoNode | None) -> None:
+        if node is None:
+            self._active_global_io_node_id = None
+            self.global_sensor_detail_container.setEnabled(False)
+            self.no_global_sensors_label.setVisible(self.global_sensors_list.count() == 0)
+            self._is_updating = True
+            try:
+                self.global_io_label_edit.clear()
+                self.global_io_output_test_container.hide()
+            finally:
+                self._is_updating = False
+            return
+
+        self._active_global_io_node_id = node.node_id
+        self.no_global_sensors_label.hide()
+        self.global_sensor_detail_container.setEnabled(True)
+        self._is_updating = True
+        try:
+            self.global_io_label_edit.setText(node.label)
+            role_idx = self.global_io_role_combo.findData(node.role)
+            if role_idx < 0:
+                self.global_io_role_combo.addItem(node.role, node.role)
+                role_idx = self.global_io_role_combo.count() - 1
+            self.global_io_role_combo.setCurrentIndex(role_idx)
+            self._populate_endpoints_into_combo(
+                node,
+                self.global_io_endpoint_combo,
+                self.global_io_output_test_container,
+                self.global_io_command_combo,
+            )
+        finally:
+            self._is_updating = False
+
+    def _on_global_sensor_list_selection_changed(
+        self,
+        current: QListWidgetItem | None,
+        _previous: QListWidgetItem | None,
+    ) -> None:
+        if self._is_updating:
+            return
+        if current is None:
+            self._populate_global_sensor_detail_form(None)
+            return
+        node_id = str(current.data(Qt.ItemDataRole.UserRole) or "")
+        node = self._engine.get_io_node(node_id) if node_id else None
+        self._populate_global_sensor_detail_form(node)
+
+    def _on_global_io_role_changed(self, _index: int) -> None:
+        self._emit_global_io_node_update()
+        if self._active_global_io_node_id:
+            node = self._engine.get_io_node(self._active_global_io_node_id)
+            if node is not None:
+                self._populate_endpoints_into_combo(
+                    node,
+                    self.global_io_endpoint_combo,
+                    self.global_io_output_test_container,
+                    self.global_io_command_combo,
+                )
+
+    def _on_global_io_endpoint_changed(self, _index: int) -> None:
+        self._emit_global_io_node_update()
+        if self._active_global_io_node_id:
+            node = self._engine.get_io_node(self._active_global_io_node_id)
+            if node is not None:
+                self._refresh_output_commands_into_combo(
+                    node,
+                    self.global_io_output_test_container,
+                    self.global_io_command_combo,
+                )
+
+    def _emit_global_io_node_update(self, *_args: object) -> None:
+        if self._is_updating or self._active_global_io_node_id is None:
+            return
+        updates = {
+            "label": self.global_io_label_edit.text().strip(),
+            "role": str(self.global_io_role_combo.currentData() or "start_lights"),
+            "bound_endpoint": str(self.global_io_endpoint_combo.currentData() or ""),
+        }
+        self.io_node_updated.emit(self._active_global_io_node_id, updates)
+
+    def _on_global_io_test_output_clicked(self) -> None:
+        if self._active_global_io_node_id is None:
+            return
+        node = self._engine.get_io_node(self._active_global_io_node_id)
+        if node is None or not node.bound_endpoint:
+            return
+        cmd = str(
+            self.global_io_command_combo.currentData() or self.global_io_command_combo.currentText()
+        )
+        self._send_output_test_command(node, cmd)
+
+    def _on_global_io_delete_clicked(self) -> None:
+        if self._active_global_io_node_id is not None:
+            self.io_node_delete_requested.emit(self._active_global_io_node_id)
 
     def _refresh_piece_sensors(
         self,
@@ -1301,28 +1563,47 @@ class TrackPropertiesDock(QWidget):
         self.piece_sensors_list.blockSignals(False)
         self._populate_sensor_detail_form(chosen_node)
 
-    def _populate_io_endpoints_for_node(self, node: IoNode) -> None:
-        self.io_endpoint_combo.blockSignals(True)
-        self.io_endpoint_combo.clear()
-        self.io_endpoint_combo.addItem("(Unbound / Virtual)", "")
+    def _populate_endpoints_into_combo(
+        self,
+        node: IoNode,
+        endpoint_combo: QComboBox,
+        output_container: QWidget,
+        command_combo: QComboBox,
+    ) -> None:
+        endpoint_combo.blockSignals(True)
+        endpoint_combo.clear()
+        endpoint_combo.addItem("(Unbound / Virtual)", "")
         matched_index = 0
         for manifest, ep, key in self._io_registry.list_endpoints(direction=node.direction):
-            self.io_endpoint_combo.addItem(f"{manifest.device_name}: {ep.label}", key)
+            endpoint_combo.addItem(f"{manifest.device_name}: {ep.label}", key)
             if key == node.bound_endpoint:
-                matched_index = self.io_endpoint_combo.count() - 1
+                matched_index = endpoint_combo.count() - 1
         if node.bound_endpoint and matched_index == 0:
-            self.io_endpoint_combo.addItem(f"{node.bound_endpoint} (Offline)", node.bound_endpoint)
-            matched_index = self.io_endpoint_combo.count() - 1
-        self.io_endpoint_combo.setCurrentIndex(matched_index)
-        self.io_endpoint_combo.blockSignals(False)
+            endpoint_combo.addItem(f"{node.bound_endpoint} (Offline)", node.bound_endpoint)
+            matched_index = endpoint_combo.count() - 1
+        endpoint_combo.setCurrentIndex(matched_index)
+        endpoint_combo.blockSignals(False)
 
-        self._refresh_io_output_commands(node)
+        self._refresh_output_commands_into_combo(node, output_container, command_combo)
 
-    def _refresh_io_output_commands(self, node: IoNode) -> None:
+    def _populate_io_endpoints_for_node(self, node: IoNode) -> None:
+        self._populate_endpoints_into_combo(
+            node,
+            self.io_endpoint_combo,
+            self.io_output_test_container,
+            self.io_command_combo,
+        )
+
+    def _refresh_output_commands_into_combo(
+        self,
+        node: IoNode,
+        output_container: QWidget,
+        command_combo: QComboBox,
+    ) -> None:
         if node.direction != "output":
-            self.io_output_test_container.hide()
+            output_container.hide()
             return
-        self.io_command_combo.clear()
+        command_combo.clear()
         commands: list[str] = []
         if node.bound_endpoint:
             resolved = self._io_registry.get_endpoint(node.bound_endpoint)
@@ -1338,15 +1619,28 @@ class TrackPropertiesDock(QWidget):
             else:
                 commands = ["on", "off", "green", "yellow", "red_1", "red_5"]
         for cmd in commands:
-            self.io_command_combo.addItem(cmd, cmd)
-        self.io_output_test_container.show()
+            command_combo.addItem(cmd, cmd)
+        output_container.show()
+
+    def _refresh_io_output_commands(self, node: IoNode) -> None:
+        self._refresh_output_commands_into_combo(
+            node, self.io_output_test_container, self.io_command_combo
+        )
 
     def _refresh_io_endpoints_combo(self) -> None:
-        if self._active_io_node_id is None:
-            return
-        node = self._engine.get_io_node(self._active_io_node_id)
-        if node is not None:
-            self._populate_io_endpoints_for_node(node)
+        if self._active_io_node_id is not None:
+            node = self._engine.get_io_node(self._active_io_node_id)
+            if node is not None:
+                self._populate_io_endpoints_for_node(node)
+        if self._active_global_io_node_id is not None:
+            gnode = self._engine.get_io_node(self._active_global_io_node_id)
+            if gnode is not None:
+                self._populate_endpoints_into_combo(
+                    gnode,
+                    self.global_io_endpoint_combo,
+                    self.global_io_output_test_container,
+                    self.global_io_command_combo,
+                )
 
     def _on_io_role_changed(self, _index: int) -> None:
         self._emit_io_node_update()
@@ -1374,13 +1668,7 @@ class TrackPropertiesDock(QWidget):
         }
         self.io_node_updated.emit(self._active_io_node_id, updates)
 
-    def _on_io_test_output_clicked(self) -> None:
-        if self._active_io_node_id is None:
-            return
-        node = self._engine.get_io_node(self._active_io_node_id)
-        if node is None or not node.bound_endpoint:
-            return
-        cmd = str(self.io_command_combo.currentData() or self.io_command_combo.currentText())
+    def _send_output_test_command(self, node: IoNode, cmd: str) -> None:
         cmd_lower = cmd.strip().lower()
         if cmd_lower in {"on", "off"} and node.role == "power_relay":
             payload: dict[str, Any] = {"power": cmd_lower == "on"}
@@ -1402,6 +1690,15 @@ class TrackPropertiesDock(QWidget):
         else:
             payload = {"state": cmd}
         self._io_registry.send_output_command(self._mqtt_service, node.bound_endpoint, payload)
+
+    def _on_io_test_output_clicked(self) -> None:
+        if self._active_io_node_id is None:
+            return
+        node = self._engine.get_io_node(self._active_io_node_id)
+        if node is None or not node.bound_endpoint:
+            return
+        cmd = str(self.io_command_combo.currentData() or self.io_command_combo.currentText())
+        self._send_output_test_command(node, cmd)
 
     def _on_io_delete_clicked(self) -> None:
         if self._active_io_node_id is not None:
@@ -1455,6 +1752,7 @@ class TrackPropertiesDock(QWidget):
                 self.apply_button.setEnabled(False)
                 self.z_index_label.setText("Z-Index: —")
                 self.mode_stack.setCurrentIndex(self.GLOBAL_PAGE_INDEX)
+                self._refresh_global_sensors()
                 self.rotation_preview_cleared.emit()
                 return
 

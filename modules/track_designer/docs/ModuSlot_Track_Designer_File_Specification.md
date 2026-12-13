@@ -137,10 +137,11 @@ Array of logical sensor and actuator bindings anchored to placed track pieces (d
 | `node_id` | `string` | Unique identifier for the I/O marker within the layout (e.g., `"io_1"`). |
 | `label` | `string` | User-assigned display label (e.g., `"Sector 1 Gate"`). |
 | `direction` | `"input" \| "output"` | Whether the node is a track sensor (`"input"`) or actuator (`"output"`). |
-| `role` | `string` | Logical role (`lap_gate`, `sector_gate`, `pit_entry`, `pit_exit`, `speed_trap` for inputs; `start_lights`, `flag_indicator`, `power_relay`, `race_control`, `car_control`, `position_tower` for outputs). |
-| `instance_id` | `string` | `instance_id` of the parent `PlacedTrackItem` in `placed_pieces`. |
-| `lane` | `string` | Target Layer 3 slot identifier on the parent piece (e.g., `"0"`, `"1"`, or `"all"` for full-width gates/lights). |
-| `offset_mm` | `float` | Distance in `mm` along the selected slot from its entry port. |
+| `role` | `string` | Logical role (`lap_gate`, `sector_gate`, `pit_entry`, `pit_exit`, `speed_trap`, `marshal_pause` for inputs; `start_lights`, `flag_indicator`, `power_relay`, `race_control`, `car_control`, `position_tower` for outputs). |
+| `scope` | `"piece" \| "global"` | Optional scope discriminator. Set to `"global"` for track-wide I/O nodes not anchored to a placed piece; omitted or `"piece"` for piece-anchored markers. |
+| `instance_id` | `string \| null` | `instance_id` of the parent `PlacedTrackItem` in `placed_pieces`, or `null` for track-wide global I/O nodes (`start_lights`, `flag_indicator`, `power_relay`, `marshal_pause`, etc.). |
+| `lane` | `string \| null` | Target Layer 3 slot identifier on the parent piece (`"0"`, `"1"`, or `"all"`), or `null` for global nodes. |
+| `offset_mm` | `float \| null` | Distance in `mm` along the selected slot from its entry port, or `null` for global nodes. |
 | `bound_endpoint` | `string \| null` | Bound `IoDiscoveryRegistry` endpoint key (`"<module_id>/<device_id>/<endpoint_id>"`), or `null` / empty when unbound. |
 
 * **Input event payloads** (`moduslot/io/event/<key>`):

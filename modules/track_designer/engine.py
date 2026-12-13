@@ -1967,16 +1967,18 @@ class TrackDesignerEngine(BaseEngine):
 
     def add_io_node(
         self,
-        instance_id: str,
+        instance_id: str | None = None,
         *,
         label: str | None = None,
         role: str = "sector_gate",
-        lane: str = "all",
-        offset_mm: float = 0.0,
+        lane: str | None = "all",
+        offset_mm: float | None = 0.0,
         bound_endpoint: str = "",
     ) -> IoNode | None:
-        """Attach a new logical I/O marker to placed piece ``instance_id``."""
-        if self._graph.get_piece(instance_id) is None:
+        """Attach a new logical I/O marker to ``instance_id`` or globally when ``None``."""
+        cleaned_instance = instance_id.strip() if isinstance(instance_id, str) else ""
+        is_global = not cleaned_instance
+        if not is_global and self._graph.get_piece(cleaned_instance) is None:
             return None
         node_id = self._graph.next_io_node_id()
         direction = io_direction_for_role(role)
@@ -1986,9 +1988,9 @@ class TrackDesignerEngine(BaseEngine):
             label=resolved_label,
             direction=direction,
             role=role,
-            instance_id=instance_id,
-            lane=lane,
-            offset_mm=float(offset_mm),
+            instance_id=None if is_global else cleaned_instance,
+            lane=None if is_global else (lane or "all"),
+            offset_mm=None if is_global else float(offset_mm if offset_mm is not None else 0.0),
             bound_endpoint=bound_endpoint.strip(),
         )
         self._graph.add_io_node(node)
@@ -2012,9 +2014,9 @@ class TrackDesignerEngine(BaseEngine):
                 node.bound_endpoint = ""
             node.role = new_role
             node.direction = new_dir
-        if "lane" in updates:
+        if "lane" in updates and not node.is_global:
             node.lane = str(updates["lane"]).strip() or "all"
-        if "offset_mm" in updates:
+        if "offset_mm" in updates and not node.is_global and updates["offset_mm"] is not None:
             node.offset_mm = float(updates["offset_mm"])
         if "bound_endpoint" in updates:
             node.bound_endpoint = str(updates["bound_endpoint"]).strip()

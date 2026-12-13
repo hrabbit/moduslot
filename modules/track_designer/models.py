@@ -20,6 +20,7 @@ IO_INPUT_ROLES: tuple[str, ...] = (
     "pit_entry",
     "pit_exit",
     "speed_trap",
+    "marshal_pause",
 )
 IO_OUTPUT_ROLES: tuple[str, ...] = (
     "start_lights",
@@ -30,6 +31,15 @@ IO_OUTPUT_ROLES: tuple[str, ...] = (
     "position_tower",
 )
 ALL_IO_ROLES: tuple[str, ...] = (*IO_INPUT_ROLES, *IO_OUTPUT_ROLES)
+GLOBAL_IO_ROLES: tuple[str, ...] = (
+    "start_lights",
+    "flag_indicator",
+    "power_relay",
+    "race_control",
+    "car_control",
+    "position_tower",
+    "marshal_pause",
+)
 
 
 def io_direction_for_role(role: str) -> str:
@@ -49,27 +59,49 @@ def normalize_track_mode(value: object) -> Literal["analog", "digital"]:
 
 @dataclass
 class IoNode:
-    """Logical I/O sensor or actuator marker anchored to a ``PlacedPiece``."""
+    """Logical I/O sensor or actuator marker (piece-anchored or track-wide global)."""
 
     node_id: str
     label: str
     direction: str
     role: str
-    instance_id: str
-    lane: str = "all"
-    offset_mm: float = 0.0
+    instance_id: str | None = None
+    lane: str | None = "all"
+    offset_mm: float | None = 0.0
     bound_endpoint: str = ""
+
+    @property
+    def is_global(self) -> bool:
+        """Return True when this node is track-wide (not anchored to a placed piece)."""
+        return not (self.instance_id and self.instance_id.strip())
+
+    @property
+    def scope(self) -> str:
+        """Return ``'global'`` for track-wide nodes and ``'piece'`` for piece-anchored nodes."""
+        return "global" if self.is_global else "piece"
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize this I/O node to a JSON-compatible dictionary."""
+        if self.is_global:
+            return {
+                "node_id": self.node_id,
+                "label": self.label,
+                "direction": self.direction,
+                "role": self.role,
+                "scope": "global",
+                "instance_id": None,
+                "lane": None,
+                "offset_mm": None,
+                "bound_endpoint": self.bound_endpoint,
+            }
         return {
             "node_id": self.node_id,
             "label": self.label,
             "direction": self.direction,
             "role": self.role,
             "instance_id": self.instance_id,
-            "lane": self.lane,
-            "offset_mm": float(self.offset_mm),
+            "lane": self.lane or "all",
+            "offset_mm": float(self.offset_mm if self.offset_mm is not None else 0.0),
             "bound_endpoint": self.bound_endpoint,
         }
 
@@ -79,15 +111,32 @@ class IoNode:
         role = str(data.get("role", "sector_gate")).strip() or "sector_gate"
         raw_dir = str(data.get("direction", "")).strip().lower()
         direction = raw_dir if raw_dir in {"input", "output"} else io_direction_for_role(role)
-        lane = str(data.get("lane", "all")).strip() or "all"
+        raw_instance = data.get("instance_id")
+        raw_scope = str(data.get("scope", "")).strip().lower()
+        cleaned_instance = str(raw_instance).strip() if raw_instance is not None else ""
+        is_global = raw_scope == "global" or not cleaned_instance
+        if is_global:
+            return cls(
+                node_id=str(data.get("node_id") or f"io_{uuid.uuid4().hex[:8]}"),
+                label=str(data.get("label", "Global I/O")).strip() or "Global I/O",
+                direction=direction,
+                role=role,
+                instance_id=None,
+                lane=None,
+                offset_mm=None,
+                bound_endpoint=str(data.get("bound_endpoint", "")).strip(),
+            )
+        raw_lane = data.get("lane")
+        lane = str(raw_lane).strip() if raw_lane is not None else "all"
+        raw_offset = data.get("offset_mm")
         return cls(
             node_id=str(data.get("node_id") or f"io_{uuid.uuid4().hex[:8]}"),
             label=str(data.get("label", "I/O Marker")).strip() or "I/O Marker",
             direction=direction,
             role=role,
-            instance_id=str(data.get("instance_id", "")).strip(),
-            lane=lane,
-            offset_mm=float(data.get("offset_mm", 0.0)),
+            instance_id=cleaned_instance,
+            lane=lane or "all",
+            offset_mm=float(raw_offset if raw_offset is not None else 0.0),
             bound_endpoint=str(data.get("bound_endpoint", "")).strip(),
         )
 
