@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -20,6 +21,80 @@ IO_COMMAND_PREFIX = "moduslot/io/command"
 
 IO_DISCOVERY_WILDCARD = f"{IO_DISCOVERY_PREFIX}/#"
 IO_EVENT_WILDCARD = f"{IO_EVENT_PREFIX}/#"
+
+VALID_INPUT_KINDS: tuple[str, ...] = ("trigger",)
+VALID_OUTPUT_KINDS: tuple[str, ...] = (
+    "lights",
+    "relay",
+    "race_control",
+    "car_control",
+    "display",
+)
+VALID_RACE_CONTROL_COMMANDS: tuple[str, ...] = ("start", "pause", "reset")
+VALID_CAR_CONTROL_COMMANDS: tuple[str, ...] = (
+    "set_speed",
+    "set_brake",
+    "set_fuel",
+    "set_power_limit",
+)
+VALID_DISPLAY_COMMANDS: tuple[str, ...] = ("set_pos", "set_lap", "clear")
+
+
+def build_lane_input_payload(
+    lane: int,
+    *,
+    timestamp_ms: int | None = None,
+    **extra: Any,
+) -> dict[str, Any]:
+    """Build a standardized lane-based input event payload."""
+    payload: dict[str, Any] = {
+        "lane": int(lane),
+        "timestamp_ms": int(timestamp_ms if timestamp_ms is not None else time.time() * 1000),
+    }
+    payload.update(extra)
+    return payload
+
+
+def build_address_input_payload(
+    address: int,
+    *,
+    sector: int | None = None,
+    timestamp_ms: int | None = None,
+    **extra: Any,
+) -> dict[str, Any]:
+    """Build a standardized digital address-based input event payload (address ``0..7``)."""
+    addr = int(address)
+    if not 0 <= addr <= 7:
+        msg = f"Digital car address must be in 0..7, got {addr}"
+        raise ValueError(msg)
+    payload: dict[str, Any] = {
+        "address": addr,
+        "timestamp_ms": int(timestamp_ms if timestamp_ms is not None else time.time() * 1000),
+    }
+    if sector is not None:
+        payload["sector"] = int(sector)
+    payload.update(extra)
+    return payload
+
+
+def validate_output_command_payload(
+    payload: dict[str, Any],
+    *,
+    kind: str | None = None,
+) -> bool:
+    """Validate simple state/power or parameterized JSON command payloads for outputs."""
+    if not isinstance(payload, dict) or not payload:
+        return False
+    if kind == "car_control":
+        cmd = str(payload.get("command", "")).strip().lower()
+        return cmd in VALID_CAR_CONTROL_COMMANDS and ("address" in payload or "lane" in payload)
+    if kind == "display":
+        cmd = str(payload.get("command", "")).strip().lower()
+        return cmd in VALID_DISPLAY_COMMANDS
+    if kind == "race_control":
+        cmd = str(payload.get("command", payload.get("state", ""))).strip().lower()
+        return cmd in VALID_RACE_CONTROL_COMMANDS or bool(cmd)
+    return any(key in payload for key in ("state", "power", "command")) or bool(payload)
 
 
 def endpoint_key(module_id: str, device_id: str, endpoint_id: str) -> str:
@@ -44,7 +119,16 @@ def command_topic(module_id: str, device_id: str, endpoint_id: str) -> str:
 
 @dataclass(slots=True)
 class IoEndpoint:
-    """Descriptor for a single logical input sensor or output actuator on a device."""
+    """Descriptor for a single logical input sensor or output actuator on a device.
+
+    Standardized ``kind`` values:
+      * Inputs: ``"trigger"`` (lap/sector/pit/speed trap; lane-based events emit
+        ``{"lane": int, "timestamp_ms": int}`` and digital address-based events emit
+        ``{"address": int, "sector": int, "timestamp_ms": int}`` where ``address`` is
+        ``0..7`` with ``6`` = autonomous car and ``7`` = pace car).
+      * Outputs: ``"lights"``, ``"relay"``, ``"race_control"``, ``"car_control"``,
+        and ``"display"``.
+    """
 
     endpoint_id: str
     label: str
@@ -374,8 +458,16 @@ class IoDiscoveryRegistry(QObject):
         key: str,
         payload: dict[str, Any],
     ) -> bool:
-        """Publish a non-retained actuator command for canonical endpoint ``key``."""
+        """Publish a non-retained actuator command for canonical endpoint ``key``.
+
+        Supports both simple state/power payloads (``{"state": "green"}``,
+        ``{"power": true}``) and parameterized JSON commands (``{"command": "set_speed",
+        "address": 0, "value": 10}``).
+        """
         if not mqtt_service.is_connected:
+            return False
+        if not isinstance(payload, dict) or not payload:
+            _logger.warning("Invalid IO output command payload for %r: %r", key, payload)
             return False
         parts = key.strip().split("/")
         if len(parts) != 3 or not all(parts):

@@ -84,5 +84,8 @@
   "track_designer.mode.conflict_tooltip": "Incompatible analog and digital-only track parts on the same layout",
   "track_designer.mode.conflict_banner": "Analog/Digital conflict detected. Remove incompatible analog-only or digital-only parts.",
   "track_designer.mode.inspect_conflict": "Inspect Mode Conflict",
-  "track_designer.mode.inspect_conflict_tooltip": "Select incompatible analog and digital track pieces on the canvas"
+  "track_designer.mode.inspect_conflict_tooltip": "Select incompatible analog and digital track pieces on the canvas",
+  "track_designer.io.role.race_control": "Race Control",
+  "track_designer.io.role.car_control": "Car Control",
+  "track_designer.io.role.position_tower": "Position Tower"
 }

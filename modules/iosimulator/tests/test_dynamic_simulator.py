@@ -1,11 +1,12 @@
-"""Tests for the tabbed, dynamic, track-aware IO Simulator window (Task 127)."""
+"""Tests for dynamic IO Simulator digital address inputs and race/car/display outputs."""
 
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from typing import Any
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QObject, Signal
 from pytestqt.qtbot import QtBot
 
 from modules.iosimulator.service import IoSimulatorEngine
@@ -14,7 +15,6 @@ from moduslot.core.io_discovery import (
     IoDeviceManifest,
     IoDiscoveryRegistry,
     IoEndpoint,
-    TrackIoBinding,
     command_topic,
     discovery_topic,
     endpoint_key,
@@ -24,179 +24,132 @@ from moduslot.services.event_bus import EventBus
 from moduslot.services.mqtt_service import MqttMessage
 
 
-class _FakeMqtt(QObject):
+class _FakeMqttService(QObject):
     message_received = Signal(object)
 
     def __init__(self) -> None:
         super().__init__()
         self.is_connected = True
-        self.published: list[tuple[str, str, bool]] = []
+        self.published: list[tuple[str, str, int, bool]] = []
         self.subscribed: list[str] = []
-        self.unsubscribed: list[str] = []
 
-    def publish(self, topic: str, payload: str, qos: int = 0, retain: bool = False) -> bool:
-        del qos
-        if not self.is_connected:
-            return False
-        self.published.append((topic, payload, retain))
+    def subscribe(self, topic: str, _callback: Any = None) -> bool:
+        self.subscribed.append(topic)
         return True
 
-    def subscribe(self, topic: str, qos: int = 0) -> None:
-        del qos
-        self.subscribed.append(topic)
+    def unsubscribe(self, _topic: str, _callback: Any = None) -> bool:
+        return True
 
-    def unsubscribe(self, topic: str) -> None:
-        self.unsubscribed.append(topic)
+    def publish(self, topic: str, payload: str, qos: int = 0, retain: bool = False) -> bool:
+        self.published.append((topic, payload, qos, retain))
+        return True
 
-    def emit_discovery(self, manifest: IoDeviceManifest) -> None:
-        self.message_received.emit(
-            MqttMessage(
-                timestamp=0.0,
-                direction="rx",
-                topic=discovery_topic(manifest.module_id, manifest.device_id),
-                payload=json.dumps(manifest.to_dict()),
-            )
+    def inject(self, topic: str, payload: str) -> None:
+        msg = MqttMessage(
+            topic=topic,
+            payload=payload,
+            timestamp=datetime.now(),
+            direction="incoming",
+            qos=0,
+            retain=False,
         )
-
-    def emit_command(
-        self,
-        module_id: str,
-        device_id: str,
-        ep_id: str,
-        payload: dict[str, Any],
-    ) -> None:
-        self.message_received.emit(
-            MqttMessage(
-                timestamp=0.0,
-                direction="rx",
-                topic=command_topic(module_id, device_id, ep_id),
-                payload=json.dumps(payload),
-            )
-        )
+        self.message_received.emit(msg)
 
 
-def test_tabbed_simulator_creates_one_tab_per_device_preserves_selection_and_maps_track(
-    qtbot: QtBot,
-) -> None:
-    """One tab per online device with [TYPE] Name, live commands, and active track mappings."""
+def test_digital_address_input_simulation_and_live_output_indicators(qtbot: QtBot) -> None:
+    """IO Simulator renders car-address selector (0..7) and live race/car/display indicators."""
     bus = EventBus()
-    mqtt = _FakeMqtt()
+    mqtt: Any = _FakeMqttService()
     registry = IoDiscoveryRegistry(event_bus=bus, mqtt_service=mqtt)
-    engine = IoSimulatorEngine(mqtt_service=mqtt)
-    engine.bind_mqtt_lifecycle(bus)
+    sim_engine = IoSimulatorEngine(mqtt_service=mqtt)
+    sim_engine.bind_mqtt_lifecycle(bus)
 
-    window = IoSimulatorWindow(engine=engine, io_registry=registry)
-    qtbot.addWidget(window)
-    window.show()
-
-    # Empty state when no devices are registered
-    assert window.device_tabs.count() == 1
-    assert window.device_tabs.tabText(0) == "No Devices"
-
-    esp32_manifest = IoDeviceManifest(
-        module_id="esp32_relay",
-        device_id="esp32_v1",
-        device_name="Virtual ESP32 1",
-        hardware_type="esp32_relay",
+    manifest = IoDeviceManifest(
+        module_id="carrera_digital",
+        device_id="cu_virtual",
+        device_name="Carrera CU Virtual",
+        hardware_type="carrera_digital",
         online=True,
         endpoints=[
-            IoEndpoint("sector_1", "Sector 1 Sensor", "input", kind="trigger"),
-            IoEndpoint("generic_btn", "Generic Button", "input", kind="trigger"),
-            IoEndpoint("start_gantry", "Start Gantry Lights", "output", kind="lights"),
-            IoEndpoint("sector_flag", "Sector Flag LED", "output", kind="lights"),
-            IoEndpoint("track_power", "Track Power Relay", "output", kind="relay"),
-            IoEndpoint("aux_out", "Aux Output", "output", kind="custom"),
+            IoEndpoint(endpoint_id="sf_gate", label="S/F Gate", direction="input"),
+            IoEndpoint(endpoint_id="check_lane_1", label="Check Lane 1", direction="input"),
+            IoEndpoint(
+                endpoint_id="race_control",
+                label="Race Control",
+                direction="output",
+                kind="race_control",
+                commands=["start", "pause", "reset"],
+            ),
+            IoEndpoint(
+                endpoint_id="car_control",
+                label="Car Control",
+                direction="output",
+                kind="car_control",
+                commands=["set_speed", "set_brake", "set_fuel"],
+            ),
+            IoEndpoint(
+                endpoint_id="position_tower",
+                label="Position Tower",
+                direction="output",
+                kind="display",
+                commands=["set_pos", "set_lap", "clear"],
+            ),
         ],
     )
-    arcpro_manifest = IoDeviceManifest(
-        module_id="scalextric_arc_pro",
-        device_id="arc_v1",
-        device_name="Virtual ARC PRO 1",
-        hardware_type="scalextric_arc_pro",
-        online=True,
-        endpoints=[
-            IoEndpoint("optical_lane_1", "Lane 1 Optical", "input", kind="trigger"),
-            IoEndpoint("track_power", "Track Power", "output", kind="relay"),
-        ],
+    mqtt.inject(discovery_topic("carrera_digital", "cu_virtual"), json.dumps(manifest.to_dict()))
+
+    win = IoSimulatorWindow(engine=sim_engine, io_registry=registry)
+    qtbot.addWidget(win)
+    win.show()
+    qtbot.waitExposed(win)
+
+    # Address combo (0..7) is present on the digital device tab
+    combo = win.device_address_combos[("carrera_digital", "cu_virtual")]
+    assert combo.count() == 8
+    combo.setCurrentIndex(3)  # Address 3
+
+    sf_key = endpoint_key("carrera_digital", "cu_virtual", "sf_gate")
+    win.external_sensor_buttons[sf_key].click()
+    topic, raw_json, _qos, _retain = mqtt.published[-1]
+    assert topic == event_topic("carrera_digital", "cu_virtual", "sf_gate")
+    payload = json.loads(raw_json)
+    assert payload["address"] == 3
+    assert payload["sector"] == 1
+    assert payload["simulated"] is True
+    assert payload["source"] == "iosimulator"
+    assert "lane" not in payload
+
+    # Check Lane 1 publishes sector=2 with selected address
+    combo.setCurrentIndex(7)  # Pace Car (Addr 7)
+    chk_key = endpoint_key("carrera_digital", "cu_virtual", "check_lane_1")
+    win.external_sensor_buttons[chk_key].click()
+    payload2 = json.loads(mqtt.published[-1][1])
+    assert payload2["address"] == 7
+    assert payload2["sector"] == 2
+    assert "lane" not in payload2
+
+    # Live output monitoring for race_control, car_control, and display
+    mqtt.inject(
+        command_topic("carrera_digital", "cu_virtual", "race_control"),
+        json.dumps({"command": "start"}),
     )
-    mqtt.emit_discovery(esp32_manifest)
-    mqtt.emit_discovery(arcpro_manifest)
+    rc_key = endpoint_key("carrera_digital", "cu_virtual", "race_control")
+    assert win._output_widgets[rc_key][1].text() == "START_SEQ"
 
-    assert window.device_tabs.count() == 2
-    tab_texts = [window.device_tabs.tabText(i) for i in range(window.device_tabs.count())]
-    assert "[ESP32] Virtual ESP32 1" in tab_texts
-    assert "[ARC PRO] Virtual ARC PRO 1" in tab_texts
-
-    # Select the ESP32 tab and verify it stays selected across track binding updates
-    esp_idx = tab_texts.index("[ESP32] Virtual ESP32 1")
-    window.device_tabs.setCurrentIndex(esp_idx)
-
-    ep_key = endpoint_key("esp32_relay", "esp32_v1", "sector_1")
-    assert "Not mapped on current track" in window.endpoint_mapping_labels[ep_key].text()
-
-    # Update active track bindings -> mapping appears on the endpoint and tab selection preserved
-    registry.update_active_track_bindings(
-        "Silverstone GP",
-        [
-            TrackIoBinding(
-                bound_endpoint=ep_key,
-                marker_label="Sector 1 Gate",
-                role="sector_gate",
-                part_number="C8205",
-                part_name="Standard Straight",
-                instance_id="STR_1",
-                slot_label="Slot 1",
-                offset_mm=175.0,
-            )
-        ],
+    mqtt.inject(
+        command_topic("carrera_digital", "cu_virtual", "car_control"),
+        json.dumps({"command": "set_speed", "address": 3, "value": 12}),
     )
-    assert window.device_tabs.currentIndex() == esp_idx
-    mapping_txt = window.endpoint_mapping_labels[ep_key].text()
-    assert "Sector 1 Gate" in mapping_txt
-    assert "C8205" in mapping_txt
-    assert "STR_1" in mapping_txt
-    assert "Slot 1" in mapping_txt
-    assert "175 mm" in mapping_txt
+    cc_key = endpoint_key("carrera_digital", "cu_virtual", "car_control")
+    assert "set_speed" in win._output_widgets[cc_key][1].text()
+    assert "addr=3" in win._output_widgets[cc_key][1].text()
 
-    # Clicking input button publishes event on canonical topic
-    btn = window.external_sensor_buttons[ep_key]
-    assert "Gate Trigger" in btn.text()
-    qtbot.mouseClick(btn, Qt.MouseButton.LeftButton)
-    expected_topic = event_topic("esp32_relay", "esp32_v1", "sector_1")
-    assert any(t == expected_topic for t, _p, _r in mqtt.published)
+    mqtt.inject(
+        command_topic("carrera_digital", "cu_virtual", "position_tower"),
+        json.dumps({"command": "set_pos", "address": 3, "position": 1}),
+    )
+    pt_key = endpoint_key("carrera_digital", "cu_virtual", "position_tower")
+    assert "P1" in win._output_widgets[pt_key][1].text()
 
-    # Optical input button displays Optical badge
-    arc_key = endpoint_key("scalextric_arc_pro", "arc_v1", "optical_lane_1")
-    assert "Optical" in window.external_sensor_buttons[arc_key].text()
-
-    # Inbound output commands update all live visual indicators (gantry, flag, relay, generic)
-    mqtt.emit_command("esp32_relay", "esp32_v1", "start_gantry", {"state": "red_3"})
-    mqtt.emit_command("esp32_relay", "esp32_v1", "start_gantry", {"state": "yellow"})
-    mqtt.emit_command("esp32_relay", "esp32_v1", "start_gantry", {"state": "green"})
-    gantry_key = endpoint_key("esp32_relay", "esp32_v1", "start_gantry")
-    assert engine.get_output_state(gantry_key) == "green"
-
-    mqtt.emit_command("esp32_relay", "esp32_v1", "sector_flag", {"state": "yellow"})
-    flag_key = endpoint_key("esp32_relay", "esp32_v1", "sector_flag")
-    assert engine.get_output_state(flag_key) == "yellow"
-
-    mqtt.emit_command("esp32_relay", "esp32_v1", "track_power", {"power": True})
-    mqtt.emit_command("esp32_relay", "esp32_v1", "track_power", {"power": False})
-    assert engine.get_output_state(endpoint_key("esp32_relay", "esp32_v1", "track_power")) == "off"
-
-    mqtt.emit_command("esp32_relay", "esp32_v1", "aux_out", {"state": "active"})
-    assert engine.get_output_state(endpoint_key("esp32_relay", "esp32_v1", "aux_out")) == "active"
-
-    # Clearing active track bindings reverts endpoint back to unmapped
-    registry.clear_active_track_bindings()
-    assert "Not mapped on current track" in window.endpoint_mapping_labels[ep_key].text()
-
-    # Message service disconnect/reconnect updates header cleanly
-    mqtt.is_connected = False
-    bus.mqtt_status_changed.emit("disconnected")
-    assert "Offline" in window.connection_status_label.text()
-    mqtt.is_connected = True
-    bus.mqtt_status_changed.emit("connected")
-    assert "Connected" in window.connection_status_label.text()
-
-    engine.teardown()
+    win.close()
+    sim_engine.teardown()

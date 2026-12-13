@@ -116,6 +116,16 @@ Explicit Layer 2 port-to-port and terminal-to-terminal topological joints:
 
 Summarizes total part counts (`part_number`, `name`, `quantity`) for quick inspection without loading the full canvas.
 
+### 3.5 `io_nodes` (Logical I/O Markers & Endpoints)
+
+Each entry in `io_nodes` anchors a logical sensor (`direction: "input"`) or actuator (`direction: "output"`) to a placed piece (`instance_id`, `lane`, `offset_mm`) and optionally binds it to a canonical `IoDiscoveryRegistry` endpoint key (`"<module_id>/<device_id>/<endpoint_id>"`):
+
+* **Input roles**: `lap_gate`, `sector_gate`, `pit_entry`, `pit_exit`, `speed_trap`.
+  * Lane-based hardware emits `{"lane": <int>, "timestamp_ms": <int>}` on `moduslot/io/event/<key>`.
+  * Digital address-based hardware emits `{"address": <0..7>, "sector": <int>, "timestamp_ms": <int>}` (where `6` = autonomous car, `7` = pace car).
+* **Output roles**: `start_lights`, `flag_indicator`, `power_relay`, `race_control`, `car_control`, `position_tower`.
+  * Standardized output `kind`s: `"lights"`, `"relay"`, `"race_control"` (`{"command": "start"|"pause"|"reset"}`), `"car_control"` (`{"command": "set_speed"|"set_brake"|"set_fuel"|"set_power_limit", "address"|"lane": <int>, "value": <int>}`), and `"display"` (`{"command": "set_pos"|"set_lap"|"clear", ...}`).
+
 ---
 
 ## 4. Deserialization & Solver Reconstruction

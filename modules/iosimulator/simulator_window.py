@@ -9,6 +9,7 @@ import shiboken6
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QShowEvent
 from PySide6.QtWidgets import (
+    QComboBox,
     QDialog,
     QFrame,
     QGroupBox,
@@ -43,7 +44,38 @@ _FLAG_COLORS: dict[str, tuple[str, str]] = {
 _HARDWARE_TYPE_LABELS: dict[str, tuple[str, str]] = {
     "esp32_relay": ("ESP32", "ESP32 Controller"),
     "scalextric_arc_pro": ("ARC PRO", "Scalextric ARC PRO"),
+    "carrera_digital": ("Carrera", "Carrera Digital 124/132"),
 }
+
+_RACE_CONTROL_COLORS: dict[str, tuple[str, str]] = {
+    "off": ("#374151", "IDLE"),
+    "idle": ("#374151", "IDLE"),
+    "start_seq": ("#22C55E", "START_SEQ"),
+    "start": ("#22C55E", "START_SEQ"),
+    "paused": ("#EAB308", "PAUSED"),
+    "pause": ("#EAB308", "PAUSED"),
+    "reset": ("#3B82F6", "RESET"),
+}
+
+_DIGITAL_SECTOR_ENDPOINTS: dict[str, int] = {
+    "sf_gate": 1,
+    "check_lane_1": 2,
+    "check_lane_2": 3,
+}
+
+
+def is_address_based_device(device: IoDeviceManifest) -> bool:
+    """Return True when ``device`` uses digital car-address (0..7) input events."""
+    hw = device.hardware_type.strip().lower()
+    mod = device.module_id.strip().lower()
+    if "carrera" in hw or "carrera" in mod or "digital" in hw:
+        return True
+    return any(ep.endpoint_id in _DIGITAL_SECTOR_ENDPOINTS for ep in device.endpoints)
+
+
+def sector_for_endpoint(endpoint_id: str) -> int | None:
+    """Return the digital sector index for ``endpoint_id``, or ``None`` if not a sector gate."""
+    return _DIGITAL_SECTOR_ENDPOINTS.get(endpoint_id.strip().lower())
 
 
 def format_device_type_badge(hardware_type: str, module_id: str) -> tuple[str, str]:
@@ -138,6 +170,7 @@ class IoSimulatorWindow(QDialog):
         self._tab_device_keys: list[tuple[str, str]] = []
         self.external_sensor_buttons: dict[str, QPushButton] = {}
         self.endpoint_mapping_labels: dict[str, QLabel] = {}
+        self.device_address_combos: dict[tuple[str, str], QComboBox] = {}
         self._output_widgets: dict[str, tuple[str, QWidget]] = {}
 
         self._build_ui()
@@ -228,6 +261,7 @@ class IoSimulatorWindow(QDialog):
         self._tab_device_keys.clear()
         self.external_sensor_buttons.clear()
         self.endpoint_mapping_labels.clear()
+        self.device_address_combos.clear()
         self._output_widgets.clear()
 
         devices = self._io_registry.list_devices(online_only=True)
@@ -297,8 +331,25 @@ class IoSimulatorWindow(QDialog):
             in_group = QGroupBox("Inputs (Simulated Sensor Triggers)", content)
             in_layout = QVBoxLayout(in_group)
             in_layout.setSpacing(6)
+            address_combo: QComboBox | None = None
+            if is_address_based_device(device):
+                addr_row = QHBoxLayout()
+                addr_row.addWidget(QLabel("Car Address (0–7):", in_group))
+                address_combo = QComboBox(in_group)
+                address_combo.setObjectName(
+                    f"combo_sim_address_{device.module_id}_{device.device_id}"
+                )
+                for addr in range(6):
+                    address_combo.addItem(f"Car {addr + 1} (Addr {addr})", addr)
+                address_combo.addItem("Autonomous Car (Addr 6)", 6)
+                address_combo.addItem("Pace Car (Addr 7)", 7)
+                addr_row.addWidget(address_combo, 1)
+                in_layout.addLayout(addr_row)
+                self.device_address_combos[(device.module_id, device.device_id)] = address_combo
             for ep in inputs:
-                in_layout.addWidget(self._build_input_row(device, ep, in_group))
+                in_layout.addWidget(
+                    self._build_input_row(device, ep, in_group, address_combo=address_combo)
+                )
             layout.addWidget(in_group)
 
         if outputs:
@@ -333,6 +384,8 @@ class IoSimulatorWindow(QDialog):
         device: IoDeviceManifest,
         ep: IoEndpoint,
         parent: QWidget,
+        *,
+        address_combo: QComboBox | None = None,
     ) -> QFrame:
         ep_key = endpoint_key(device.module_id, device.device_id, ep.endpoint_id)
         bindings = self._io_registry.get_bindings_for_endpoint(ep_key)
@@ -350,11 +403,24 @@ class IoSimulatorWindow(QDialog):
         style_tag = format_input_style_tag(ep)
         btn = QPushButton(f"{style_tag}  •  {ep.label}", card)
         btn.setObjectName(f"btn_sim_input_{device.module_id}_{device.device_id}_{ep.endpoint_id}")
-        btn.clicked.connect(
-            lambda _checked=False, m=device.module_id, d=device.device_id, e=ep.endpoint_id: (
-                self._engine.trigger_endpoint(m, d, e)
-            )
-        )
+
+        def _on_trigger(
+            _checked: bool = False,
+            m: str = device.module_id,
+            d: str = device.device_id,
+            e: str = ep.endpoint_id,
+            combo: QComboBox | None = address_combo,
+        ) -> None:
+            extra: dict[str, object] | None = None
+            if combo is not None:
+                addr = int(combo.currentData() or 0)
+                extra = {"address": addr}
+                sec = sector_for_endpoint(e)
+                if sec is not None:
+                    extra["sector"] = sec
+            self._engine.trigger_endpoint(m, d, e, extra_payload=extra)
+
+        btn.clicked.connect(_on_trigger)
         top.addWidget(btn)
         row_layout.addLayout(top)
         self.external_sensor_buttons[ep_key] = btn
@@ -406,6 +472,39 @@ class IoSimulatorWindow(QDialog):
             self._apply_relay_style(pill, current_state)
             top.addWidget(pill, 1)
             self._output_widgets[ep_key] = ("relay", pill)
+        elif ep.kind == "race_control":
+            top.addWidget(QLabel(f"🏁 {ep.label}:", card))
+            pill = QLabel(card)
+            pill.setObjectName(
+                f"lbl_sim_out_{device.module_id}_{device.device_id}_{ep.endpoint_id}"
+            )
+            pill.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            pill.setFixedHeight(22)
+            self._apply_race_control_style(pill, current_state)
+            top.addWidget(pill, 1)
+            self._output_widgets[ep_key] = ("race_control", pill)
+        elif ep.kind == "car_control":
+            top.addWidget(QLabel(f"🏎️ {ep.label}:", card))
+            pill = QLabel(card)
+            pill.setObjectName(
+                f"lbl_sim_out_{device.module_id}_{device.device_id}_{ep.endpoint_id}"
+            )
+            pill.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            pill.setFixedHeight(22)
+            self._apply_summary_pill_style(pill, current_state)
+            top.addWidget(pill, 1)
+            self._output_widgets[ep_key] = ("car_control", pill)
+        elif ep.kind == "display":
+            top.addWidget(QLabel(f"📊 {ep.label}:", card))
+            pill = QLabel(card)
+            pill.setObjectName(
+                f"lbl_sim_out_{device.module_id}_{device.device_id}_{ep.endpoint_id}"
+            )
+            pill.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            pill.setFixedHeight(22)
+            self._apply_summary_pill_style(pill, current_state)
+            top.addWidget(pill, 1)
+            self._output_widgets[ep_key] = ("display", pill)
         else:
             top.addWidget(QLabel(f"⚙️ {ep.label}:", card))
             pill = QLabel(current_state.upper(), card)
@@ -442,8 +541,32 @@ class IoSimulatorWindow(QDialog):
             self._apply_flag_style(widget, state)
         elif kind == "relay" and isinstance(widget, QLabel):
             self._apply_relay_style(widget, state)
+        elif kind == "race_control" and isinstance(widget, QLabel):
+            self._apply_race_control_style(widget, state)
+        elif kind in {"car_control", "display"} and isinstance(widget, QLabel):
+            self._apply_summary_pill_style(widget, state)
         elif isinstance(widget, QLabel):
             widget.setText(state.upper())
+
+    @staticmethod
+    def _apply_race_control_style(label: QLabel, state: str) -> None:
+        color, text = _RACE_CONTROL_COLORS.get(state.strip().lower(), ("#374151", state.upper()))
+        label.setText(text)
+        label.setStyleSheet(
+            f"background-color: {color}; color: #FFFFFF; border-radius: 4px; "
+            f"font-weight: 600; padding: 2px 8px; border: none;"
+        )
+
+    @staticmethod
+    def _apply_summary_pill_style(label: QLabel, state: str) -> None:
+        cleaned = state.strip()
+        text = "IDLE" if not cleaned or cleaned.lower() == "off" else cleaned
+        color = "#374151" if text == "IDLE" else "#0284C7"
+        label.setText(text)
+        label.setStyleSheet(
+            f"background-color: {color}; color: #FFFFFF; border-radius: 4px; "
+            f"font-weight: 600; padding: 2px 8px; border: none;"
+        )
 
     @staticmethod
     def _apply_flag_style(label: QLabel, state: str) -> None:

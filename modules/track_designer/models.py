@@ -25,6 +25,9 @@ IO_OUTPUT_ROLES: tuple[str, ...] = (
     "start_lights",
     "flag_indicator",
     "power_relay",
+    "race_control",
+    "car_control",
+    "position_tower",
 )
 ALL_IO_ROLES: tuple[str, ...] = (*IO_INPUT_ROLES, *IO_OUTPUT_ROLES)
 

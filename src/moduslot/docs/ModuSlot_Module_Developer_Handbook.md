@@ -1,6 +1,6 @@
-# ModuSlot Module Developer Handbook & API Reference (v1.0.7)
+# ModuSlot Module Developer Handbook & API Reference (v1.0.9)
 
-**Document Version**: `1.0.7`  
+**Document Version**: `1.0.9`  
 **Target API**: ModuSlot Module API `v1.0.0`  
 **Minimum Runtime**: Python `>= 3.11`, PySide6 (Qt 6), SQLite 3 (WAL mode)
 
@@ -355,6 +355,41 @@ ModuSlot decouples user-facing text and visual styling from module code so third
 
 * **Mandatory `i18n` Language Files**: **All** user-facing strings—menu items, toolbar actions, dock panel titles, form labels, buttons, tooltips, dialogs, status badges, and dynamic help titles—**must** be defined in `<module_id>/i18n/en.json` and resolved via `self.context.i18n.t("<module_id>.<key>", default="...")`. Never hardcode raw user-facing string literals in Python UI code. The lookup hierarchy checks `~/.moduslot/languages/<lang>/overrides.json`, then module dictionaries, then `default` English fallbacks.
 * **Theming**: Never hardcode hex colors (`#0B0F19`, `#FFFFFF`) in widget stylesheets. Use semantic object names (`setObjectName(...)`) and QSS CSS variables (`var(--bg-canvas)`, `var(--bg-surface)`, `var(--bg-card)`, `var(--border-subtle)`, `var(--text-primary)`, `var(--text-secondary)`, `var(--accent)`), and reconnect/refresh custom painted `QGraphicsScene` items on `ThemeManager.theme_changed`.
+
+### 6.4 Reading Track Layout Documents (`~/.moduslot/documents/tracks/*.json`)
+
+Modules that consume saved Track Designer layouts (such as race control or telemetry plugins) should read layout-level settings from the document's `metadata` object rather than inferring them solely from hardware part numbers (for example, dual-mode powerbases like `C8435` can operate in either analog or digital mode):
+
+| Field | Values | Default (if omitted) | Notes |
+| :--- | :--- | :--- | :--- |
+| `metadata.track_mode` | `"analog"` \| `"digital"` | `"analog"` | Automatically locked to `"digital"` when digital-only parts are installed; user-toggleable when only dual-mode parts are present. |
+| `metadata.flow_direction` | `"forward"` \| `"reverse"` | `"forward"` | Travel direction relative to the primary start-grid / powerbase anchor (`port_entry -> port_exit` vs. `port_exit -> port_entry`); locked when directional parts are present. |
+
+Always fall back cleanly to `"analog"` and `"forward"` when reading legacy `.json` track files that omit these keys:
+
+```python
+metadata = track_data.get("metadata", {})
+track_mode = metadata.get("track_mode", "analog")
+flow_direction = metadata.get("flow_direction", "forward")
+io_nodes = track_data.get("io_nodes", [])
+```
+
+#### Configured Track Sensors & I/O (`io_nodes` + `IoDiscoveryRegistry`)
+
+Track layouts store configured sensors and actuators in the optional top-level `io_nodes` list (see `ModuSlot_Track_Designer_File_Specification` Section 3.5). Each entry describes a logical `role` (`lap_gate`, `sector_gate`, `pit_entry`, `pit_exit`, `speed_trap`, `start_lights`, `flag_indicator`, `power_relay`, `race_control`, `car_control`, `position_tower`), its physical anchor (`instance_id`, `lane`, `offset_mm`), and its `bound_endpoint` (`"<module_id>/<device_id>/<endpoint_id>"`).
+
+Because modules never import each other directly, consume live hardware/virtual endpoints through `self.context.io_registry` (`IoDiscoveryRegistry`):
+
+* **Inspect live devices & endpoints**: Call `io_registry.list_devices(online_only=True)` or `io_registry.list_endpoints(direction="input" | "output")` to check which `bound_endpoint` keys from `io_nodes` are currently online and what `commands` outputs support.
+* **Receive sensor triggers**: Connect to `io_registry.io_event_received(endpoint_key: str, payload: dict)` and match `endpoint_key` against the track's `io_nodes` (e.g., `role == "lap_gate"` or `"sector_gate"`).
+  * **Lane-based inputs** (analog hardware) emit `{"lane": <int>, "timestamp_ms": <int>}`.
+  * **Address-based inputs** (digital hardware) emit `{"address": <0..7>, "sector": <int>, "timestamp_ms": <int>}` (where `6` = autonomous car, `7` = pace car).
+* **Drive track outputs**: Call `io_registry.send_output_command(self.context.mqtt_service, endpoint_key, payload)` for standardized output `kind`s:
+  * `"lights"` (`{"state": "green" | "yellow" | "red_1".."red_5" | "off"}`),
+  * `"relay"` (`{"power": true | false}`),
+  * `"race_control"` (`{"command": "start" | "pause" | "reset"}`),
+  * `"car_control"` (`{"command": "set_speed" | "set_brake" | "set_fuel" | "set_power_limit", "address" | "lane": <int>, "value": <int>}`),
+  * `"display"` (`{"command": "set_pos" | "set_lap" | "clear", "address": <int>, "position": <int>, "value": <int>}`).
 
 ---
 

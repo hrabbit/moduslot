@@ -121,3 +121,43 @@ def test_properties_sensors_tab_inline_add_edit_canvas_sync_and_delete(
     assert dock.piece_sensors_list.count() == 1
     assert dock.selection_tabs.tabText(TrackPropertiesDock.SENSORS_TAB_INDEX) == "Sensors (1)"
     assert engine.get_io_node(first_id) is None
+
+
+def test_sensors_tab_supports_race_control_car_control_and_position_tower_roles(
+    tmp_path: Path,
+) -> None:
+    """New output roles serialize cleanly in io_nodes and resolve as output direction."""
+    from modules.track_designer.models import (
+        ALL_IO_ROLES,
+        IoNode,
+        TrackCircuitGraph,
+        io_direction_for_role,
+    )
+    from modules.track_designer.persistence import TrackSerializer
+
+    for role in ("race_control", "car_control", "position_tower"):
+        assert role in ALL_IO_ROLES
+        assert io_direction_for_role(role) == "output"
+
+    graph = TrackCircuitGraph()
+    for idx, role in enumerate(("race_control", "car_control", "position_tower"), start=1):
+        graph.add_io_node(
+            IoNode(
+                node_id=f"io_{idx}",
+                label=f"Test {role}",
+                direction="output",
+                role=role,
+                instance_id="piece_1",
+                bound_endpoint=f"carrera_digital/cu_1/{role}",
+            )
+        )
+
+    save_path = tmp_path / "io_roles_layout.json"
+    TrackSerializer.save(graph, save_path)
+    loaded = TrackSerializer.load(save_path)
+    assert [n.role for n in loaded.io_nodes.values()] == [
+        "race_control",
+        "car_control",
+        "position_tower",
+    ]
+    assert all(n.direction == "output" for n in loaded.io_nodes.values())

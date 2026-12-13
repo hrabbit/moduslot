@@ -114,10 +114,12 @@ class IoSimulatorEngine(BaseEngine):
             "simulated": True,
             "source": SIMULATOR_MODULE_ID,
         }
-        if endpoint_id.endswith("_1"):
-            payload["lane"] = 1
-        elif endpoint_id.endswith("_2"):
-            payload["lane"] = 2
+        has_address = isinstance(extra_payload, dict) and "address" in extra_payload
+        if not has_address:
+            if endpoint_id.endswith("_1"):
+                payload["lane"] = 1
+            elif endpoint_id.endswith("_2"):
+                payload["lane"] = 2
         if extra_payload:
             payload.update(extra_payload)
         ok = IoDiscoveryRegistry.publish_input_event(
@@ -154,6 +156,31 @@ class IoSimulatorEngine(BaseEngine):
         if isinstance(payload, dict):
             if endpoint_id == "track_power" and "power" in payload:
                 return "on" if bool(payload["power"]) else "off"
+            if "command" in payload:
+                cmd = str(payload.get("command", "")).strip().lower()
+                if cmd == "start":
+                    return "start_seq"
+                if cmd == "pause":
+                    return "paused"
+                if cmd == "reset":
+                    return "reset"
+                if cmd in {"set_speed", "set_brake", "set_fuel", "set_power_limit"}:
+                    target = (
+                        f"addr={payload['address']}"
+                        if "address" in payload
+                        else f"lane={payload.get('lane', '?')}"
+                    )
+                    val = payload.get("value", "?")
+                    return f"{cmd} ({target}, val={val})"
+                if cmd == "set_pos":
+                    return (
+                        f"pos addr={payload.get('address', '?')} -> P{payload.get('position', '?')}"
+                    )
+                if cmd == "set_lap":
+                    return f"lap {payload.get('value', '?')}"
+                if cmd == "clear":
+                    return "cleared"
+                return cmd or "idle"
             if "state" in payload:
                 return str(payload["state"]).strip().lower() or "off"
         return str(payload).strip().lower() or "off"

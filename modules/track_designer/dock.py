@@ -1329,7 +1329,14 @@ class TrackPropertiesDock(QWidget):
             if resolved is not None:
                 commands = list(resolved[1].commands)
         if not commands:
-            commands = ["on", "off", "green", "yellow", "red_1", "red_5"]
+            if node.role == "race_control":
+                commands = ["start", "pause", "reset"]
+            elif node.role == "car_control":
+                commands = ["set_speed", "set_brake", "set_fuel", "set_power_limit"]
+            elif node.role == "position_tower":
+                commands = ["set_pos", "set_lap", "clear"]
+            else:
+                commands = ["on", "off", "green", "yellow", "red_1", "red_5"]
         for cmd in commands:
             self.io_command_combo.addItem(cmd, cmd)
         self.io_output_test_container.show()
@@ -1374,11 +1381,26 @@ class TrackPropertiesDock(QWidget):
         if node is None or not node.bound_endpoint:
             return
         cmd = str(self.io_command_combo.currentData() or self.io_command_combo.currentText())
-        payload: dict[str, Any] = (
-            {"power": cmd.lower() == "on"}
-            if cmd.lower() in {"on", "off"} and node.role == "power_relay"
-            else {"state": cmd}
-        )
+        cmd_lower = cmd.strip().lower()
+        if cmd_lower in {"on", "off"} and node.role == "power_relay":
+            payload: dict[str, Any] = {"power": cmd_lower == "on"}
+        elif node.role == "race_control" or cmd_lower in {"start", "pause", "reset"}:
+            payload = {"command": cmd_lower}
+        elif node.role == "car_control" or cmd_lower in {
+            "set_speed",
+            "set_brake",
+            "set_fuel",
+            "set_power_limit",
+        }:
+            payload = {"command": cmd_lower, "address": 0, "value": 10}
+        elif node.role == "position_tower" or cmd_lower in {"set_pos", "set_lap", "clear"}:
+            payload = (
+                {"command": "clear"}
+                if cmd_lower == "clear"
+                else {"command": cmd_lower, "address": 0, "position": 1, "value": 1}
+            )
+        else:
+            payload = {"state": cmd}
         self._io_registry.send_output_command(self._mqtt_service, node.bound_endpoint, payload)
 
     def _on_io_delete_clicked(self) -> None:
