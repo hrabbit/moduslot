@@ -1,6 +1,6 @@
-# ModuSlot Track Designer File Specification (v1.0.0)
+# ModuSlot Track Designer File Specification (v1.2.0)
 
-**Document Version**: `1.0.0`  
+**Document Version**: `1.2.0`  
 **Module ID**: `track_designer` (`TrackDesignerModule`)  
 **Storage Directory**: `~/.moduslot/documents/tracks/<name>.json`
 
@@ -29,9 +29,9 @@ The **Track Designer** (`track_designer`) persists interactive circuit layouts a
     "modified_at": "2026-12-05T18:45:00Z",
     "units": "mm",
     "description": "Custom digital slot car layout",
-    "flow_direction": "forward",
-    "track_mode": "analog",
-    "active_space_file": "/home/user/.moduslot/documents/spaces/Basement_Slot_Room.json"
+    "active_space_file": "/home/user/.moduslot/documents/spaces/Basement_Slot_Room.json",
+    "track_mode": "digital",
+    "flow_direction": "forward"
   },
   "placed_pieces": [
     {
@@ -68,6 +68,18 @@ The **Track Designer** (`track_designer`) persists interactive circuit layouts a
   "bill_of_materials": [
     { "part_number": "C8435", "name": "ARC PRO Digital Powerbase Straight", "quantity": 1 },
     { "part_number": "C8205", "name": "Standard Straight 350mm", "quantity": 1 }
+  ],
+  "io_nodes": [
+    {
+      "node_id": "io_1",
+      "label": "Sector 1 Gate",
+      "direction": "input",
+      "role": "sector_gate",
+      "instance_id": "STR_1",
+      "lane": "all",
+      "offset_mm": 175.0,
+      "bound_endpoint": "esp32_relay/esp32_01/sector_1"
+    }
   ]
 }
 ```
@@ -87,9 +99,9 @@ The **Track Designer** (`track_designer`) persists interactive circuit layouts a
 | `metadata.modified_at` | `string` | Yes | ISO-8601 UTC last-modified timestamp. |
 | `metadata.units` | `string` | No | Coordinate units (`"mm"`). |
 | `metadata.description` | `string` | No | Optional user notes. |
-| `metadata.flow_direction` | `string` | No | Active track flow direction (`"forward"` or `"reverse"`, default `"forward"`) relative to the primary start-grid / powerbase anchor. Automatically locked when directional track pieces are present. |
-| `metadata.track_mode` | `string` | No | Active track electrical mode (`"analog"` or `"digital"`, default `"analog"`). Automatically switches and locks to `"digital"` when digital-only parts are placed, or `"analog"` when analog-only parts are placed; remains user-toggleable with dual-mode powerbases such as `C8435`. |
 | `metadata.active_space_file` | `string \| null` | No | Path to a Space document (`~/.moduslot/documents/spaces/*.json`) for boundary collision overlays. |
+| `metadata.track_mode` | `"analog" \| "digital"` | No | Operating mode of the track (`"analog"` or `"digital"`). Defaults to `"analog"` if omitted in legacy files; automatically locked to `"digital"` when digital-only parts are placed, or user-toggleable when only dual-mode parts (such as `C8435`) are present. |
+| `metadata.flow_direction` | `"forward" \| "reverse"` | No | Travel direction relative to the primary start-grid / powerbase anchor (`"forward"` = `port_entry -> port_exit`, `"reverse"` = `port_exit -> port_entry`). Defaults to `"forward"` if omitted; automatically locked when directional parts are present. |
 
 ### 3.2 `placed_pieces`
 
@@ -116,15 +128,25 @@ Explicit Layer 2 port-to-port and terminal-to-terminal topological joints:
 
 Summarizes total part counts (`part_number`, `name`, `quantity`) for quick inspection without loading the full canvas.
 
-### 3.5 `io_nodes` (Logical I/O Markers & Endpoints)
+### 3.5 `io_nodes` (Optional)
 
-Each entry in `io_nodes` anchors a logical sensor (`direction: "input"`) or actuator (`direction: "output"`) to a placed piece (`instance_id`, `lane`, `offset_mm`) and optionally binds it to a canonical `IoDiscoveryRegistry` endpoint key (`"<module_id>/<device_id>/<endpoint_id>"`):
+Array of logical sensor and actuator bindings anchored to placed track pieces (defaults to `[]` if omitted). Downstream modules (such as race control) read `io_nodes` to discover what track sensors and outputs are configured and which live MQTT endpoints they map to:
 
-* **Input roles**: `lap_gate`, `sector_gate`, `pit_entry`, `pit_exit`, `speed_trap`.
-  * Lane-based hardware emits `{"lane": <int>, "timestamp_ms": <int>}` on `moduslot/io/event/<key>`.
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `node_id` | `string` | Unique identifier for the I/O marker within the layout (e.g., `"io_1"`). |
+| `label` | `string` | User-assigned display label (e.g., `"Sector 1 Gate"`). |
+| `direction` | `"input" \| "output"` | Whether the node is a track sensor (`"input"`) or actuator (`"output"`). |
+| `role` | `string` | Logical role (`lap_gate`, `sector_gate`, `pit_entry`, `pit_exit`, `speed_trap` for inputs; `start_lights`, `flag_indicator`, `power_relay`, `race_control`, `car_control`, `position_tower` for outputs). |
+| `instance_id` | `string` | `instance_id` of the parent `PlacedTrackItem` in `placed_pieces`. |
+| `lane` | `string` | Target Layer 3 slot identifier on the parent piece (e.g., `"0"`, `"1"`, or `"all"` for full-width gates/lights). |
+| `offset_mm` | `float` | Distance in `mm` along the selected slot from its entry port. |
+| `bound_endpoint` | `string \| null` | Bound `IoDiscoveryRegistry` endpoint key (`"<module_id>/<device_id>/<endpoint_id>"`), or `null` / empty when unbound. |
+
+* **Input event payloads** (`moduslot/io/event/<key>`):
+  * Lane-based hardware emits `{"lane": <int>, "timestamp_ms": <int>}`.
   * Digital address-based hardware emits `{"address": <0..7>, "sector": <int>, "timestamp_ms": <int>}` (where `6` = autonomous car, `7` = pace car).
-* **Output roles**: `start_lights`, `flag_indicator`, `power_relay`, `race_control`, `car_control`, `position_tower`.
-  * Standardized output `kind`s: `"lights"`, `"relay"`, `"race_control"` (`{"command": "start"|"pause"|"reset"}`), `"car_control"` (`{"command": "set_speed"|"set_brake"|"set_fuel"|"set_power_limit", "address"|"lane": <int>, "value": <int>}`), and `"display"` (`{"command": "set_pos"|"set_lap"|"clear", ...}`).
+* **Standardized output `kind`s**: `"lights"`, `"relay"`, `"race_control"` (`{"command": "start"|"pause"|"reset"}`), `"car_control"` (`{"command": "set_speed"|"set_brake"|"set_fuel"|"set_power_limit", "address"|"lane": <int>, "value": <int>}`), and `"display"` (`{"command": "set_pos"|"set_lap"|"clear", ...}`).
 
 ---
 
@@ -136,4 +158,4 @@ When `TrackSerializer.deserialize_layout()` loads a `.json` track file:
 2. Resolves each `part_number` against `parts_manager` to reconstruct Layer 1–4 geometries at the recorded `position`, `rotation_deg`, `flipped`, and `elevation_z`.
 3. Re-establishes `connections` across Layer 2 terminals.
 4. Reloads `metadata.active_space_file` (if present on disk) and runs Layer 1 boundary containment checks.
-5. Runs the `CircuitHealthAnalyzer` solver (anchored at the single Powerbase) to recompute lane lengths, loop closure tolerances (default `15.0 mm` gap / `5.0°` deflection), and dead-end highlights.
+5. Restores `metadata.track_mode` (defaulting to `"analog"`) and `metadata.flow_direction` (defaulting to `"forward"`), then runs the track mode, flow direction, and `CircuitHealthAnalyzer` solvers to lock/validate mode and directional parts, recompute lane lengths, check loop closure tolerances (default `15.0 mm` gap / `5.0°` deflection), and highlight any conflicts or dead ends.
