@@ -153,3 +153,51 @@ def test_digital_address_input_simulation_and_live_output_indicators(qtbot: QtBo
 
     win.close()
     sim_engine.teardown()
+
+
+def test_iosimulator_renders_and_triggers_esp32_marshal_pause(qtbot: QtBot) -> None:
+    """Online esp32_relay device renders Marshal Pause / Resume button with non-lane payload."""
+    from modules.esp32_relay.service import build_esp32_endpoints
+
+    bus = EventBus()
+    mqtt = _FakeMqttService()
+    mqtt.is_connected = True
+    registry = IoDiscoveryRegistry(event_bus=bus, mqtt_service=mqtt)
+    sim_engine = IoSimulatorEngine(mqtt_service=mqtt)
+    sim_engine.bind_mqtt_lifecycle(bus)
+
+    manifest = IoDeviceManifest(
+        module_id="esp32_relay",
+        device_id="esp32_marshal_1",
+        device_name="Track ESP32",
+        hardware_type="esp32_relay",
+        endpoints=build_esp32_endpoints(),
+    )
+    mqtt.inject(
+        discovery_topic("esp32_relay", "esp32_marshal_1"),
+        json.dumps(manifest.to_dict()),
+    )
+
+    win = IoSimulatorWindow(engine=sim_engine, io_registry=registry)
+    qtbot.addWidget(win)
+    win.show()
+    qtbot.waitExposed(win)
+
+    mp_key = endpoint_key("esp32_relay", "esp32_marshal_1", "marshal_pause")
+    assert mp_key in win.external_sensor_buttons
+    btn = win.external_sensor_buttons[mp_key]
+    assert "Marshal Pause / Resume" in btn.text()
+
+    btn.click()
+    topic, raw_json, _qos, _retain = mqtt.published[-1]
+    assert topic == event_topic("esp32_relay", "esp32_marshal_1", "marshal_pause")
+    payload = json.loads(raw_json)
+    assert payload["action"] == "toggle"
+    assert payload["simulated"] is True
+    assert payload["source"] == "iosimulator"
+    assert isinstance(payload["timestamp_ms"], int)
+    assert "lane" not in payload
+    assert "marshal_pause" in win.traffic_log.toPlainText()
+
+    win.close()
+    sim_engine.teardown()

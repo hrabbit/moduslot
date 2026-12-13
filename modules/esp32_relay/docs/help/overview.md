@@ -20,5 +20,5 @@ The **ESP32 Relay** (`esp32_relay`) is a headless hardware bridge module (`has_v
 
 Each enabled ESP32 controller advertises:
 
-- **Inputs**: `sf_lane_1`, `sf_lane_2`, `sector_1`, `sector_2`, `pit_entry`, `pit_exit`.
+- **Inputs**: `sf_lane_1`, `sf_lane_2`, `sector_1`, `sector_2`, `pit_entry`, `pit_exit`, `marshal_pause` (`Marshal Pause / Resume`).
 - **Outputs**: `start_gantry` (5-LED start lights), `sector_flag` (sector flag LED), `track_power` (track power relay).

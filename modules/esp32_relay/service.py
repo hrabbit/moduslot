@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import time
 from typing import Any
 
 from PySide6.QtCore import Signal
@@ -35,6 +36,7 @@ def build_esp32_endpoints() -> list[IoEndpoint]:
         IoEndpoint("sector_2", "Sector 2 Sensor", "input", kind="trigger"),
         IoEndpoint("pit_entry", "Pit Entry Sensor", "input", kind="trigger"),
         IoEndpoint("pit_exit", "Pit Exit Sensor", "input", kind="trigger"),
+        IoEndpoint("marshal_pause", "Marshal Pause / Resume", "input", kind="trigger"),
         IoEndpoint(
             "start_gantry",
             "Start Gantry Lights",
@@ -93,6 +95,7 @@ class Esp32RelayEngine(BaseEngine):
         self._service_running = False
         self._subscribed = False
         self._published_device_ids: set[str] = set()
+        self._hw_event_subscriptions: set[str] = set()
         self._output_states: dict[tuple[str, str], str] = {}
 
     @property
@@ -156,8 +159,12 @@ class Esp32RelayEngine(BaseEngine):
     def stop_service(self) -> None:
         """Stop the ESP32 Relay bridge and clear all retained discovery manifests."""
         self._clear_all_published_manifests()
-        if self._subscribed and self._mqtt_service.is_connected:
-            self._mqtt_service.unsubscribe(ESP32_COMMAND_WILDCARD)
+        if self._mqtt_service.is_connected:
+            if self._subscribed:
+                self._mqtt_service.unsubscribe(ESP32_COMMAND_WILDCARD)
+            for hw_topic in list(self._hw_event_subscriptions):
+                self._mqtt_service.unsubscribe(hw_topic)
+        self._hw_event_subscriptions.clear()
         self._subscribed = False
         self._service_running = False
         self._emit_status()
@@ -185,6 +192,18 @@ class Esp32RelayEngine(BaseEngine):
             if IoDiscoveryRegistry.publish_device_manifest(self._mqtt_service, manifest):
                 self._published_device_ids.add(device.device_id)
 
+        desired_hw_topics = {
+            f"{d.topic_prefix.rstrip('/')}/event/#"
+            for d in enabled_devices
+            if not d.is_virtual and d.topic_prefix.strip()
+        }
+        for stale_topic in list(self._hw_event_subscriptions - desired_hw_topics):
+            self._mqtt_service.unsubscribe(stale_topic)
+            self._hw_event_subscriptions.discard(stale_topic)
+        for new_topic in sorted(desired_hw_topics - self._hw_event_subscriptions):
+            self._mqtt_service.subscribe(new_topic)
+            self._hw_event_subscriptions.add(new_topic)
+
     def _clear_all_published_manifests(self) -> None:
         if self._mqtt_service.is_connected:
             for dev_id in list(self._published_device_ids):
@@ -197,6 +216,7 @@ class Esp32RelayEngine(BaseEngine):
             self.start_service()
         elif normalized in {"disconnected", "offline", "error"}:
             self._subscribed = False
+            self._hw_event_subscriptions.clear()
             self._published_device_ids.clear()
             self._service_running = False
             self._emit_status()
@@ -206,30 +226,60 @@ class Esp32RelayEngine(BaseEngine):
             return
         prefix = f"{IO_COMMAND_PREFIX}/{MODULE_ID}/"
         topic = message.topic.strip()
-        if not topic.startswith(prefix):
-            return
-        parts = topic[len(prefix) :].split("/")
-        if len(parts) != 2 or not parts[0] or not parts[1]:
-            return
-        device_id, endpoint_id = parts
-        device = self._repository.get_device(device_id)
-        if device is None or not device.enabled:
+        if topic.startswith(prefix):
+            parts = topic[len(prefix) :].split("/")
+            if len(parts) != 2 or not parts[0] or not parts[1]:
+                return
+            device_id, endpoint_id = parts
+            device = self._repository.get_device(device_id)
+            if device is None or not device.enabled:
+                return
+
+            payload_raw = message.payload.strip()
+            try:
+                parsed = json.loads(payload_raw) if payload_raw else {}
+            except json.JSONDecodeError:
+                parsed = {"state": payload_raw}
+
+            state_str = self._extract_state(endpoint_id, parsed)
+            self._output_states[(device_id, endpoint_id)] = state_str
+            self.output_state_changed.emit(device_id, endpoint_id, state_str)
+
+            # Forward to real hardware ESP32 topic prefix when non-virtual
+            if not device.is_virtual and device.topic_prefix and self._mqtt_service.is_connected:
+                hw_topic = f"{device.topic_prefix.rstrip('/')}/command/{endpoint_id}"
+                self._mqtt_service.publish(hw_topic, message.payload, qos=0, retain=False)
             return
 
-        payload_raw = message.payload.strip()
-        try:
-            parsed = json.loads(payload_raw) if payload_raw else {}
-        except json.JSONDecodeError:
-            parsed = {"state": payload_raw}
-
-        state_str = self._extract_state(endpoint_id, parsed)
-        self._output_states[(device_id, endpoint_id)] = state_str
-        self.output_state_changed.emit(device_id, endpoint_id, state_str)
-
-        # Forward to real hardware ESP32 topic prefix when non-virtual
-        if not device.is_virtual and device.topic_prefix and self._mqtt_service.is_connected:
-            hw_topic = f"{device.topic_prefix.rstrip('/')}/command/{endpoint_id}"
-            self._mqtt_service.publish(hw_topic, message.payload, qos=0, retain=False)
+        # Bridge inbound hardware ESP32 sensor events (<topic_prefix>/event/<endpoint_id>)
+        valid_inputs = {ep.endpoint_id for ep in build_esp32_endpoints() if ep.direction == "input"}
+        for device in self._repository.get_enabled_devices():
+            if device.is_virtual or not device.topic_prefix.strip():
+                continue
+            hw_event_prefix = f"{device.topic_prefix.rstrip('/')}/event/"
+            if not topic.startswith(hw_event_prefix):
+                continue
+            endpoint_id = topic[len(hw_event_prefix) :].strip("/")
+            if endpoint_id not in valid_inputs:
+                continue
+            payload_raw = message.payload.strip()
+            try:
+                parsed_in = json.loads(payload_raw) if payload_raw else {}
+            except json.JSONDecodeError:
+                parsed_in = {"raw": payload_raw}
+            if not isinstance(parsed_in, dict):
+                parsed_in = {"value": parsed_in}
+            parsed_in.setdefault("timestamp_ms", int(time.time() * 1000))
+            if endpoint_id == "marshal_pause":
+                parsed_in.setdefault("action", "toggle")
+            IoDiscoveryRegistry.publish_input_event(
+                self._mqtt_service,
+                MODULE_ID,
+                device.device_id,
+                endpoint_id,
+                parsed_in,
+            )
+            return
 
     @staticmethod
     def _extract_state(endpoint_id: str, payload: Any) -> str:

@@ -244,3 +244,60 @@ def test_esp32_preferences_and_unified_status_bar_widget(
     module.deactivate()
     assert pill.isHidden() is True
     db_mgr.close_all()
+
+
+def test_esp32_marshal_pause_manifest_and_inbound_mqtt_bridge(tmp_path: Path) -> None:
+    """Real & virtual ESP32 devices advertise marshal_pause and bridge inbound hardware triggers."""
+    paths.set_runtime_root(tmp_path)
+    bus = EventBus()
+    db_mgr = DatabaseManager()
+    mqtt = _FakeMqttService()
+    mqtt.is_connected = True
+
+    engine = Esp32RelayEngine(db_manager=db_mgr, mqtt_service=mqtt)
+    try:
+        engine.bind_mqtt_lifecycle(bus)
+        real_dev = engine.add_device("Track Box", "esp32/track_01")
+        virt_dev = engine.add_virtual_device("Virt Box")
+
+        # Both real and virtual manifests include marshal_pause (input, trigger)
+        for dev in (real_dev, virt_dev):
+            matching = [
+                json.loads(payload)
+                for topic, payload, _retain in mqtt.published
+                if topic == f"moduslot/io/discovery/esp32_relay/{dev.device_id}" and payload
+            ]
+            assert matching
+            eps = {ep["endpoint_id"]: ep for ep in matching[-1]["endpoints"]}
+            assert "marshal_pause" in eps
+            assert eps["marshal_pause"]["label"] == "Marshal Pause / Resume"
+            assert eps["marshal_pause"]["direction"] == "input"
+            assert eps["marshal_pause"]["kind"] == "trigger"
+
+        # Real device subscribed to <topic_prefix>/event/#
+        assert "esp32/track_01/event/#" in mqtt.subscribed
+
+        # Inbound hardware trigger on esp32/track_01/event/marshal_pause republishes to IO event bus
+        mqtt.message_received.emit(
+            MqttMessage(
+                timestamp="2026-12-13T00:00:00Z",
+                direction="rx",
+                topic="esp32/track_01/event/marshal_pause",
+                payload=json.dumps({"pressed": True}),
+                retain=False,
+            )
+        )
+        expected_topic = f"moduslot/io/event/esp32_relay/{real_dev.device_id}/marshal_pause"
+        event_msgs = [
+            json.loads(payload)
+            for topic, payload, _retain in mqtt.published
+            if topic == expected_topic
+        ]
+        assert len(event_msgs) == 1
+        assert event_msgs[0]["pressed"] is True
+        assert event_msgs[0]["action"] == "toggle"
+        assert isinstance(event_msgs[0]["timestamp_ms"], int)
+    finally:
+        engine.shutdown()
+        db_mgr.close_all()
+        paths.set_runtime_root(None)

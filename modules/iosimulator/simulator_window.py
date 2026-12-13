@@ -418,6 +418,8 @@ class IoSimulatorWindow(QDialog):
                 sec = sector_for_endpoint(e)
                 if sec is not None:
                     extra["sector"] = sec
+            elif e == "marshal_pause":
+                extra = {"action": "toggle"}
             self._engine.trigger_endpoint(m, d, e, extra_payload=extra)
 
         btn.clicked.connect(_on_trigger)
