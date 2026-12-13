@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import inspect
 import logging
+import threading
+import time
 from collections.abc import Callable
 from typing import Any, override
 
+import shiboken6
 from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QDialog,
     QFormLayout,
@@ -56,17 +62,43 @@ def _is_appconnect_ble_device(device: Any, adv_data: Any = None) -> bool:
     return APPCONNECT_SERVICE_UUID in _extract_service_uuids(device, adv_data)
 
 
-def discover_ble_control_units(timeout: float = 5.0) -> list[tuple[str, str]]:
+def discover_ble_control_units(
+    timeout: float = 5.0,
+    cancel_event: threading.Event | None = None,
+) -> list[tuple[str, str]]:
     """Discover all nearby Carrera AppConnect BLE Control Units via ``bleak``."""
+    if cancel_event is not None and cancel_event.is_set():
+        return []
     try:
         from bleak import BleakScanner
     except ImportError:
         return []
 
+    async def _scan_async() -> Any:
+        if cancel_event is not None and hasattr(BleakScanner, "__aenter__"):
+            collected: dict[str, tuple[Any, Any]] = {}
+
+            def _on_detect(device: Any, adv_data: Any) -> None:
+                addr = str(getattr(device, "address", "") or "").strip()
+                if addr:
+                    collected[addr] = (device, adv_data)
+
+            deadline = time.monotonic() + max(0.1, float(timeout))
+            async with BleakScanner(detection_callback=_on_detect):
+                while time.monotonic() < deadline:
+                    if cancel_event.is_set():
+                        break
+                    await asyncio.sleep(min(0.1, max(0.01, deadline - time.monotonic())))
+            return collected
+        return await BleakScanner.discover(timeout=timeout)
+
     try:
-        discovered = asyncio.run(BleakScanner.discover(timeout=timeout))
+        discovered = asyncio.run(_scan_async())
     except Exception as exc:
         _logger.debug("Carrera BLE discovery unavailable or failed: %s", exc)
+        return []
+
+    if cancel_event is not None and cancel_event.is_set():
         return []
 
     results: list[tuple[str, str]] = []
@@ -131,20 +163,43 @@ def discover_serial_control_units() -> list[tuple[str, str]]:
     return results
 
 
-def discover_carrera_devices(ble_timeout: float = 5.0) -> list[tuple[str, str]]:
+def discover_carrera_devices(
+    ble_timeout: float = 5.0,
+    cancel_event: threading.Event | None = None,
+) -> list[tuple[str, str]]:
     """Combine USB serial discovery and multi-device ``bleak`` AppConnect BLE discovery."""
+    if cancel_event is not None and cancel_event.is_set():
+        return []
+    serial_devices = discover_serial_control_units()
+    if cancel_event is not None and cancel_event.is_set():
+        return []
+    ble_devices = discover_ble_control_units(timeout=ble_timeout, cancel_event=cancel_event)
+    if cancel_event is not None and cancel_event.is_set():
+        return []
+
     combined: list[tuple[str, str]] = []
     seen: set[str] = set()
-    for path, transport in [
-        *discover_serial_control_units(),
-        *discover_ble_control_units(timeout=ble_timeout),
-    ]:
+    for path, transport in [*serial_devices, *ble_devices]:
         cleaned = path.strip()
         key = cleaned.lower()
         if cleaned and key not in seen:
             seen.add(key)
             combined.append((cleaned, transport))
     return combined
+
+
+def _invoke_scan_fn(
+    scan_fn: Callable[..., list[tuple[str, str]]],
+    cancel_event: threading.Event,
+) -> list[tuple[str, str]]:
+    """Invoke ``scan_fn``, forwarding ``cancel_event`` when accepted by its signature."""
+    try:
+        sig = inspect.signature(scan_fn)
+    except (TypeError, ValueError):
+        return list(scan_fn())
+    if "cancel_event" in sig.parameters:
+        return list(scan_fn(cancel_event=cancel_event))
+    return list(scan_fn())
 
 
 class _CarreraScanWorker(QThread):
@@ -154,19 +209,32 @@ class _CarreraScanWorker(QThread):
 
     def __init__(
         self,
-        scan_fn: Callable[[], list[tuple[str, str]]],
-        parent: QWidget | None = None,
+        scan_fn: Callable[..., list[tuple[str, str]]],
     ) -> None:
-        super().__init__(parent)
+        super().__init__(None)
         self._scan_fn = scan_fn
+        self._cancel_event = threading.Event()
+
+    @property
+    def is_cancelled(self) -> bool:
+        """Return True if cooperative cancellation has been requested."""
+        return self._cancel_event.is_set()
+
+    def cancel(self) -> None:
+        """Signal the background scan loop to exit promptly and suppress signal emission."""
+        self._cancel_event.set()
+        self.requestInterruption()
 
     @override
     def run(self) -> None:
+        if self._cancel_event.is_set():
+            return
         try:
-            results = list(self._scan_fn())
+            results = _invoke_scan_fn(self._scan_fn, self._cancel_event)
         except Exception:
             results = []
-        self.scan_finished.emit(results)
+        if not self._cancel_event.is_set():
+            self.scan_finished.emit(results)
 
 
 class CarreraScanDialog(QDialog):
@@ -176,7 +244,7 @@ class CarreraScanDialog(QDialog):
         self,
         *,
         existing_paths: set[str] | None = None,
-        scan_fn: Callable[[], list[tuple[str, str]]] | None = None,
+        scan_fn: Callable[..., list[tuple[str, str]]] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -293,10 +361,22 @@ class CarreraScanDialog(QDialog):
         btn_row.addWidget(self.btn_add_selected)
         layout.addLayout(btn_row)
 
+    def _stop_scan_worker(self) -> None:
+        """Cancel, disconnect, and join any running background scan ``QThread``."""
+        worker = self._worker
+        if worker is None:
+            return
+        self._worker = None
+        worker.cancel()
+        with contextlib.suppress(RuntimeError, TypeError):
+            worker.scan_finished.disconnect(self._on_scan_finished)
+        if worker.isRunning():
+            worker.quit()
+            worker.wait(3000)
+
     def start_scan(self) -> None:
         """Launch a background scan for available Carrera Control Units."""
-        if self._worker is not None and self._worker.isRunning():
-            return
+        self._stop_scan_worker()
         i18n = get_i18n()
         self.btn_scan.setEnabled(False)
         self.status_label.setText(
@@ -305,11 +385,13 @@ class CarreraScanDialog(QDialog):
                 default="Scanning USB Serial & AppConnect Bluetooth...",
             )
         )
-        self._worker = _CarreraScanWorker(self._scan_fn, parent=self)
+        self._worker = _CarreraScanWorker(self._scan_fn)
         self._worker.scan_finished.connect(self._on_scan_finished)
         self._worker.start()
 
     def _on_scan_finished(self, results: list[tuple[str, str]]) -> None:
+        if not shiboken6.isValid(self):
+            return
         self.btn_scan.setEnabled(True)
         self.device_list.clear()
         added = 0
@@ -369,3 +451,23 @@ class CarreraScanDialog(QDialog):
         self.selected_device_name = self.name_edit.text().strip() or None
         self.selected_transport = "virtual"
         self.accept()
+
+    @override
+    def reject(self) -> None:
+        self._stop_scan_worker()
+        super().reject()
+
+    @override
+    def accept(self) -> None:
+        self._stop_scan_worker()
+        super().accept()
+
+    @override
+    def done(self, result: int) -> None:
+        self._stop_scan_worker()
+        super().done(result)
+
+    @override
+    def closeEvent(self, event: QCloseEvent) -> None:
+        self._stop_scan_worker()
+        super().closeEvent(event)

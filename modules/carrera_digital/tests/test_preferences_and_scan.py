@@ -379,3 +379,170 @@ def test_bleak_error_fallback_keeps_serial_and_virtual_working(
     dlg.btn_add_virtual.click()
     assert dlg.selected_virtual is True
     assert dlg.selected_transport == "virtual"
+
+
+def test_cancel_during_active_scan_no_crash(qtbot: QtBot, monkeypatch: Any) -> None:
+    """Cancelling CarreraScanDialog mid-scan interrupts async BleakScanner and joins QThread."""
+    import sys
+    import threading
+    import time
+    from types import SimpleNamespace
+
+    from modules.carrera_digital.scan_dialog import (
+        _CarreraScanWorker,
+        _invoke_scan_fn,
+        discover_ble_control_units,
+        discover_carrera_devices,
+    )
+
+    entered = threading.Event()
+
+    class _SlowContextBleakScanner:
+        def __init__(self, detection_callback: Any = None) -> None:
+            self._cb = detection_callback
+
+        async def __aenter__(self) -> _SlowContextBleakScanner:
+            entered.set()
+            if self._cb is not None:
+                dev = SimpleNamespace(
+                    name="Control_Unit",
+                    address="C6:34:FA:1D:1D:5D",
+                    metadata={"uuids": []},
+                )
+                self._cb(dev, SimpleNamespace(service_uuids=[]))
+            return self
+
+        async def __aexit__(self, *_args: Any) -> None:
+            return None
+
+    monkeypatch.setitem(
+        sys.modules, "bleak", SimpleNamespace(BleakScanner=_SlowContextBleakScanner)
+    )
+    monkeypatch.setattr("modules.carrera_digital.scan_dialog.scan_carrera_devices", list)
+
+    # Verify async context manager path on main thread (covers detection_callback & cancel break)
+    pre_cancel = threading.Event()
+    assert discover_ble_control_units(timeout=0.12, cancel_event=pre_cancel) == [
+        ("C6:34:FA:1D:1D:5D", "bluetooth")
+    ]
+    pre_cancel.set()
+    assert discover_ble_control_units(timeout=5.0, cancel_event=pre_cancel) == []
+    assert discover_carrera_devices(ble_timeout=5.0, cancel_event=pre_cancel) == []
+    assert _invoke_scan_fn(lambda: [("/dev/ttyUSB0", "serial")], threading.Event()) == [
+        ("/dev/ttyUSB0", "serial")
+    ]
+    assert (
+        _invoke_scan_fn(
+            lambda cancel_event=None: (
+                [] if cancel_event and cancel_event.is_set() else [("x", "serial")]
+            ),
+            pre_cancel,
+        )
+        == []
+    )
+    direct_worker = _CarreraScanWorker(lambda: [("/dev/ttyUSB0", "serial")])
+    emitted: list[list[tuple[str, str]]] = []
+    direct_worker.scan_finished.connect(emitted.append)
+    direct_worker.run()
+    assert emitted == [[("/dev/ttyUSB0", "serial")]]
+    direct_worker.cancel()
+    direct_worker.run()
+    assert len(emitted) == 1
+
+    # Open dialog, start 5s scan, and reject mid-scan
+    entered.clear()
+    dlg = CarreraScanDialog()
+    qtbot.addWidget(dlg)
+    dlg.show()
+    dlg.start_scan()
+
+    worker = dlg._worker
+    assert worker is not None
+    assert entered.wait(timeout=2.0)
+    assert worker.isRunning() is True
+
+    t0 = time.monotonic()
+    dlg.reject()
+    elapsed = time.monotonic() - t0
+
+    assert elapsed < 2.0
+    assert worker.is_cancelled is True
+    assert worker.isRunning() is False
+    dlg.deleteLater()
+    qtbot.wait(50)
+
+
+def test_close_event_during_active_scan_stops_worker(qtbot: QtBot) -> None:
+    """Closing CarreraScanDialog mid-scan via closeEvent cancels and joins the worker."""
+    import threading
+    import time
+
+    started = threading.Event()
+
+    def _slow_scan(cancel_event: threading.Event | None = None) -> list[tuple[str, str]]:
+        started.set()
+        for _ in range(50):
+            if cancel_event is not None and cancel_event.is_set():
+                return []
+            time.sleep(0.05)
+        return [("/dev/ttyUSB0", "serial")]
+
+    dlg = CarreraScanDialog(scan_fn=_slow_scan)
+    qtbot.addWidget(dlg)
+    dlg.show()
+    dlg.start_scan()
+
+    worker = dlg._worker
+    assert worker is not None
+    assert started.wait(timeout=2.0)
+    assert worker.isRunning() is True
+
+    dlg.close()
+    assert worker.is_cancelled is True
+    assert worker.isRunning() is False
+    dlg.deleteLater()
+    qtbot.wait(50)
+
+
+def test_rescan_while_running_is_safe(qtbot: QtBot) -> None:
+    """Calling start_scan() while a scan is active cancels the old worker with no duplicates."""
+    import threading
+    import time
+
+    first_started = threading.Event()
+    call_count = 0
+
+    def _scan(cancel_event: threading.Event | None = None) -> list[tuple[str, str]]:
+        nonlocal call_count
+        call_count += 1
+        idx = call_count
+        if idx == 1:
+            first_started.set()
+            for _ in range(50):
+                if cancel_event is not None and cancel_event.is_set():
+                    return []
+                time.sleep(0.05)
+            return [("/dev/ttyUSB0", "serial")]
+        return [("/dev/ttyUSB1", "serial")]
+
+    dlg = CarreraScanDialog(scan_fn=_scan)
+    qtbot.addWidget(dlg)
+    dlg.start_scan()
+    first_worker = dlg._worker
+    assert first_worker is not None
+    assert first_started.wait(timeout=2.0)
+
+    # Trigger rescan while first worker is still active
+    dlg.start_scan()
+    second_worker = dlg._worker
+    assert second_worker is not None
+    assert second_worker is not first_worker
+    assert first_worker.is_cancelled is True
+    assert first_worker.isRunning() is False
+
+    qtbot.waitUntil(lambda: dlg.btn_scan.isEnabled(), timeout=3000)
+    assert dlg.device_list.count() == 1
+    item = dlg.device_list.item(0)
+    assert item is not None
+    assert item.text() == "[USB] /dev/ttyUSB1"
+    dlg.reject()
