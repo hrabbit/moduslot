@@ -1,7 +1,7 @@
-# ModuSlot Third-Party Module SDK & Scaffold Guide (v1.0.4)
+# ModuSlot Third-Party Module SDK & Scaffold Guide (v1.0.5)
 
 **Target API**: ModuSlot Module API `v1.0.0`  
-**Companion Reference**: `ModuSlot_Module_Developer_Handbook_v1.0.6.md`  
+**Companion References**: `ModuSlot_Module_Developer_Handbook.md`, `ModuSlot_IO_Discovery_Contract.md`  
 **Recommended Setup**: Importable `moduslot` package in an isolated virtual environment (Option A)
 
 This guide gives a developer or AI coding agent (`agy`) everything needed to bootstrap, develop, test, and smoke-test a standalone third-party ModuSlot module from a clean directory—**without modifying or having write access to the main ModuSlot framework repository**.
@@ -20,6 +20,7 @@ moduslot-<module-slug>/
 ├── .gitignore
 ├── docs/
 │   ├── ModuSlot_Module_Developer_Handbook.md
+│   ├── ModuSlot_IO_Discovery_Contract.md
 │   └── ModuSlot_Third_Party_Module_SDK_Scaffold_Guide.md
 ├── <module_id>/                                   # Distributable plugin directory
 │   ├── __init__.py
@@ -43,7 +44,7 @@ moduslot-<module-slug>/
 When `<module_id>/` is linked into `~/.moduslot/modules/<module_id>`, ModuSlot only sees the clean plugin package—not `.git/`, `.venv/`, `tests/`, or `docs/`.
 
 **Repo-root `docs/` vs. `<module_id>/docs/`**:
-* `docs/` (repo root) holds **host framework** references (`ModuSlot_Module_Developer_Handbook.md`, `ModuSlot_Third_Party_Module_SDK_Scaffold_Guide.md`).
+* `docs/` (repo root) holds **host framework** references (`ModuSlot_Module_Developer_Handbook.md`, `ModuSlot_IO_Discovery_Contract.md`, `ModuSlot_Third_Party_Module_SDK_Scaffold_Guide.md`).
 * `<module_id>/docs/` holds **module-owned** documentation (file format specs, catalog manuals, architecture notes), matching built-in `modules/<module_id>/docs/`.
 
 ---
@@ -106,7 +107,7 @@ Inspect `<temp_home>/.moduslot/logs/moduslot.log` to confirm:
 
 ### 5.1 `AGENTS.md` (Place at Repo Root)
 Include scoped guidelines for `agy` at the root of the plugin repository:
-- Target **ModuSlot Module API `v1.0.0`** and reference `docs/ModuSlot_Module_Developer_Handbook.md`.
+- Target **ModuSlot Module API `v1.0.0`** and reference `docs/ModuSlot_Module_Developer_Handbook.md` (and `docs/ModuSlot_IO_Discovery_Contract.md` for hardware/sensor/actuator I/O).
 - Keep all edits strictly inside the plugin repository (do not touch installed `moduslot` packages).
 - **Sidebar Icon**: Every module with `"has_view": true` **must** declare a valid `IconManager` icon token in `<module_id>/module.json` (`"icon": "..."`) for the 56px left sidebar and Preferences list.
 - **Toolbar Icon & Text Parity**: Every `QAction` returned by `get_toolbar_actions()` **must** provide both an `IconManager` icon and a translated text label so `ToolButtonIconOnly`, `ToolButtonTextOnly`, and `ToolButtonTextBesideIcon` modes all render cleanly.

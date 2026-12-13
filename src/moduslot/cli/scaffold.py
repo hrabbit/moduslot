@@ -63,47 +63,49 @@ def _repo_docs_dir() -> Path:
 
 
 def _copy_reference_docs(docs_dir: Path) -> list[str]:
-    """Copy bundled SDK markdown docs into ``docs_dir``, falling back gracefully."""
+    """Copy SDK markdown docs from root ``docs/`` first, falling back to package resources."""
     docs_dir.mkdir(parents=True, exist_ok=True)
     copied: list[str] = []
 
-    try:
-        pkg_docs = importlib.resources.files(DOCS_PACKAGE)
-        md_entries = sorted(
-            (
-                entry
-                for entry in pkg_docs.iterdir()
-                if entry.is_file() and entry.name.endswith(".md")
-            ),
-            key=lambda item: item.name,
-        )
-        for entry in md_entries:
-            dest = docs_dir / entry.name
-            dest.write_bytes(entry.read_bytes())
-            copied.append(entry.name)
-    except (ModuleNotFoundError, FileNotFoundError, NotADirectoryError, OSError) as exc:
-        _logger.debug("Could not read bundled docs from %s: %s", DOCS_PACKAGE, exc)
+    repo_docs = _repo_docs_dir()
+    if repo_docs.is_dir():
+        for md_file in sorted(repo_docs.glob("*.md")):
+            if md_file.is_file():
+                shutil.copy2(md_file, docs_dir / md_file.name)
+                copied.append(md_file.name)
 
     if not copied:
-        fallback_dir = _repo_docs_dir()
-        if fallback_dir.is_dir():
-            for md_file in sorted(fallback_dir.glob("*.md")):
-                if md_file.is_file():
-                    shutil.copy2(md_file, docs_dir / md_file.name)
-                    copied.append(md_file.name)
+        try:
+            pkg_docs = importlib.resources.files(DOCS_PACKAGE)
+            md_entries = sorted(
+                (
+                    entry
+                    for entry in pkg_docs.iterdir()
+                    if entry.is_file() and entry.name.endswith(".md")
+                ),
+                key=lambda item: item.name,
+            )
+            for entry in md_entries:
+                dest = docs_dir / entry.name
+                dest.write_bytes(entry.read_bytes())
+                copied.append(entry.name)
+        except (ModuleNotFoundError, FileNotFoundError, NotADirectoryError, OSError) as exc:
+            _logger.debug("Could not read bundled docs from %s: %s", DOCS_PACKAGE, exc)
 
     if not copied:
         _logger.warning(
-            "No bundled ModuSlot SDK markdown documentation found in '%s' or '%s'; "
+            "No ModuSlot SDK markdown documentation found in '%s' or '%s'; "
             "writing docs/README.md stub.",
+            repo_docs,
             DOCS_PACKAGE,
-            _repo_docs_dir(),
         )
         stub = (
             "# ModuSlot Module Documentation\n\n"
-            "Bundled ModuSlot SDK documentation files were not found in this installation.\n"
-            "Place `ModuSlot_Module_Developer_Handbook.md` and\n"
-            "`ModuSlot_Third_Party_Module_SDK_Scaffold_Guide.md` in this directory.\n"
+            "ModuSlot SDK documentation files were not found in this installation.\n"
+            "Copy `ModuSlot_Module_Developer_Handbook.md`,\n"
+            "`ModuSlot_Third_Party_Module_SDK_Scaffold_Guide.md`, and\n"
+            "`ModuSlot_IO_Discovery_Contract.md` from the main ModuSlot repository's "
+            "`docs/` folder into this directory.\n"
         )
         (docs_dir / "README.md").write_text(stub, encoding="utf-8")
 

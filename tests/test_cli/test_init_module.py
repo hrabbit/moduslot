@@ -30,6 +30,7 @@ from moduslot.services.event_bus import EventBus
 
 HANDBOOK_DOC = "ModuSlot_Module_Developer_Handbook.md"
 GUIDE_DOC = "ModuSlot_Third_Party_Module_SDK_Scaffold_Guide.md"
+IO_CONTRACT_DOC = "ModuSlot_IO_Discovery_Contract.md"
 
 
 def test_validation_and_name_derivation() -> None:
@@ -71,6 +72,7 @@ def test_scaffold_generates_complete_workspace_and_bundled_docs(
         target / ".gitignore",
         target / "docs" / HANDBOOK_DOC,
         target / "docs" / GUIDE_DOC,
+        target / "docs" / IO_CONTRACT_DOC,
         target / "lap_analytics" / "__init__.py",
         target / "lap_analytics" / "module.json",
         target / "lap_analytics" / "module.py",
@@ -136,22 +138,28 @@ def test_scaffold_generates_complete_workspace_and_bundled_docs(
     assert "Lap Analytics" in discovered_help[0].load_markdown()
 
 
-def test_docs_fallback_to_repo_and_empty_stub(
+def test_docs_fallback_to_package_resources_and_empty_stub(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Docs helper falls back from package resources to repo docs, then to README.md stub."""
-    # 1. Package resources missing -> falls back to repo docs/
-    with patch(
-        "moduslot.cli.scaffold.importlib.resources.files",
-        side_effect=ModuleNotFoundError("no moduslot.docs"),
-    ):
+    """Docs helper reads root docs/ first, falls back to package resources, then README.md stub."""
+    # 1. Root docs/ missing -> falls back to importlib.resources.files("moduslot.docs")
+    missing_repo_docs = tmp_path / "missing_repo_docs"
+    wheel_docs = tmp_path / "wheel_docs"
+    wheel_docs.mkdir()
+    (wheel_docs / HANDBOOK_DOC).write_text("# Wheel Handbook\n", encoding="utf-8")
+    (wheel_docs / "help").mkdir()
+    (wheel_docs / "help" / "01_getting_started.md").write_text("# Core Help\n", encoding="utf-8")
+
+    monkeypatch.setattr(scaffold_mod, "_repo_docs_dir", lambda: missing_repo_docs)
+    with patch("moduslot.cli.scaffold.importlib.resources.files", return_value=wheel_docs):
         target_fallback = scaffold_module("fallback_mod", target_dir=tmp_path / "fallback")
     assert (target_fallback / "docs" / HANDBOOK_DOC).is_file()
-    assert (target_fallback / "docs" / GUIDE_DOC).is_file()
+    assert not (target_fallback / "docs" / "help").exists()
+    assert not (target_fallback / "docs" / "01_getting_started.md").exists()
 
-    # 2. Both package resources and repo docs missing -> logs warning & writes README.md stub
+    # 2. Both root docs/ and package resources missing -> logs warning & writes README.md stub
     empty_docs = tmp_path / "empty_docs"
     empty_docs.mkdir()
     monkeypatch.setattr(scaffold_mod, "_repo_docs_dir", lambda: empty_docs)
@@ -168,7 +176,7 @@ def test_docs_fallback_to_repo_and_empty_stub(
     assert readme_stub.is_file()
     assert "not found" in readme_stub.read_text(encoding="utf-8").lower()
     assert any(
-        "No bundled ModuSlot SDK markdown documentation found" in record.message
+        "No ModuSlot SDK markdown documentation found" in record.message
         for record in caplog.records
     )
 
@@ -451,16 +459,20 @@ def test_scaffolded_workspace_passes_ruff_check_and_format(
     assert format_proc.returncode == 0, f"{format_proc.stdout}\n{format_proc.stderr}"
 
 
-def test_bundled_sdk_docs_match_repo_docs() -> None:
-    """Bundled SDK handbook and scaffold guide match the repo docs/ copies byte-for-byte."""
+def test_sdk_docs_single_source_of_truth_in_root_docs() -> None:
+    """Root docs/ is the sole source of truth for SDK docs; src/moduslot/docs/ has no duplicates."""
     repo_root = Path(__file__).resolve().parents[2]
     repo_docs = repo_root / "docs"
-    bundled_docs = repo_root / "src" / "moduslot" / "docs"
+    pkg_docs = repo_root / "src" / "moduslot" / "docs"
 
+    # Zero duplicate top-level *.md files under src/moduslot/docs/
+    assert sorted(p.name for p in pkg_docs.glob("*.md")) == []
+    # Core Help Browser pages remain intact under src/moduslot/docs/help/
+    assert (pkg_docs / "help" / "01_getting_started.md").is_file()
+
+    assert (repo_docs / IO_CONTRACT_DOC).is_file()
     for doc_name in (HANDBOOK_DOC, GUIDE_DOC):
         repo_text = (repo_docs / doc_name).read_text(encoding="utf-8")
-        bundled_text = (bundled_docs / doc_name).read_text(encoding="utf-8")
-        assert bundled_text == repo_text
         for required_token in (
             "ToolButtonIconOnly",
             "ToolButtonTextOnly",
