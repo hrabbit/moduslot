@@ -1,0 +1,72 @@
+name: Sync GitHub Wiki
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "docs/**"
+      - "src/moduslot/docs/help/**"
+      - "modules/*/docs/**"
+      - "scripts/sync_wiki.py"
+      - ".github/workflows/sync-wiki.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-wiki:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Stage Wiki Markdown pages
+        run: |
+          rm -rf /tmp/wiki_staging
+          python scripts/sync_wiki.py \
+            --output-dir /tmp/wiki_staging \
+            --repo "${{ github.repository }}" \
+            --server-url "${{ github.server_url }}" \
+            --branch "main"
+
+      - name: Clone GitHub Wiki repository
+        run: |
+          rm -rf /tmp/wiki_repo
+          WIKI_URL="${{ github.server_url }}/${{ github.repository }}.wiki.git"
+          AUTH_URL="${WIKI_URL/https:\/\//https:\/\/x-access-token:${{ secrets.GITHUB_TOKEN }}@}"
+          if ! git clone "$AUTH_URL" /tmp/wiki_repo; then
+            echo "::error::Could not clone ${WIKI_URL}. Ensure the GitHub Wiki is enabled and initialized by creating the first page in the repository's Wiki tab."
+            exit 1
+          fi
+
+      - name: Mirror staged pages into Wiki repository
+        run: |
+          # Remove stale auto-synced pages (marked with <!-- moduslot-wiki-sync -->)
+          # while leaving any hand-authored Wiki-only pages untouched.
+          for existing in /tmp/wiki_repo/*.md; do
+            [ -f "$existing" ] || continue
+            if head -n 1 "$existing" | grep -q "<!-- moduslot-wiki-sync -->"; then
+              rm -f "$existing"
+            fi
+          done
+          cp -f /tmp/wiki_staging/*.md /tmp/wiki_repo/
+
+      - name: Commit and push Wiki changes
+        working-directory: /tmp/wiki_repo
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "Wiki is already up to date; nothing to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "docs(wiki): sync documentation from ${{ github.sha }}"
+          git push origin HEAD
