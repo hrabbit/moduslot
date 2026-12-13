@@ -1,0 +1,19 @@
+ModuSlot Module Interface Exception (GPLv3 Section 7 Additional Permission)
+
+As a special exception to the GNU General Public License version 3, the
+copyright holders of ModuSlot grant you permission to combine or link
+independent ModuSlot modules ("Plugins") with ModuSlot strictly through
+ModuSlot's documented public Module API (BaseModule, ModuleContext,
+EventBus, MqttService, and IoDiscoveryRegistry), and to distribute such
+Plugins under terms of your choice, provided that:
+
+1. The Plugin does not modify or incorporate ModuSlot core source code
+   outside the documented public Module API; and
+2. You comply with the GNU GPLv3 for ModuSlot itself (including preserving
+   all copyright notices, Appropriate Legal Notices, and source-code
+   obligations for ModuSlot and any modifications to it); and
+3. The Plugin complies with all license terms of any third-party or
+   external libraries that the Plugin uses or distributes.
+
+If you modify ModuSlot itself, you may extend this exception to your
+version of ModuSlot, but you are not obligated to do so.

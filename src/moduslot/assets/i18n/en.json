@@ -9,6 +9,11 @@
   "menu.view": "View",
   "menu.tools": "Tools",
   "menu.help": "Help",
+  "menu.help_about": "About ModuSlot",
+  "about.title": "About ModuSlot",
+  "about.subtitle": "Modular Desktop Slot Car Suite",
+  "about.show_license": "Show License & Exception",
+  "about.hide_license": "Hide License & Exception",
   "status.ready": "Ready",
   "status.modules_active": "{count} modules active",
   "preferences.mqtt.auto_start": "Start Message service automatically on application startup"

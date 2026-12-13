@@ -169,7 +169,11 @@ def test_main_window_six_zones_module_switching_and_actions(
     assert window.inspector_window.is_open is False
     assert window.inspector_window.isVisible() is False
 
-    with patch.object(QMessageBox, "about") as mock_about:
+    from moduslot.ui.about_dialog import AboutDialog
+
+    with patch.object(
+        AboutDialog, "exec", return_value=AboutDialog.DialogCode.Accepted
+    ) as mock_about:
         window.about_action.trigger()
         mock_about.assert_called_once()
 

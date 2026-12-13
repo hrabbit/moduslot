@@ -10,7 +10,7 @@ from unittest.mock import patch
 import pytest
 from PySide6.QtCore import QByteArray, QMimeData, QPointF, Qt
 from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
 from modules.parts_manager.engine import PartsManagerEngine
@@ -313,12 +313,20 @@ def test_main_window_moduslot_branding_and_about_dialog(
     assert window.help_action.text() == "ModuSlot Help"
     assert window.about_action.text() == "About ModuSlot"
 
-    with patch.object(QMessageBox, "about") as mock_about:
+    from moduslot.ui.about_dialog import AboutDialog
+
+    captured_dialogs: list[AboutDialog] = []
+
+    def _capture_exec(dlg: AboutDialog) -> int:
+        captured_dialogs.append(dlg)
+        return int(AboutDialog.DialogCode.Accepted)
+
+    with patch.object(AboutDialog, "exec", new=_capture_exec):
         window.about_action.trigger()
-        mock_about.assert_called_once()
-        _parent, title, body = mock_about.call_args.args
-        assert title == "About ModuSlot"
-        assert f"ModuSlot v{__version__}" in body
-        assert "Modular Desktop Slot Car Suite" in body
-        assert "License" in body
+    assert len(captured_dialogs) == 1
+    about_dlg = captured_dialogs[0]
+    assert about_dlg.windowTitle() == "About ModuSlot"
+    assert f"ModuSlot v{__version__}" in about_dlg.legal_notice_text
+    assert "Modular Desktop Slot Car Suite" in about_dlg.legal_notice_text
+    assert "GNU General Public License" in about_dlg.legal_notice_text
     window.close()

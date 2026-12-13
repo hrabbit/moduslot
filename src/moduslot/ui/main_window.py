@@ -19,7 +19,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from moduslot import __version__
 from moduslot.core import paths
 from moduslot.core.app import ModuSlotApplication, perform_safe_shutdown
 from moduslot.core.config import DEFAULT_RIBBON_STYLE, ConfigManager, get_config_manager
@@ -31,6 +30,7 @@ from moduslot.modules.loader import ModuleManager, get_module_manager
 from moduslot.services.db import DatabaseManager, get_db_manager
 from moduslot.services.event_bus import EventBus, get_event_bus
 from moduslot.services.mqtt_service import MqttService, get_mqtt_service
+from moduslot.ui.about_dialog import AboutDialog
 from moduslot.ui.button_bar import SFButtonBar
 from moduslot.ui.help_dialog import HelpDialog
 from moduslot.ui.icons import IconManager, get_icon_manager
@@ -217,7 +217,10 @@ class MainWindow(QMainWindow):
             fallback="F1",
         )
         self.help_action.triggered.connect(self._show_help_dialog)
-        self.about_action = help_menu.addAction("About ModuSlot")
+        help_menu.addSeparator()
+        self.about_action = help_menu.addAction(
+            self._i18n.t("menu.help_about", default="About ModuSlot")
+        )
         self.about_action.triggered.connect(self._show_about_dialog)
 
         self._menus = {
@@ -834,17 +837,13 @@ class MainWindow(QMainWindow):
         """Open the unified, context-sensitive ModuSlot Help Browser."""
         self.open_help()
 
-    def _show_about_dialog(self) -> None:
-        QMessageBox.about(
-            self,
-            "About ModuSlot",
-            (
-                f"ModuSlot v{__version__}\n"
-                "Modular Desktop Slot Car Suite\n\n"
-                "Authors: ModuSlot Team & Contributors\n"
-                "License: Open-Source MIT License"
-            ),
+    def _show_about_dialog(self) -> int:
+        dialog = AboutDialog(
+            theme_manager=self._theme_manager,
+            i18n=self._i18n,
+            parent=self,
         )
+        return dialog.exec()
 
     def _on_preferences_requested(self, module_id: str) -> None:
         """Open the Preferences dialog focused on ``module_id`` when requested via EventBus."""

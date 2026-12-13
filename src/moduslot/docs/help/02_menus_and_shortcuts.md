@@ -10,7 +10,7 @@ ModuSlot provides five static top-level menus in the main window. Whenever you s
 | **Edit** | **ModuSlot Preferences** (`Ctrl+,`) | Module edit actions (`Undo`, `Redo`, `Copy`, `Paste`, `Delete`). |
 | **View** | **Toolbar** (`Ctrl+Alt+T`), **Status Bar**, **Fullscreen** (`F11`) | Active module dock visibility toggles (e.g., **Parts Palette**, **Track Properties**). |
 | **Tools** | **Reload Modules**, **Message Inspector** | Module-specific utility actions. |
-| **Help** | **ModuSlot Help** (`F1`), **About ModuSlot** | Optional module help actions. |
+| **Help** | **ModuSlot Help** (`F1`), **About ModuSlot** (GPLv3 notices & license viewer) | Optional module help actions. |
 
 ## Global Keyboard Shortcuts
 
