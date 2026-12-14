@@ -18,5 +18,22 @@
   "status.modules_active": "{count} modules active",
   "preferences.mqtt.auto_start": "Start Message service automatically on application startup",
   "preferences.dashboard_widget.group": "Dashboard Widget",
-  "preferences.dashboard_widget.show": "Show widget on Dashboard"
+  "preferences.dashboard_widget.show": "Show widget on Dashboard",
+  "help.open_topic_default": "Open detailed help for this section.",
+  "help.preferences.general.topic": "Open Preferences help for measurement units, language, graphics, and themes.",
+  "help.preferences.general.units": "Choose whether track lengths, room dimensions, and rulers display in millimetres (Metric) or inches (Imperial).",
+  "help.preferences.general.language": "Select the display language for menus, labels, and tooltips. Custom language packs load from ~/.moduslot/languages/.",
+  "help.preferences.general.hw_accel": "Use OpenGL hardware acceleration for smoother zooming and panning on large track layouts.",
+  "help.preferences.general.style": "Choose the overall ModuSlot visual theme style.",
+  "help.preferences.general.color_mode": "Switch between Dark and Light color schemes immediately.",
+  "help.preferences.general.toolbar_style": "Control whether top toolbar buttons show icons with text, icons only, or text only.",
+  "help.preferences.mqtt.topic": "Open Preferences help for Message service (MQTT) broker and network binding.",
+  "help.preferences.mqtt.auto_start": "Automatically start the embedded Message service (MQTT) broker during application boot so hardware bridges can connect immediately.",
+  "help.preferences.mqtt.port": "TCP port used by the embedded Message service (MQTT) broker (default 1883).",
+  "help.preferences.mqtt.host": "Choose Localhost for local-only use, All (0.0.0.0) to accept LAN controllers like ESP32s, or Custom for a specific network interface.",
+  "help.preferences.mqtt.custom_ip": "Specific local IPv4 address the embedded Message service (MQTT) broker binds to when Custom interface is selected.",
+  "help.preferences.modules.topic": "Open Preferences help for enabling, disabling, and reordering installed modules.",
+  "help.preferences.modules.list": "Check or uncheck modules to enable or disable them, and drag entries up or down to reorder the left navigation sidebar.",
+  "help.preferences.modules.check_updates": "Check the selected module's configured repository URL for a newer release.",
+  "help.preferences.dashboard_widget.show": "Display or hide this module's summary card on the ModuSlot Dashboard home screen."
 }

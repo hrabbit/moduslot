@@ -26,7 +26,9 @@ from PySide6.QtWidgets import (
 from modules.scalextric_arc_pro.bluetooth_manager import MISSING_ADAPTER_WARNING
 from modules.scalextric_arc_pro.engine import ArcProEngine
 from modules.scalextric_arc_pro.scan_dialog import ArcProScanDialog, HandshakeFn, ScannerFn
+from moduslot.core.i18n import get_i18n
 from moduslot.services.event_bus import EventBus, get_event_bus
+from moduslot.ui.widgets.help_link import HelpLinkButton, attach_help_tooltip_key
 
 _ROLE_DEVICE_ID = Qt.ItemDataRole.UserRole
 _ROLE_DEVICE_STATE = Qt.ItemDataRole.UserRole + 1
@@ -113,8 +115,15 @@ class ArcProPreferencesWidget(QWidget):
         self.service_status_label.setObjectName("lbl_arcpro_service_status")
         service_layout.addWidget(self.service_status_label)
 
+        i18n = get_i18n()
         self.service_active_checkbox = QCheckBox("BLE Service Active", self.service_group)
         self.service_active_checkbox.setObjectName("chk_arcpro_service_active")
+        attach_help_tooltip_key(
+            self.service_active_checkbox,
+            "scalextric_arc_pro.help.service_active",
+            "Start or stop the live Bluetooth LE bridge for configured ARC PRO powerbases.",
+            i18n=i18n,
+        )
         self.service_active_checkbox.blockSignals(True)
         self.service_active_checkbox.setChecked(self._is_service_running())
         self.service_active_checkbox.blockSignals(False)
@@ -126,6 +135,12 @@ class ArcProPreferencesWidget(QWidget):
             self.service_group,
         )
         self.autostart_checkbox.setObjectName("chk_arcpro_autostart")
+        attach_help_tooltip_key(
+            self.autostart_checkbox,
+            "scalextric_arc_pro.help.autostart",
+            "Automatically start the Scalextric ARC PRO BLE service when ModuSlot launches.",
+            i18n=i18n,
+        )
         self.autostart_checkbox.setChecked(self._engine.is_autostart_enabled())
         service_layout.addWidget(self.autostart_checkbox)
         root.addWidget(self.service_group)
@@ -138,15 +153,41 @@ class ArcProPreferencesWidget(QWidget):
         toolbar_row = QHBoxLayout()
         self.add_powerbase_btn = QPushButton("Add Powerbase...", devices_group)
         self.add_powerbase_btn.setObjectName("btn_arcpro_add_powerbase")
+        attach_help_tooltip_key(
+            self.add_powerbase_btn,
+            "scalextric_arc_pro.help.add_powerbase",
+            "Scan for nearby Scalextric ARC PRO Bluetooth LE powerbases.",
+            i18n=i18n,
+        )
         self.add_powerbase_btn.clicked.connect(self.open_scan_dialog)
         toolbar_row.addWidget(self.add_powerbase_btn)
 
         self.add_virtual_btn = QPushButton("+ Add Virtual Device", devices_group)
         self.add_virtual_btn.setObjectName("btn_arcpro_add_virtual")
+        attach_help_tooltip_key(
+            self.add_virtual_btn,
+            "scalextric_arc_pro.help.add_virtual",
+            "Add a virtual ARC PRO powerbase for desk testing with Track Designer and "
+            "IO Simulator.",
+            i18n=i18n,
+        )
         self.add_virtual_btn.clicked.connect(self._on_add_virtual_clicked)
         toolbar_row.addWidget(self.add_virtual_btn)
 
         toolbar_row.addStretch(1)
+        self.help_button = HelpLinkButton(
+            "scalextric_arc_pro.overview",
+            i18n.t(
+                "scalextric_arc_pro.help.overview_topic",
+                default=(
+                    "Open Scalextric ARC PRO help for BLE powerbase scanning and virtual devices."
+                ),
+            ),
+            event_bus=self._event_bus,
+            i18n=i18n,
+            parent=devices_group,
+        )
+        toolbar_row.addWidget(self.help_button)
         devices_layout.addLayout(toolbar_row)
 
         self.device_list = QListWidget(devices_group)

@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
     QGroupBox,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QSpinBox,
@@ -20,6 +21,8 @@ from PySide6.QtWidgets import (
 )
 
 from moduslot.core.i18n import I18nManager, get_i18n
+from moduslot.services.event_bus import EventBus, get_event_bus
+from moduslot.ui.widgets.help_link import HelpLinkButton, attach_help_tooltip_key
 
 MQTT_MIN_PORT = 1024
 MQTT_MAX_PORT = 65535
@@ -40,15 +43,36 @@ class MqttTab(QWidget):
     def __init__(
         self,
         i18n: I18nManager | None = None,
+        event_bus: EventBus | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("MqttPreferencesTab")
         self._i18n = i18n if i18n is not None else get_i18n()
+        self._event_bus = event_bus if event_bus is not None else get_event_bus()
 
         root_layout = QVBoxLayout(self)
         root_layout.setContentsMargins(12, 12, 12, 12)
         root_layout.setSpacing(12)
+
+        header_row = QHBoxLayout()
+        header_row.setContentsMargins(0, 0, 0, 0)
+        header_row.addWidget(QLabel("Message Service (MQTT) Broker", self))
+        header_row.addStretch(1)
+        self.help_button = HelpLinkButton(
+            "preferences_reference",
+            self._i18n.t(
+                "help.preferences.mqtt.topic",
+                default=(
+                    "Open Preferences help for Message service (MQTT) broker and network binding."
+                ),
+            ),
+            event_bus=self._event_bus,
+            i18n=self._i18n,
+            parent=self,
+        )
+        header_row.addWidget(self.help_button)
+        root_layout.addLayout(header_row)
 
         self.broker_group = QGroupBox("Message service (MQTT)", self)
         self.broker_group.setObjectName("mqtt_broker_group")
@@ -65,9 +89,12 @@ class MqttTab(QWidget):
 
         self.auto_start_cb = QCheckBox(auto_start_label, self.broker_group)
         self.auto_start_cb.setObjectName("auto_start_checkbox")
-        self.auto_start_cb.setToolTip(
-            "When enabled, ModuSlot will launch the Message service immediately during "
-            "application boot."
+        attach_help_tooltip_key(
+            self.auto_start_cb,
+            "help.preferences.mqtt.auto_start",
+            "Automatically start the embedded Message service (MQTT) broker during application "
+            "boot so hardware bridges can connect immediately.",
+            i18n=self._i18n,
         )
         self.auto_start_cb.setChecked(True)
         self.auto_start_cb.setEnabled(True)
@@ -78,12 +105,25 @@ class MqttTab(QWidget):
         self.port_spinbox.setObjectName("mqtt_port_spinbox")
         self.port_spinbox.setRange(MQTT_MIN_PORT, MQTT_MAX_PORT)
         self.port_spinbox.setValue(MQTT_DEFAULT_PORT)
+        attach_help_tooltip_key(
+            self.port_spinbox,
+            "help.preferences.mqtt.port",
+            "TCP port used by the embedded Message service (MQTT) broker (default 1883).",
+            i18n=self._i18n,
+        )
         form.addRow("Broker Port:", self.port_spinbox)
 
         self.host_combo = QComboBox(self.broker_group)
         self.host_combo.setObjectName("mqtt_host_combo")
         for label, value in HOST_PRESETS:
             self.host_combo.addItem(label, userData=value)
+        attach_help_tooltip_key(
+            self.host_combo,
+            "help.preferences.mqtt.host",
+            "Choose Localhost for local-only use, All (0.0.0.0) to accept LAN controllers like "
+            "ESP32s, or Custom for a specific network interface.",
+            i18n=self._i18n,
+        )
         form.addRow("Bind Interface:", self.host_combo)
 
         self.custom_ip_edit = QLineEdit(self.broker_group)
@@ -93,6 +133,13 @@ class MqttTab(QWidget):
             QRegularExpressionValidator(_IPV4_PARTIAL_REGEX, self.custom_ip_edit)
         )
         self.custom_ip_edit.setEnabled(False)
+        attach_help_tooltip_key(
+            self.custom_ip_edit,
+            "help.preferences.mqtt.custom_ip",
+            "Specific local IPv4 address the embedded Message service (MQTT) broker binds to when "
+            "Custom interface is selected.",
+            i18n=self._i18n,
+        )
         form.addRow("Custom IP Address:", self.custom_ip_edit)
 
         self.validation_label = QLabel("", self.broker_group)

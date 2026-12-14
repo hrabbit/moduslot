@@ -105,12 +105,19 @@ class PreferencesDialog(QDialog):
             theme_manager=self._theme_manager,
             config_manager=self._config_manager,
             event_bus=self._event_bus,
+            i18n=self._i18n,
             parent=self.stacked_widget,
         )
-        self.mqtt_tab = MqttTab(i18n=self._i18n, parent=self.stacked_widget)
+        self.mqtt_tab = MqttTab(
+            i18n=self._i18n,
+            event_bus=self._event_bus,
+            parent=self.stacked_widget,
+        )
         self.modules_tab = ModulesTab(
             module_manager=self._module_manager,
             config_manager=self._config_manager,
+            event_bus=self._event_bus,
+            i18n=self._i18n,
             parent=self.stacked_widget,
         )
 

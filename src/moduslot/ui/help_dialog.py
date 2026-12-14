@@ -427,8 +427,15 @@ class HelpDialog(QDialog):
         topic_id: str | None,
         active_module_id: str | None,
     ) -> str | None:
-        if topic_id and self._help_registry.get_topic(topic_id) is not None:
-            return topic_id
+        if topic_id:
+            cleaned_topic = topic_id.split("#", 1)[0].strip()
+            if cleaned_topic and self._help_registry.get_topic(cleaned_topic) is not None:
+                return cleaned_topic
+            if "." in cleaned_topic:
+                prefix_module = cleaned_topic.split(".", 1)[0]
+                fallback_mod_topic = self._help_registry.get_default_topic_for_module(prefix_module)
+                if fallback_mod_topic is not None:
+                    return fallback_mod_topic.id
 
         if active_module_id:
             if self._module_manager is not None:

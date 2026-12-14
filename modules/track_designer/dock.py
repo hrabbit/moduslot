@@ -46,6 +46,7 @@ from moduslot.core.theme import ThemeManager, get_theme_manager
 from moduslot.services.event_bus import EventBus, get_event_bus
 from moduslot.services.mqtt_service import MqttService, get_mqtt_service
 from moduslot.ui.icons import IconManager, get_icon_manager
+from moduslot.ui.widgets.help_link import HelpLinkButton, attach_help_tooltip_key
 
 
 def format_part_title(name: str, part_number: str) -> str:
@@ -280,12 +281,31 @@ class TrackPropertiesDock(QWidget):
         mode_layout.setContentsMargins(10, 10, 10, 10)
         mode_layout.setSpacing(6)
 
+        mode_hdr_row = QHBoxLayout()
+        mode_hdr_row.setContentsMargins(0, 0, 0, 0)
         self.track_mode_header = QLabel(
             i18n.t("track_designer.mode.header", default="TRACK MODE"),
             self.track_mode_card,
         )
         self.track_mode_header.setFont(hdr_font)
-        mode_layout.addWidget(self.track_mode_header)
+        mode_hdr_row.addWidget(self.track_mode_header)
+        mode_hdr_row.addStretch(1)
+        self.track_overview_help_btn = HelpLinkButton(
+            "track_designer.overview",
+            i18n.t(
+                "track_designer.help.overview_topic",
+                default=(
+                    "Open Track Designer help for layout editing, track mode, and flow direction."
+                ),
+            ),
+            event_bus=self._event_bus,
+            theme_manager=self._theme_manager,
+            icon_manager=self._icon_manager,
+            i18n=i18n,
+            parent=self.track_mode_card,
+        )
+        mode_hdr_row.addWidget(self.track_overview_help_btn)
+        mode_layout.addLayout(mode_hdr_row)
 
         self.track_mode_combo = QComboBox(self.track_mode_card)
         self.track_mode_combo.setObjectName("combo_track_mode")
@@ -296,6 +316,12 @@ class TrackPropertiesDock(QWidget):
         self.track_mode_combo.addItem(
             i18n.t("track_designer.mode.digital", default="Digital"),
             "digital",
+        )
+        attach_help_tooltip_key(
+            self.track_mode_combo,
+            "track_designer.help.track_mode",
+            "Choose Analog or Digital electrical mode for this layout.",
+            i18n=i18n,
         )
         mode_layout.addWidget(self.track_mode_combo)
 
@@ -402,6 +428,7 @@ class TrackPropertiesDock(QWidget):
         return outer
 
     def _build_global_sensors_tab(self) -> QWidget:
+        i18n = get_i18n()
         page = QWidget(self.global_tabs)
         page.setObjectName("TrackPropertiesGlobalSensorsTab")
         layout = QVBoxLayout(page)
@@ -416,9 +443,29 @@ class TrackPropertiesDock(QWidget):
         self.btn_add_global_sensor = QPushButton("+ Add Sensor", page)
         self.btn_add_global_sensor.setObjectName("btn_add_global_sensor")
         self.btn_add_global_sensor.setCursor(Qt.CursorShape.PointingHandCursor)
+        attach_help_tooltip_key(
+            self.btn_add_global_sensor,
+            "track_designer.help.add_global_sensor",
+            "Add a track-wide I/O sensor or output (such as Start Lights, Power Relay, or "
+            "Marshal Pause) not anchored to a single piece.",
+            i18n=i18n,
+        )
         self.btn_add_global_sensor.clicked.connect(self._on_add_global_sensor_clicked)
         add_row.addWidget(self.btn_add_global_sensor)
         add_row.addStretch(1)
+        self.global_sensors_help_btn = HelpLinkButton(
+            "track_designer.io_markers",
+            i18n.t(
+                "track_designer.help.io_markers_topic",
+                default="Open Track Designer I/O Markers & Global Sensors help.",
+            ),
+            event_bus=self._event_bus,
+            theme_manager=self._theme_manager,
+            icon_manager=self._icon_manager,
+            i18n=i18n,
+            parent=page,
+        )
+        add_row.addWidget(self.global_sensors_help_btn)
         layout.addLayout(add_row)
 
         # Global Track Sensors List
@@ -452,6 +499,12 @@ class TrackPropertiesDock(QWidget):
 
         self.global_io_label_edit = QLineEdit(self.global_sensor_detail_container)
         self.global_io_label_edit.setObjectName("edit_global_io_label")
+        attach_help_tooltip_key(
+            self.global_io_label_edit,
+            "track_designer.help.io_label",
+            "Human-readable name shown in the sensor list, canvas badge, and IO Simulator.",
+            i18n=i18n,
+        )
         self.global_io_label_edit.editingFinished.connect(self._emit_global_io_node_update)
         form.addRow("Label:", self.global_io_label_edit)
 
@@ -459,11 +512,23 @@ class TrackPropertiesDock(QWidget):
         self.global_io_role_combo.setObjectName("combo_global_io_role")
         for role in GLOBAL_IO_ROLES:
             self.global_io_role_combo.addItem(role, role)
+        attach_help_tooltip_key(
+            self.global_io_role_combo,
+            "track_designer.help.io_role",
+            "Functional role of this sensor or actuator.",
+            i18n=i18n,
+        )
         self.global_io_role_combo.currentIndexChanged.connect(self._on_global_io_role_changed)
         form.addRow("Role:", self.global_io_role_combo)
 
         self.global_io_endpoint_combo = QComboBox(self.global_sensor_detail_container)
         self.global_io_endpoint_combo.setObjectName("combo_global_io_endpoint")
+        attach_help_tooltip_key(
+            self.global_io_endpoint_combo,
+            "track_designer.help.io_endpoint",
+            "Bind this sensor or output to an online Message service (MQTT) endpoint.",
+            i18n=i18n,
+        )
         self.global_io_endpoint_combo.currentIndexChanged.connect(
             self._on_global_io_endpoint_changed
         )
@@ -484,6 +549,12 @@ class TrackPropertiesDock(QWidget):
             "⚡ Test Output", self.global_io_output_test_container
         )
         self.btn_global_io_test_output.setObjectName("btn_global_io_test_output")
+        attach_help_tooltip_key(
+            self.btn_global_io_test_output,
+            "track_designer.help.io_test_output",
+            "Publish the selected test command immediately over the Message service (MQTT).",
+            i18n=i18n,
+        )
         self.btn_global_io_test_output.clicked.connect(self._on_global_io_test_output_clicked)
         test_layout.addWidget(self.btn_global_io_test_output)
         self.global_io_output_test_container.hide()
@@ -493,6 +564,12 @@ class TrackPropertiesDock(QWidget):
             "🗑 Delete Sensor", self.global_sensor_detail_container
         )
         self.btn_global_io_delete.setObjectName("btn_global_io_delete")
+        attach_help_tooltip_key(
+            self.btn_global_io_delete,
+            "track_designer.help.io_delete",
+            "Remove the selected sensor from the track (undoable with Ctrl+Z).",
+            i18n=i18n,
+        )
         self.btn_global_io_delete.clicked.connect(self._on_global_io_delete_clicked)
         detail_layout.addWidget(self.btn_global_io_delete)
 
@@ -581,9 +658,28 @@ class TrackPropertiesDock(QWidget):
         rot_layout.setContentsMargins(10, 10, 10, 10)
         rot_layout.setSpacing(6)
 
+        rot_hdr_row = QHBoxLayout()
+        rot_hdr_row.setContentsMargins(0, 0, 0, 0)
         self.rotation_header = QLabel("ROTATION", self.rotation_card)
         self.rotation_header.setFont(hdr_font)
-        rot_layout.addWidget(self.rotation_header)
+        rot_hdr_row.addWidget(self.rotation_header)
+        rot_hdr_row.addStretch(1)
+        self.piece_properties_help_btn = HelpLinkButton(
+            "track_designer.overview",
+            i18n.t(
+                "track_designer.help.overview_topic",
+                default=(
+                    "Open Track Designer help for layout editing, track mode, and flow direction."
+                ),
+            ),
+            event_bus=self._event_bus,
+            theme_manager=self._theme_manager,
+            icon_manager=self._icon_manager,
+            i18n=i18n,
+            parent=self.rotation_card,
+        )
+        rot_hdr_row.addWidget(self.piece_properties_help_btn)
+        rot_layout.addLayout(rot_hdr_row)
 
         form = QFormLayout()
         form.setContentsMargins(0, 0, 0, 0)
@@ -602,6 +698,12 @@ class TrackPropertiesDock(QWidget):
         self.rotation_spinbox.setWrapping(True)
         self.rotation_spinbox.setKeyboardTracking(True)
         self.rotation_spinbox.setEnabled(False)
+        attach_help_tooltip_key(
+            self.rotation_spinbox,
+            "track_designer.help.rotation",
+            "Rotate the selected track piece to a precise angle in degrees (0–360°).",
+            i18n=i18n,
+        )
         angle_row.addWidget(self.rotation_spinbox, 1)
 
         self.apply_button = QPushButton(
@@ -674,6 +776,13 @@ class TrackPropertiesDock(QWidget):
             self.btn_layer_down,
             self.btn_layer_bottom,
         ):
+            attach_help_tooltip_key(
+                btn,
+                "track_designer.help.elevation",
+                "Adjust the vertical stacking Z-index of this track piece for bridges and "
+                "overpasses.",
+                i18n=i18n,
+            )
             layer_btn_row.addWidget(btn)
 
         layer_layout.addLayout(layer_btn_row)
@@ -761,11 +870,23 @@ class TrackPropertiesDock(QWidget):
         self.btn_flip = QPushButton("⇄ Flip (F)", page)
         self.btn_flip.setObjectName("btn_track_flip")
         self.btn_flip.setCursor(Qt.CursorShape.PointingHandCursor)
+        attach_help_tooltip_key(
+            self.btn_flip,
+            "track_designer.help.flip",
+            "Mirror or invert the selected curve or lane-changer around its entry port (F).",
+            i18n=i18n,
+        )
         actions_row.addWidget(self.btn_flip, 1)
 
         self.btn_delete = QPushButton("🗑️ Delete (Del)", page)
         self.btn_delete.setObjectName("btn_track_delete")
         self.btn_delete.setCursor(Qt.CursorShape.PointingHandCursor)
+        attach_help_tooltip_key(
+            self.btn_delete,
+            "track_designer.help.delete",
+            "Delete the selected track piece and any attached piece sensors from the canvas (Del).",
+            i18n=i18n,
+        )
         actions_row.addWidget(self.btn_delete, 1)
 
         layout.addLayout(actions_row)
@@ -1134,6 +1255,7 @@ class TrackPropertiesDock(QWidget):
         self.io_summary_label.show()
 
     def _build_sensors_tab(self) -> QWidget:
+        i18n = get_i18n()
         page = QWidget(self.selection_tabs)
         page.setObjectName("TrackPropertiesSensorsTab")
         layout = QVBoxLayout(page)
@@ -1148,9 +1270,28 @@ class TrackPropertiesDock(QWidget):
         self.btn_add_piece_sensor = QPushButton("+ Add Sensor", page)
         self.btn_add_piece_sensor.setObjectName("btn_add_piece_sensor")
         self.btn_add_piece_sensor.setCursor(Qt.CursorShape.PointingHandCursor)
+        attach_help_tooltip_key(
+            self.btn_add_piece_sensor,
+            "track_designer.help.add_piece_sensor",
+            "Attach an I/O sensor or output marker directly to the selected track piece.",
+            i18n=i18n,
+        )
         self.btn_add_piece_sensor.clicked.connect(self._on_add_piece_sensor_clicked)
         add_row.addWidget(self.btn_add_piece_sensor)
         add_row.addStretch(1)
+        self.piece_sensors_help_btn = HelpLinkButton(
+            "track_designer.io_markers",
+            i18n.t(
+                "track_designer.help.io_markers_topic",
+                default="Open Track Designer I/O Markers & Global Sensors help.",
+            ),
+            event_bus=self._event_bus,
+            theme_manager=self._theme_manager,
+            icon_manager=self._icon_manager,
+            i18n=i18n,
+            parent=page,
+        )
+        add_row.addWidget(self.piece_sensors_help_btn)
         layout.addLayout(add_row)
 
         # Piece Sensors List
@@ -1182,6 +1323,12 @@ class TrackPropertiesDock(QWidget):
 
         self.io_label_edit = QLineEdit(self.sensor_detail_container)
         self.io_label_edit.setObjectName("edit_io_label")
+        attach_help_tooltip_key(
+            self.io_label_edit,
+            "track_designer.help.io_label",
+            "Human-readable name shown in the sensor list, canvas badge, and IO Simulator.",
+            i18n=i18n,
+        )
         self.io_label_edit.editingFinished.connect(self._emit_io_node_update)
         form.addRow("Label:", self.io_label_edit)
 
@@ -1189,12 +1336,24 @@ class TrackPropertiesDock(QWidget):
         self.io_role_combo.setObjectName("combo_io_role")
         for role in ALL_IO_ROLES:
             self.io_role_combo.addItem(role, role)
+        attach_help_tooltip_key(
+            self.io_role_combo,
+            "track_designer.help.io_role",
+            "Functional role of this sensor or actuator.",
+            i18n=i18n,
+        )
         self.io_role_combo.currentIndexChanged.connect(self._on_io_role_changed)
         form.addRow("Role:", self.io_role_combo)
 
         self.io_lane_combo = QComboBox(self.sensor_detail_container)
         self.io_lane_combo.setObjectName("combo_io_lane")
         self.io_lane_combo.addItem("All", "all")
+        attach_help_tooltip_key(
+            self.io_lane_combo,
+            "track_designer.help.io_lane",
+            "Track slot or lane this sensor monitors, or All for sensors spanning every lane.",
+            i18n=i18n,
+        )
         self.io_lane_combo.currentIndexChanged.connect(self._on_io_lane_changed)
         form.addRow("Slot / Lane:", self.io_lane_combo)
 
@@ -1203,11 +1362,23 @@ class TrackPropertiesDock(QWidget):
         self.io_offset_spin.setRange(0.0, 1000.0)
         self.io_offset_spin.setDecimals(1)
         self.io_offset_spin.setSuffix(" mm")
+        attach_help_tooltip_key(
+            self.io_offset_spin,
+            "track_designer.help.io_offset",
+            "Distance in millimetres along the selected slot from the entry edge of the piece.",
+            i18n=i18n,
+        )
         self.io_offset_spin.valueChanged.connect(self._emit_io_node_update)
         form.addRow("Offset (mm):", self.io_offset_spin)
 
         self.io_endpoint_combo = QComboBox(self.sensor_detail_container)
         self.io_endpoint_combo.setObjectName("combo_io_endpoint")
+        attach_help_tooltip_key(
+            self.io_endpoint_combo,
+            "track_designer.help.io_endpoint",
+            "Bind this sensor or output to an online Message service (MQTT) endpoint.",
+            i18n=i18n,
+        )
         self.io_endpoint_combo.currentIndexChanged.connect(self._on_io_endpoint_changed)
         form.addRow("Message service (MQTT):", self.io_endpoint_combo)
 
@@ -1224,6 +1395,12 @@ class TrackPropertiesDock(QWidget):
         test_layout.addWidget(self.io_command_combo)
         self.btn_io_test_output = QPushButton("⚡ Test Output", self.io_output_test_container)
         self.btn_io_test_output.setObjectName("btn_io_test_output")
+        attach_help_tooltip_key(
+            self.btn_io_test_output,
+            "track_designer.help.io_test_output",
+            "Publish the selected test command immediately over the Message service (MQTT).",
+            i18n=i18n,
+        )
         self.btn_io_test_output.clicked.connect(self._on_io_test_output_clicked)
         test_layout.addWidget(self.btn_io_test_output)
         self.io_output_test_container.hide()
@@ -1231,6 +1408,12 @@ class TrackPropertiesDock(QWidget):
 
         self.btn_io_delete = QPushButton("🗑 Delete Sensor", self.sensor_detail_container)
         self.btn_io_delete.setObjectName("btn_io_delete")
+        attach_help_tooltip_key(
+            self.btn_io_delete,
+            "track_designer.help.io_delete",
+            "Remove the selected sensor from the track (undoable with Ctrl+Z).",
+            i18n=i18n,
+        )
         self.btn_io_delete.clicked.connect(self._on_io_delete_clicked)
         detail_layout.addWidget(self.btn_io_delete)
 

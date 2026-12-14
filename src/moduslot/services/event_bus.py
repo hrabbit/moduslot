@@ -29,6 +29,7 @@ class EventBus(QObject):
     inspect_part_requested = Signal(str, str)
     module_switch_requested = Signal(str, dict)
     dashboard_changed = Signal()
+    help_requested = Signal(str)
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)

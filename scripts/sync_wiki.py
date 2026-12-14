@@ -10,6 +10,8 @@ Discovers core SDK/architecture docs (``docs/*.md``), core Workbench Help pages
 from __future__ import annotations
 
 import argparse
+import ast
+import json
 import re
 import shutil
 import sys
@@ -512,6 +514,126 @@ def build_sidebar_markdown(pages: list[WikiPage]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _discover_registered_topic_ids(repo_root: Path) -> set[str]:
+    """Collect all registered core and module HelpTopic IDs without importing Qt."""
+    root = repo_root.resolve()
+    topic_ids: set[str] = set()
+
+    def _stem_to_id(md_file: Path) -> str:
+        match = re.match(r"^\d+[_-]+(.+)$", md_file.stem)
+        raw = match.group(1) if match else md_file.stem
+        return raw.strip().lower().replace(" ", "_")
+
+    core_help = root / "src" / "moduslot" / "docs" / "help"
+    if core_help.is_dir():
+        for md_file in sorted(core_help.glob("*.md")):
+            if md_file.is_file():
+                topic_ids.add(_stem_to_id(md_file))
+
+    modules_dir = root / "modules"
+    if modules_dir.is_dir():
+        for mod_dir in sorted(p for p in modules_dir.iterdir() if p.is_dir()):
+            mod_id = mod_dir.name
+            docs_dir = mod_dir / "docs"
+            help_json = docs_dir / "help.json"
+            if help_json.is_file():
+                try:
+                    raw = json.loads(help_json.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    raw = {}
+                for item in raw.get("topics", []) if isinstance(raw, dict) else []:
+                    if isinstance(item, dict) and isinstance(item.get("id"), str):
+                        tid = item["id"].strip()
+                        if tid:
+                            full_id = tid if tid.startswith(f"{mod_id}.") else f"{mod_id}.{tid}"
+                            topic_ids.add(full_id)
+                continue
+
+            help_md_dir = docs_dir / "help"
+            if help_md_dir.is_dir():
+                for md_file in sorted(help_md_dir.glob("*.md")):
+                    if md_file.is_file():
+                        raw_id = _stem_to_id(md_file)
+                        full_id = (
+                            raw_id if raw_id.startswith(f"{mod_id}.") else f"{mod_id}.{raw_id}"
+                        )
+                        topic_ids.add(full_id)
+
+    return topic_ids
+
+
+def _extract_declared_help_references(py_file: Path) -> list[tuple[int, str]]:
+    """Return ``(lineno, topic_id)`` pairs from literal ``HelpLinkButton`` / ``help_requested``."""
+    try:
+        source = py_file.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(py_file))
+    except (OSError, SyntaxError):
+        return []
+
+    refs: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        is_help_btn = (isinstance(func, ast.Name) and func.id == "HelpLinkButton") or (
+            isinstance(func, ast.Attribute) and func.attr == "HelpLinkButton"
+        )
+        if is_help_btn:
+            target_node: ast.expr | None = node.args[0] if node.args else None
+            if target_node is None:
+                for kw in node.keywords:
+                    if kw.arg == "topic_id":
+                        target_node = kw.value
+                        break
+            if isinstance(target_node, ast.Constant) and isinstance(target_node.value, str):
+                cleaned = target_node.value.split("#", 1)[0].strip()
+                if cleaned:
+                    refs.append((node.lineno, cleaned))
+            continue
+
+        if (
+            isinstance(func, ast.Attribute)
+            and func.attr == "emit"
+            and isinstance(func.value, ast.Attribute)
+            and func.value.attr == "help_requested"
+            and node.args
+            and isinstance(node.args[0], ast.Constant)
+            and isinstance(node.args[0].value, str)
+        ):
+            cleaned = node.args[0].value.split("#", 1)[0].strip()
+            if cleaned:
+                refs.append((node.lineno, cleaned))
+
+    return refs
+
+
+def validate_help_topic_references(repo_root: Path) -> list[str]:
+    """Validate that every declared ``HelpLinkButton`` / ``help_requested`` target exists.
+
+    Legacy modules that do not declare any help links or ``docs/help/`` files are ignored
+    and never cause errors or warnings.
+    """
+    root = repo_root.resolve()
+    valid_topics = _discover_registered_topic_ids(root)
+    errors: list[str] = []
+
+    for scan_root in (root / "src", root / "modules"):
+        if not scan_root.is_dir():
+            continue
+        for py_file in sorted(scan_root.rglob("*.py")):
+            if "tests" in py_file.parts or "libs" in py_file.parts:
+                continue
+            for lineno, topic_id in _extract_declared_help_references(py_file):
+                if topic_id not in valid_topics:
+                    rel_src = py_file.relative_to(root).as_posix()
+                    errors.append(
+                        f"{rel_src}:{lineno}: unknown HelpTopic ID '{topic_id}' "
+                        "(not found in core or module docs/help)"
+                    )
+
+    return errors
+
+
 def stage_wiki(
     *,
     repo_root: Path,
@@ -607,11 +729,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if args.check:
         errors = validate_help_images(args.repo_root)
+        errors.extend(validate_help_topic_references(args.repo_root))
         if errors:
             for err in errors:
                 print(f"ERROR: {err}", file=sys.stderr)
             return 1
-        print("OK: all help Markdown image references resolve on disk.")
+        print("OK: all help Markdown image references and HelpLinkButton topic IDs resolve.")
         if args.output_dir is None:
             return 0
 

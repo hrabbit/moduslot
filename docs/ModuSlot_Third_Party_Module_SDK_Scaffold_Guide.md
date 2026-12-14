@@ -201,7 +201,34 @@ Register module help pages declaratively so `Help -> ModuSlot Help` (`F1`) disco
 # My Plugin
 
 Welcome to **My Plugin**. Use this space to document workflows, shortcuts, and settings.
+
+![My Plugin Panel](images/panel.png)
 ```
+
+#### Optional Inline Tooltips & `?` Click-Through Help
+
+To pair localized tooltips with a compact `?` button that jumps straight to your module's help page (using `EventBus.help_requested`, with zero imports from `MainWindow`):
+
+```python
+from moduslot.ui.widgets.help_link import HelpLinkButton, attach_help_tooltip_key
+
+attach_help_tooltip_key(
+    my_checkbox,
+    "my_plugin.help.enable_feature",
+    "Enable live telemetry streaming for this controller.",
+    i18n=i18n,
+)
+
+help_btn = HelpLinkButton(
+    "my_plugin.overview",
+    i18n.t("my_plugin.help.overview_topic", default="Open My Plugin help."),
+    event_bus=event_bus,
+    i18n=i18n,
+    parent=self,
+)
+```
+
+> **Legacy Compatibility Note:** Inline tooltips, `HelpLinkButton`, and `docs/help/images/` are completely opt-in. Existing or minimal modules that omit them continue to load and pass validation cleanly.
 
 ### 5.7 `tests/test_contract.py`
 ```python

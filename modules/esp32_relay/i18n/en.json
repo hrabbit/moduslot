@@ -1,4 +1,10 @@
 {
   "esp32_relay.title": "ESP32 Relay",
-  "esp32_relay.status_pill": "ESP32 Relay"
+  "esp32_relay.status_pill": "ESP32 Relay",
+  "esp32_relay.help.overview_topic": "Open ESP32 Relay help for MQTT bridge setup, virtual devices, and advertised endpoints.",
+  "esp32_relay.help.add_device": "Register a physical ESP32 track controller that communicates over the Message service (MQTT).",
+  "esp32_relay.help.add_virtual": "Create an offline virtual ESP32 controller for testing track sensors and IO Simulator without hardware.",
+  "esp32_relay.help.device_name": "Display name used in Track Designer sensor bindings and the IO Simulator tab bar.",
+  "esp32_relay.help.enabled": "Publish or retract this controller's retained IoDeviceManifest on the Message service (MQTT).",
+  "esp32_relay.help.remove": "Permanently delete this controller from the ESP32 Relay database."
 }

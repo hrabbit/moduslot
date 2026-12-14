@@ -1,5 +1,9 @@
 {
   "iosimulator.title": "IO Simulator",
   "iosimulator.open_action": "Open IO Simulator...",
-  "iosimulator.status_pill": "IO Simulator"
+  "iosimulator.status_pill": "IO Simulator",
+  "iosimulator.help.overview_topic": "Open IO Simulator help for triggering simulated inputs, monitoring outputs, and reading track mappings.",
+  "iosimulator.help.device_tabs": "Each tab represents an online hardware or virtual controller discovered via Message service (MQTT).",
+  "iosimulator.help.traffic_log": "Live feed of simulated input events and output commands exchanged over Message service (MQTT).",
+  "iosimulator.help.clear_log": "Clear all entries from the live Message service (MQTT) traffic log."
 }

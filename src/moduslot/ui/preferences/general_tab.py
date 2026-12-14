@@ -10,13 +10,15 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
     QGroupBox,
+    QHBoxLayout,
+    QLabel,
     QVBoxLayout,
     QWidget,
 )
 
 from moduslot.core import paths
 from moduslot.core.config import DEFAULT_RIBBON_STYLE, ConfigManager, get_config_manager
-from moduslot.core.i18n import DEFAULT_LANGUAGE
+from moduslot.core.i18n import DEFAULT_LANGUAGE, I18nManager, get_i18n
 from moduslot.core.theme import (
     DEFAULT_COLOR_MODE,
     DEFAULT_STYLE,
@@ -24,6 +26,7 @@ from moduslot.core.theme import (
     get_theme_manager,
 )
 from moduslot.services.event_bus import EventBus, get_event_bus
+from moduslot.ui.widgets.help_link import HelpLinkButton, attach_help_tooltip_key
 
 UNIT_OPTIONS: tuple[tuple[str, str], ...] = (
     ("Metric (mm)", "metric"),
@@ -63,6 +66,7 @@ class GeneralTab(QWidget):
         theme_manager: ThemeManager | None = None,
         config_manager: ConfigManager | None = None,
         event_bus: EventBus | None = None,
+        i18n: I18nManager | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -72,11 +76,33 @@ class GeneralTab(QWidget):
             config_manager if config_manager is not None else get_config_manager()
         )
         self._event_bus = event_bus if event_bus is not None else get_event_bus()
+        self._i18n = i18n if i18n is not None else get_i18n()
         self._loading = False
 
         root_layout = QVBoxLayout(self)
         root_layout.setContentsMargins(12, 12, 12, 12)
         root_layout.setSpacing(12)
+
+        header_row = QHBoxLayout()
+        header_row.setContentsMargins(0, 0, 0, 0)
+        header_label = QLabel("General & Appearance", self)
+        header_row.addWidget(header_label)
+        header_row.addStretch(1)
+        self.help_button = HelpLinkButton(
+            "preferences_reference",
+            self._i18n.t(
+                "help.preferences.general.topic",
+                default=(
+                    "Open Preferences help for measurement units, language, graphics, and themes."
+                ),
+            ),
+            event_bus=self._event_bus,
+            theme_manager=self._theme_manager,
+            i18n=self._i18n,
+            parent=self,
+        )
+        header_row.addWidget(self.help_button)
+        root_layout.addLayout(header_row)
 
         general_group = QGroupBox("Application Settings", self)
         general_form = QFormLayout(general_group)
@@ -86,11 +112,24 @@ class GeneralTab(QWidget):
         self.units_combo.setObjectName("general_units_combo")
         for label, value in UNIT_OPTIONS:
             self.units_combo.addItem(label, userData=value)
+        attach_help_tooltip_key(
+            self.units_combo,
+            "help.preferences.general.units",
+            "Choose whether track lengths, room dimensions, and rulers display in millimetres "
+            "(Metric) or inches (Imperial).",
+            i18n=self._i18n,
+        )
         general_form.addRow("Measurement System:", self.units_combo)
 
         self.language_combo = QComboBox(general_group)
         self.language_combo.setObjectName("general_language_combo")
         self.refresh_languages()
+        attach_help_tooltip_key(
+            self.language_combo,
+            "help.preferences.general.language",
+            "Select the display language for menus, labels, and tooltips.",
+            i18n=self._i18n,
+        )
         general_form.addRow("Language:", self.language_combo)
 
         self.hardware_acceleration_checkbox = QCheckBox(
@@ -99,6 +138,12 @@ class GeneralTab(QWidget):
         )
         self.hardware_acceleration_checkbox.setObjectName("general_hardware_acceleration_checkbox")
         self.hardware_acceleration_checkbox.setChecked(True)
+        attach_help_tooltip_key(
+            self.hardware_acceleration_checkbox,
+            "help.preferences.general.hw_accel",
+            "Use OpenGL hardware acceleration for smoother zooming and panning on large tracks.",
+            i18n=self._i18n,
+        )
         general_form.addRow("Graphics:", self.hardware_acceleration_checkbox)
 
         appearance_group = QGroupBox("Appearance", self)
@@ -107,16 +152,34 @@ class GeneralTab(QWidget):
 
         self.style_combo = QComboBox(appearance_group)
         self.style_combo.setObjectName("general_style_combo")
+        attach_help_tooltip_key(
+            self.style_combo,
+            "help.preferences.general.style",
+            "Choose the overall ModuSlot visual theme style.",
+            i18n=self._i18n,
+        )
         appearance_form.addRow("Theme / Style:", self.style_combo)
 
         self.color_mode_combo = QComboBox(appearance_group)
         self.color_mode_combo.setObjectName("general_color_mode_combo")
+        attach_help_tooltip_key(
+            self.color_mode_combo,
+            "help.preferences.general.color_mode",
+            "Switch between Dark and Light color schemes immediately.",
+            i18n=self._i18n,
+        )
         appearance_form.addRow("Color Scheme:", self.color_mode_combo)
 
         self.toolbar_style_combo = QComboBox(appearance_group)
         self.toolbar_style_combo.setObjectName("general_toolbar_style_combo")
         for label, value in RIBBON_STYLE_OPTIONS:
             self.toolbar_style_combo.addItem(label, userData=value)
+        attach_help_tooltip_key(
+            self.toolbar_style_combo,
+            "help.preferences.general.toolbar_style",
+            "Control whether top toolbar buttons show icons with text, icons only, or text only.",
+            i18n=self._i18n,
+        )
         appearance_form.addRow("Toolbar Button Style:", self.toolbar_style_combo)
         self.ribbon_style_combo = self.toolbar_style_combo
 

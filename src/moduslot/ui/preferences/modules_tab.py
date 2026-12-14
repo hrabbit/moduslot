@@ -21,9 +21,12 @@ from PySide6.QtWidgets import (
 )
 
 from moduslot.core.config import ConfigManager
+from moduslot.core.i18n import I18nManager, get_i18n
 from moduslot.core.update_checker import UpdateCheckResult, UpdateCheckWorker
 from moduslot.modules.base import ModuleMetadata
 from moduslot.modules.loader import ModuleManager
+from moduslot.services.event_bus import EventBus, get_event_bus
+from moduslot.ui.widgets.help_link import HelpLinkButton, attach_help_tooltip_key
 
 PINNED_CORE_MODULE_IDS: frozenset[str] = frozenset({"dashboard"})
 
@@ -44,6 +47,8 @@ class ModulesTab(QWidget):
         self,
         module_manager: ModuleManager | None = None,
         config_manager: ConfigManager | None = None,
+        event_bus: EventBus | None = None,
+        i18n: I18nManager | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -51,6 +56,8 @@ class ModulesTab(QWidget):
 
         self._module_manager = module_manager
         self._config_manager = config_manager
+        self._event_bus = event_bus if event_bus is not None else get_event_bus()
+        self._i18n = i18n if i18n is not None else get_i18n()
         self._metadata_by_id: dict[str, ModuleMetadata] = {}
         self._update_results: dict[str, UpdateCheckResult] = {}
         self._active_worker: UpdateCheckWorker | None = None
@@ -62,8 +69,23 @@ class ModulesTab(QWidget):
 
         # Left pane: reorderable module list with enable/disable checkboxes
         left_column = QVBoxLayout()
+        left_header_row = QHBoxLayout()
+        left_header_row.setContentsMargins(0, 0, 0, 0)
         left_header = QLabel("Installed Modules (drag to reorder sidebar):", self)
-        left_column.addWidget(left_header)
+        left_header_row.addWidget(left_header)
+        left_header_row.addStretch(1)
+        self.help_button = HelpLinkButton(
+            "preferences_reference",
+            self._i18n.t(
+                "help.preferences.modules.topic",
+                default=("Open Preferences help for enabling, disabling, and reordering modules."),
+            ),
+            event_bus=self._event_bus,
+            i18n=self._i18n,
+            parent=self,
+        )
+        left_header_row.addWidget(self.help_button)
+        left_column.addLayout(left_header_row)
 
         self.module_list = QListWidget(self)
         self.module_list.setObjectName("modules_order_list")
@@ -72,6 +94,13 @@ class ModulesTab(QWidget):
         self.module_list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.module_list.setDefaultDropAction(Qt.DropAction.MoveAction)
         self.module_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        attach_help_tooltip_key(
+            self.module_list,
+            "help.preferences.modules.list",
+            "Check or uncheck modules to enable or disable them, and drag entries up or down to "
+            "reorder the left navigation sidebar.",
+            i18n=self._i18n,
+        )
         left_column.addWidget(self.module_list, 1)
         root_layout.addLayout(left_column, 1)
 
@@ -104,6 +133,12 @@ class ModulesTab(QWidget):
         self.check_updates_btn = QPushButton("Check for Updates", self.summary_card)
         self.check_updates_btn.setObjectName("module_check_updates_btn")
         self.check_updates_btn.setEnabled(False)
+        attach_help_tooltip_key(
+            self.check_updates_btn,
+            "help.preferences.modules.check_updates",
+            "Check the selected module's configured repository URL for a newer release.",
+            i18n=self._i18n,
+        )
         self.check_updates_btn.clicked.connect(self._on_check_updates_clicked)
 
         self.update_status_label = QLabel("", self.summary_card)

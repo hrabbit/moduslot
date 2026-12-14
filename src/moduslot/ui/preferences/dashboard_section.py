@@ -8,6 +8,7 @@ from moduslot.core.config import ConfigManager, get_config_manager
 from moduslot.core.i18n import I18nManager, get_i18n
 from moduslot.modules.base import get_dashboard_widget_visible, set_dashboard_widget_visible
 from moduslot.services.event_bus import EventBus, get_event_bus
+from moduslot.ui.widgets.help_link import attach_help_tooltip_key
 
 
 class DashboardWidgetPreferencesSection(QGroupBox):
@@ -44,6 +45,12 @@ class DashboardWidgetPreferencesSection(QGroupBox):
             self,
         )
         self.show_dashboard_checkbox.setObjectName(f"chk_{module_id}_show_dashboard_widget")
+        attach_help_tooltip_key(
+            self.show_dashboard_checkbox,
+            "help.preferences.dashboard_widget.show",
+            "Display or hide this module's summary card on the ModuSlot Dashboard home screen.",
+            i18n=self._i18n,
+        )
         layout.addWidget(self.show_dashboard_checkbox)
 
         self.load_settings()

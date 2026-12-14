@@ -23,6 +23,7 @@ from modules.carrera_digital.scan_dialog import CarreraScanDialog
 from modules.carrera_digital.service import CarreraDigitalEngine
 from modules.carrera_digital.storage import CarreraDeviceRecord
 from moduslot.core.i18n import get_i18n
+from moduslot.ui.widgets.help_link import HelpLinkButton, attach_help_tooltip_key
 
 
 def _transport_tag(device: CarreraDeviceRecord) -> str:
@@ -68,6 +69,12 @@ class CarreraPreferencesWidget(QWidget):
             service_group,
         )
         self.service_active_checkbox.setObjectName("chk_carrera_service_active")
+        attach_help_tooltip_key(
+            self.service_active_checkbox,
+            "carrera_digital.help.service_active",
+            "Start or stop the Carrera Digital Control Unit hardware bridge service.",
+            i18n=i18n,
+        )
         self.service_active_checkbox.toggled.connect(self._on_service_toggled)
 
         self.service_status_label = QLabel(
@@ -78,6 +85,19 @@ class CarreraPreferencesWidget(QWidget):
         live_row.addWidget(self.service_active_checkbox)
         live_row.addStretch(1)
         live_row.addWidget(self.service_status_label)
+        self.help_button = HelpLinkButton(
+            "carrera_digital.overview",
+            i18n.t(
+                "carrera_digital.help.overview_topic",
+                default=(
+                    "Open Carrera Digital help for USB Serial, AppConnect BLE scanning, and "
+                    "Virtual CU testing."
+                ),
+            ),
+            i18n=i18n,
+            parent=service_group,
+        )
+        live_row.addWidget(self.help_button)
         svc_layout.addLayout(live_row)
 
         self.autostart_checkbox = QCheckBox(
@@ -88,6 +108,12 @@ class CarreraPreferencesWidget(QWidget):
             service_group,
         )
         self.autostart_checkbox.setObjectName("chk_carrera_autostart")
+        attach_help_tooltip_key(
+            self.autostart_checkbox,
+            "carrera_digital.help.autostart",
+            "Automatically start the Carrera Digital CU service when ModuSlot launches.",
+            i18n=i18n,
+        )
         svc_layout.addWidget(self.autostart_checkbox)
         root.addWidget(service_group)
 
@@ -127,6 +153,12 @@ class CarreraPreferencesWidget(QWidget):
 
         self.device_list = QListWidget(devices_group)
         self.device_list.setObjectName("list_carrera_devices")
+        attach_help_tooltip_key(
+            self.device_list,
+            "carrera_digital.help.device_list",
+            "Check or uncheck Control Units to enable or disable their hardware bridge connection.",
+            i18n=i18n,
+        )
         self.device_list.itemChanged.connect(self._on_device_item_changed)
         self.device_list.currentItemChanged.connect(lambda _c, _p: self._update_action_buttons())
         dev_layout.addWidget(self.device_list, 1)

@@ -87,5 +87,21 @@
   "track_designer.mode.inspect_conflict_tooltip": "Select incompatible analog and digital track pieces on the canvas",
   "track_designer.io.role.race_control": "Race Control",
   "track_designer.io.role.car_control": "Car Control",
-  "track_designer.io.role.position_tower": "Position Tower"
+  "track_designer.io.role.position_tower": "Position Tower",
+  "track_designer.help.overview_topic": "Open Track Designer help for layout editing, track mode, and flow direction.",
+  "track_designer.help.io_markers_topic": "Open Track Designer I/O Markers & Global Sensors help.",
+  "track_designer.help.track_mode": "Choose Analog or Digital electrical mode for this layout. Locked automatically when mode-specific parts are placed.",
+  "track_designer.help.add_global_sensor": "Add a track-wide I/O sensor or output (such as Start Lights, Power Relay, or Marshal Pause) not anchored to a single piece.",
+  "track_designer.help.add_piece_sensor": "Attach an I/O sensor or output marker directly to the selected track piece.",
+  "track_designer.help.io_label": "Human-readable name shown in the sensor list, canvas badge, and IO Simulator mappings.",
+  "track_designer.help.io_role": "Functional role of this sensor or actuator (for example lap gate, start lights, flag indicator, or marshal pause).",
+  "track_designer.help.io_lane": "Track slot or lane this sensor monitors, or All for sensors spanning every lane.",
+  "track_designer.help.io_offset": "Distance in millimetres along the selected slot from the entry edge of the track piece.",
+  "track_designer.help.io_endpoint": "Bind this sensor or output to an online Message service (MQTT) hardware or virtual controller endpoint.",
+  "track_designer.help.io_test_output": "Publish the selected test command immediately over the Message service (MQTT) to verify hardware wiring.",
+  "track_designer.help.io_delete": "Remove the selected sensor from the track (undoable with Ctrl+Z).",
+  "track_designer.help.rotation": "Rotate the selected track piece to a precise angle in degrees (0–360°).",
+  "track_designer.help.elevation": "Adjust the vertical stacking Z-index of this track piece for bridges, overpasses, and underpasses.",
+  "track_designer.help.flip": "Mirror or invert the selected curve or lane-changer around its entry port (shortcut: F).",
+  "track_designer.help.delete": "Delete the selected track piece and any attached piece sensors from the canvas (shortcut: Del)."
 }

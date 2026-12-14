@@ -1,0 +1,8 @@
+{
+  "scalextric_arc_pro.title": "Scalextric ARC PRO",
+  "scalextric_arc_pro.help.overview_topic": "Open Scalextric ARC PRO help for BLE powerbase scanning, virtual devices, and telemetry.",
+  "scalextric_arc_pro.help.service_active": "Start or stop the live Bluetooth LE bridge for configured Scalextric ARC PRO powerbases.",
+  "scalextric_arc_pro.help.autostart": "Automatically start the Scalextric ARC PRO BLE service when ModuSlot launches.",
+  "scalextric_arc_pro.help.add_powerbase": "Scan for nearby Scalextric ARC PRO Bluetooth LE powerbases and add one to ModuSlot.",
+  "scalextric_arc_pro.help.add_virtual": "Add a virtual ARC PRO powerbase for desk testing with Track Designer and IO Simulator."
+}

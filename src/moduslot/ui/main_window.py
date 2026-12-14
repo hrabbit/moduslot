@@ -114,6 +114,7 @@ class MainWindow(QMainWindow):
         self._event_bus.ribbon_style_changed.connect(self.button_bar.set_button_style)
         self._event_bus.document_state_changed.connect(self.update_window_title)
         self._event_bus.preferences_requested.connect(self._on_preferences_requested)
+        self._event_bus.help_requested.connect(self._on_help_requested)
         self._event_bus.inspect_part_requested.connect(self._on_inspect_part_requested)
         self._event_bus.module_switch_requested.connect(self._on_module_switch_requested)
         self._module_manager.module_state_changed.connect(self._on_module_state_changed)
@@ -836,6 +837,11 @@ class MainWindow(QMainWindow):
     def _show_help_dialog(self) -> None:
         """Open the unified, context-sensitive ModuSlot Help Browser."""
         self.open_help()
+
+    def _on_help_requested(self, topic_id: str) -> None:
+        """Open the Help Browser to ``topic_id`` when requested via ``EventBus.help_requested``."""
+        base_topic = topic_id.split("#", 1)[0].strip() if topic_id else None
+        self.open_help(topic_id=base_topic or None)
 
     def _show_about_dialog(self) -> int:
         dialog = AboutDialog(

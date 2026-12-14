@@ -29,5 +29,9 @@
   "carrera_digital.status_bar.start": "Start Service",
   "carrera_digital.status_bar.stop": "Stop Service",
   "carrera_digital.status_bar.configure": "Configure Carrera Digital...",
-  "carrera_digital.toast.mqtt_offline": "Cannot start Carrera Digital CU Service: Message service is offline."
+  "carrera_digital.toast.mqtt_offline": "Cannot start Carrera Digital CU Service: Message service is offline.",
+  "carrera_digital.help.overview_topic": "Open Carrera Digital help for USB Serial, AppConnect BLE scanning, and Virtual CU testing.",
+  "carrera_digital.help.service_active": "Start or stop the Carrera Digital Control Unit hardware bridge service.",
+  "carrera_digital.help.autostart": "Automatically start the Carrera Digital CU service when ModuSlot launches.",
+  "carrera_digital.help.device_list": "Check or uncheck Control Units to enable or disable their hardware bridge connection."
 }

@@ -26,6 +26,8 @@ from PySide6.QtWidgets import (
 
 from modules.esp32_relay.service import Esp32RelayEngine
 from modules.esp32_relay.storage import Esp32DeviceRecord
+from moduslot.core.i18n import get_i18n
+from moduslot.ui.widgets.help_link import HelpLinkButton, attach_help_tooltip_key
 
 _ROLE_DEVICE_ID = Qt.ItemDataRole.UserRole
 
@@ -109,18 +111,44 @@ class Esp32RelayPreferencesWidget(QWidget):
         devices_layout = QVBoxLayout(self.devices_group)
         devices_layout.setSpacing(10)
 
+        i18n = get_i18n()
         toolbar_row = QHBoxLayout()
         self.btn_add_device = QPushButton("+ Add ESP32 Device...", self.devices_group)
         self.btn_add_device.setObjectName("btn_esp32_add_device")
+        attach_help_tooltip_key(
+            self.btn_add_device,
+            "esp32_relay.help.add_device",
+            "Register a physical ESP32 track controller over the Message service (MQTT).",
+            i18n=i18n,
+        )
         self.btn_add_device.clicked.connect(self._on_add_device_clicked)
 
         self.btn_add_virtual = QPushButton("+ Add Virtual Device", self.devices_group)
         self.btn_add_virtual.setObjectName("btn_esp32_add_virtual")
+        attach_help_tooltip_key(
+            self.btn_add_virtual,
+            "esp32_relay.help.add_virtual",
+            "Create an offline virtual ESP32 controller for testing without hardware.",
+            i18n=i18n,
+        )
         self.btn_add_virtual.clicked.connect(self._on_add_virtual_clicked)
+
+        self.help_button = HelpLinkButton(
+            "esp32_relay.overview",
+            i18n.t(
+                "esp32_relay.help.overview_topic",
+                default=(
+                    "Open ESP32 Relay help for MQTT bridge setup, virtual devices, and endpoints."
+                ),
+            ),
+            i18n=i18n,
+            parent=self.devices_group,
+        )
 
         toolbar_row.addWidget(self.btn_add_device)
         toolbar_row.addWidget(self.btn_add_virtual)
         toolbar_row.addStretch(1)
+        toolbar_row.addWidget(self.help_button)
         devices_layout.addLayout(toolbar_row)
 
         self.device_list = QListWidget(self.devices_group)
@@ -137,6 +165,12 @@ class Esp32RelayPreferencesWidget(QWidget):
         name_row = QHBoxLayout()
         self.name_edit = QLineEdit(self.detail_group)
         self.name_edit.setObjectName("edit_esp32_device_name")
+        attach_help_tooltip_key(
+            self.name_edit,
+            "esp32_relay.help.device_name",
+            "Display name used in Track Designer sensor bindings and the IO Simulator tab bar.",
+            i18n=i18n,
+        )
         self.btn_rename = QPushButton("Rename", self.detail_group)
         self.btn_rename.setObjectName("btn_esp32_rename_device")
         self.btn_rename.clicked.connect(self._on_rename_clicked)
@@ -158,6 +192,12 @@ class Esp32RelayPreferencesWidget(QWidget):
 
         self.enabled_checkbox = QCheckBox("Enabled", self.detail_group)
         self.enabled_checkbox.setObjectName("chk_esp32_device_enabled")
+        attach_help_tooltip_key(
+            self.enabled_checkbox,
+            "esp32_relay.help.enabled",
+            "Publish or retract this controller's retained IoDeviceManifest over MQTT.",
+            i18n=i18n,
+        )
         self.enabled_checkbox.toggled.connect(self._on_device_enabled_toggled)
         detail_form.addRow("Status:", self.enabled_checkbox)
 
@@ -165,6 +205,12 @@ class Esp32RelayPreferencesWidget(QWidget):
         remove_row.addStretch(1)
         self.btn_remove = QPushButton("Remove Device", self.detail_group)
         self.btn_remove.setObjectName("btn_esp32_remove_device")
+        attach_help_tooltip_key(
+            self.btn_remove,
+            "esp32_relay.help.remove",
+            "Permanently delete this controller from the ESP32 Relay database.",
+            i18n=i18n,
+        )
         self.btn_remove.clicked.connect(self._on_remove_clicked)
         remove_row.addWidget(self.btn_remove)
         detail_form.addRow("", remove_row)

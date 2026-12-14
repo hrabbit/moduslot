@@ -298,6 +298,44 @@ ModuSlot provides a unified, searchable, modeless Help Browser (`Help -> ModuSlo
 4. **Cross-Topic Links**:
    Inside Markdown help files, link to other registered topics using `moduslot-help://<topic_id>` (for example, `[Snapping](moduslot-help://track_designer.snapping)`). Standard `https://` links open in the system browser.
 
+### 4.7 Opt-In Inline Summaries, Click-Through Help (`HelpLinkButton`) & Illustrated Help Images
+
+ModuSlot provides an **opt-in two-tier in-app help pattern** (`moduslot.ui.widgets.help_link`) so end users can understand controls at a glance and click straight into detailed documentation without coupling modules to `MainWindow`:
+
+1. **Tier 1 — Localized Tooltips (`attach_help_tooltip_key` / `attach_help_tooltip`)**:
+   Every tooltip and inline summary **must** be stored in `<module_id>/i18n/en.json` under `<module_id>.help.<key>` and resolved via `i18n.t(...)` (never hardcoded untranslated strings):
+   ```python
+   from moduslot.ui.widgets.help_link import attach_help_tooltip_key
+
+   attach_help_tooltip_key(
+       self.mode_combo,
+       "my_plugin.help.mode",
+       "Explain what this option changes and why a user would pick it.",
+       i18n=self.context.i18n,
+   )
+   ```
+2. **Tier 2 — Compact `?` Click-Through Links (`HelpLinkButton` & `EventBus.help_requested`)**:
+   Place a `HelpLinkButton` beside section headers or toolbars to open `HelpDialog` directly to a registered `topic_id` over `EventBus.help_requested(topic_id)`:
+   ```python
+   from moduslot.ui.widgets.help_link import HelpLinkButton
+
+   help_btn = HelpLinkButton(
+       "my_plugin.overview",
+       self.context.i18n.t(
+           "my_plugin.help.overview_topic",
+           default="Open detailed help for My Plugin.",
+       ),
+       event_bus=self.context.event_bus,
+       i18n=self.context.i18n,
+       parent=self,
+   )
+   ```
+   Any module widget can also emit `self.context.event_bus.help_requested.emit("<topic_id>")` directly. If an unknown `topic_id` is requested, `HelpDialog` falls back gracefully to the module's overview topic or workbench home without raising.
+3. **Illustrated Help Pages (`<module_id>/docs/help/images/`)**:
+   Store screenshots and diagrams under `<module_id>/docs/help/images/` and embed them with relative Markdown links such as `![Settings](images/settings.png)`. Both `HelpDialog` and `scripts/sync_wiki.py` resolve and mirror these images automatically (and `scripts/sync_wiki.py --check` validates that every image path and `HelpLinkButton` `topic_id` resolves).
+4. **Full Legacy & Third-Party Backwards Compatibility**:
+   `HelpLinkButton`, `attach_help_tooltip_key`, `docs/help/`, and `docs/help/images/` are **strictly opt-in**. Legacy or third-party modules without tooltips, `?` buttons, or help files continue to load, validate, and run with zero warnings or errors.
+
 ---
 
 ## 5. Isolated SQLite Storage & Schema Migrations

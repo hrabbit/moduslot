@@ -10,6 +10,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-14
+
+### Added
+- **Inline i18n Help Summaries & Click-Through Help (`HelpLinkButton`)**: Added reusable `HelpLinkButton` (`?` icon) and `attach_help_tooltip` / `attach_help_tooltip_key` helpers (`src/moduslot/ui/widgets/help_link.py`), wired `EventBus.help_requested(topic_id)` into `MainWindow` with legacy-safe topic fallbacks in `HelpDialog`, rolled out localized i18n tooltips and `?` help links across Preferences, Track Designer, ESP32 Relay, Scalextric ARC PRO, Carrera Digital, and IO Simulator, updated the Module Developer Handbook and Third-Party SDK Guide, and extended `scripts/sync_wiki.py --check` to validate declared `HelpLinkButton` / `help_requested` topic IDs without failing on legacy modules.
+
 ## [1.3.0] - 2026-12-14
 
 ### Added

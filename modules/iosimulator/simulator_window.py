@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from modules.iosimulator.service import IoSimulatorEngine
+from moduslot.core.i18n import get_i18n
 from moduslot.core.io_discovery import (
     IoDeviceManifest,
     IoDiscoveryRegistry,
@@ -32,6 +33,7 @@ from moduslot.core.io_discovery import (
     endpoint_key,
     get_io_registry,
 )
+from moduslot.ui.widgets.help_link import HelpLinkButton, attach_help_tooltip_key
 
 _FLAG_COLORS: dict[str, tuple[str, str]] = {
     "off": ("#374151", "OFF"),
@@ -179,6 +181,7 @@ class IoSimulatorWindow(QDialog):
         self._rebuild_device_tabs()
 
     def _build_ui(self) -> None:
+        i18n = get_i18n()
         root = QVBoxLayout(self)
         root.setContentsMargins(12, 12, 12, 12)
         root.setSpacing(10)
@@ -189,14 +192,34 @@ class IoSimulatorWindow(QDialog):
         self.connection_status_label.setObjectName("lbl_sim_mqtt_status")
         self.active_track_label = QLabel("Active Track: None", self)
         self.active_track_label.setObjectName("lbl_sim_active_track")
+        self.help_button = HelpLinkButton(
+            "iosimulator.overview",
+            i18n.t(
+                "iosimulator.help.overview_topic",
+                default=(
+                    "Open IO Simulator help for triggering simulated inputs, monitoring outputs, "
+                    "and reading track mappings."
+                ),
+            ),
+            i18n=i18n,
+            parent=self,
+        )
         header_row.addWidget(self.connection_status_label)
         header_row.addStretch(1)
         header_row.addWidget(self.active_track_label)
+        header_row.addWidget(self.help_button)
         root.addLayout(header_row)
 
         # 2. Tabbed Device Controllers (1 tab per online IoDeviceManifest)
         self.device_tabs = QTabWidget(self)
         self.device_tabs.setObjectName("tab_sim_devices")
+        attach_help_tooltip_key(
+            self.device_tabs,
+            "iosimulator.help.device_tabs",
+            "Each tab represents an online hardware or virtual controller discovered via "
+            "Message service (MQTT).",
+            i18n=i18n,
+        )
         root.addWidget(self.device_tabs, 1)
 
         # 3. Live Message service (MQTT) Traffic Log
@@ -206,6 +229,13 @@ class IoSimulatorWindow(QDialog):
         self.traffic_log.setObjectName("txt_sim_traffic_log")
         self.traffic_log.setReadOnly(True)
         self.traffic_log.setMaximumHeight(140)
+        attach_help_tooltip_key(
+            self.traffic_log,
+            "iosimulator.help.traffic_log",
+            "Live feed of simulated input events and output commands exchanged over "
+            "Message service (MQTT).",
+            i18n=i18n,
+        )
         mono = QFont("Monospace")
         mono.setStyleHint(QFont.StyleHint.TypeWriter)
         mono.setPointSize(9)
@@ -214,6 +244,12 @@ class IoSimulatorWindow(QDialog):
 
         btn_clear = QPushButton("Clear Log", log_group)
         btn_clear.setObjectName("btn_sim_clear_log")
+        attach_help_tooltip_key(
+            btn_clear,
+            "iosimulator.help.clear_log",
+            "Clear all entries from the live Message service (MQTT) traffic log.",
+            i18n=i18n,
+        )
         btn_clear.clicked.connect(self.traffic_log.clear)
         log_layout.addWidget(btn_clear, alignment=Qt.AlignmentFlag.AlignRight)
         root.addWidget(log_group)
