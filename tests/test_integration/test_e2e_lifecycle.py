@@ -48,7 +48,9 @@ def test_e2e_boot_and_mount_all_reference_modules(
         }
 
         assert app.applicationName() == "ModuSlot"
-        assert app.applicationVersion() == "1.2.0"
+        from moduslot import __version__
+
+        assert app.applicationVersion() == __version__
 
         # Dashboard is anchored first and selected as the initial active view
         assert window.nav_sidebar.module_ids[0] == "dashboard"

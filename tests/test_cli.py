@@ -46,7 +46,9 @@ def test_bootstrap_application_initializes_services_theme_and_window(
     app, window = bootstrap_application([], no_mqtt=True)
     assert app is qapp
     assert app.applicationName() == "ModuSlot"
-    assert app.applicationVersion() == "1.2.0"
+    from moduslot import __version__
+
+    assert app.applicationVersion() == __version__
     assert get_theme_manager().current_style == DEFAULT_STYLE
     assert get_theme_manager().current_color_mode == DEFAULT_COLOR_MODE
     assert app.styleSheet() != ""

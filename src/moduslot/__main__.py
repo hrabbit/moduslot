@@ -10,7 +10,6 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
-from moduslot import __version__
 from moduslot.cli.scaffold import scaffold_module_detailed
 from moduslot.core.app import (
     ModuSlotApplication,
@@ -31,6 +30,7 @@ from moduslot.core.paths import (
 )
 from moduslot.core.theme import get_theme_manager
 from moduslot.core.venv_manager import get_venv_manager
+from moduslot.core.version import get_app_version
 from moduslot.modules.loader import ModuleManager, get_module_manager
 from moduslot.services.db import get_db_manager
 from moduslot.services.event_bus import get_event_bus
@@ -79,9 +79,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "-v",
+        "-V",
         "--version",
         action="version",
-        version=f"%(prog)s {__version__}",
+        version=f"ModuSlot {get_app_version()}",
     )
 
     subparsers = parser.add_subparsers(dest="command")

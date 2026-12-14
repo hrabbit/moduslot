@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.metadata
 import re
 from pathlib import Path
 
@@ -19,22 +18,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from moduslot import __version__ as _fallback_version
 from moduslot.core.i18n import I18nManager, get_i18n
 from moduslot.core.theme import ThemeManager, get_theme_manager
+from moduslot.core.version import get_app_version
 
 GPL_V3_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
 DEFAULT_COPYRIGHT_LINE = "Copyright (C) 2026 Scott"
 
 _PLACEHOLDER_RE = re.compile(r"\s*\(Replace[^)]*\)\s*$", re.IGNORECASE)
-
-
-def get_app_version() -> str:
-    """Return the installed ``moduslot`` package version with editable-checkout fallback."""
-    try:
-        return importlib.metadata.version("moduslot")
-    except importlib.metadata.PackageNotFoundError:
-        return _fallback_version
 
 
 def _find_repo_file(filename: str) -> Path | None:

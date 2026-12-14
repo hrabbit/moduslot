@@ -65,6 +65,12 @@ No task is considered complete until all quality gates pass without exception:
   - Never trigger destructive prompts on tab/view swaps. Dirty checks (`is_dirty()`) must trigger ONLY when closing a document file or during application exit (`closeEvent`).
 * **UI & Feature Documentation Sync**:
   - Whenever a task adds, removes, renames, or modifies any menu item, toolbar button, keyboard shortcut, dock control, dialog, preference setting, CLI flag, or environment variable, the corresponding Markdown help file in `src/moduslot/docs/help/` or `modules/<module_id>/docs/help/` **must** be updated in the same commit.
+* **Versioning & Changelog (`pyproject.toml` + `CHANGELOG.md`)**:
+  - Every task that modifies application or module behavior must:
+    1. Bump `version` in `pyproject.toml` following Semantic Versioning (`PATCH` for `fix:`/`refactor:`/`docs:`/`ci:`, `MINOR` for `feat:`, `MAJOR` for breaking changes).
+    2. Add a concise, human-readable bullet entry in `CHANGELOG.md` under the new `## [X.Y.Z] - YYYY-MM-DD` section (plain English for users and contributors, not raw commit hashes).
+    3. Pass `python3 scripts/check_version_sync.py` before committing.
+  - Enable the pre-push hook once per clone with `git config core.hooksPath .githooks`.
 
 ---
 

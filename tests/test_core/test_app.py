@@ -27,7 +27,7 @@ def test_configure_application_metadata(qapp: QApplication) -> None:
     """configure_application_metadata applies ModuSlot name, version, and organization."""
     configure_application_metadata(qapp)
     assert qapp.applicationName() == APP_NAME == "ModuSlot"
-    assert qapp.applicationVersion() == APP_VERSION == __version__ == "1.2.0"
+    assert qapp.applicationVersion() == APP_VERSION == __version__
     assert qapp.organizationName() == ORG_NAME == "ModuSlot"
 
 
@@ -39,7 +39,7 @@ def test_moduslot_application_metadata_and_hooks(
     assert isolated_runtime_root.name == ".moduslot"
     assert isinstance(qapp, ModuSlotApplication)
     assert qapp.applicationName() == "ModuSlot"
-    assert qapp.applicationVersion() == "1.2.0"
+    assert qapp.applicationVersion() == __version__
     assert qapp.organizationName() == "ModuSlot"
 
     qapp.install_exception_hook()
