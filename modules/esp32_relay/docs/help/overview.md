@@ -10,6 +10,10 @@ The **ESP32 Relay** (`esp32_relay`) is a headless hardware bridge module (`has_v
 
 ## Preferences (`Preferences → ESP32 Relay`)
 
+![ESP32 Relay Preferences pane showing configured devices and inline device details](images/preferences-esp32-relay.png)
+
+*Figure 1: The `Preferences → ESP32 Relay` pane showing `+ Add ESP32 Device...`, `+ Add Virtual Device`, the configured controller list, and the `Device Details` inspector.*
+
 - **`Configured ESP32s`**:
   - **`+ Add ESP32 Device...`**: Located above the device list; registers a physical MQTT-bridged ESP32 controller with a display name and topic prefix (e.g. `esp32/track_01`).
   - **`+ Add Virtual Device`**: Located directly beside `+ Add ESP32 Device...` above the list; creates a virtual ESP32 controller immediately for offline testing alongside **IO Simulator** and **Track Designer**.

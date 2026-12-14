@@ -4,6 +4,10 @@ Track Designer supports both **piece-anchored I/O Markers** (`instance_id`, dyna
 
 ## Global Track-Level `Sensors` Tab (No Piece Selected)
 
+![Track Properties dock showing the Sensors tab with Add Sensor and inline configuration](images/track-properties-sensors.png)
+
+*Figure 1: The Track Properties dock `Sensors` tab displaying configured track-wide I/O nodes, the left-aligned `+ Add Sensor` action, and inline endpoint binding controls.*
+
 With no track piece selected on the canvas, the right **Track Properties** dock presents **`Properties`** and **`Sensors`** tabs:
 
 - **`Properties` Tab**: Circuit Health, Track Mode (Analog/Digital), Lane Metrics, Footprint, Electrical Telemetry, and Bill of Materials.

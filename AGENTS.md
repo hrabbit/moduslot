@@ -65,6 +65,7 @@ No task is considered complete until all quality gates pass without exception:
   - Never trigger destructive prompts on tab/view swaps. Dirty checks (`is_dirty()`) must trigger ONLY when closing a document file or during application exit (`closeEvent`).
 * **UI & Feature Documentation Sync**:
   - Whenever a task adds, removes, renames, or modifies any menu item, toolbar button, keyboard shortcut, dock control, dialog, preference setting, CLI flag, or environment variable, the corresponding Markdown help file in `src/moduslot/docs/help/` or `modules/<module_id>/docs/help/` **must** be updated in the same commit.
+  - Whenever a task visibly changes an illustrated UI screen, re-run `QT_QPA_PLATFORM=offscreen .venv/bin/python scripts/capture_docs_images.py` and verify `python3 scripts/sync_wiki.py --check` passes so both in-app Help and the GitHub Wiki stay synchronized with zero broken image links.
 * **Versioning & Changelog (`pyproject.toml` + `CHANGELOG.md`)**:
   - Every task that modifies application or module behavior must:
     1. Bump `version` in `pyproject.toml` following Semantic Versioning (`PATCH` for `fix:`/`refactor:`/`docs:`/`ci:`, `MINOR` for `feat:`, `MAJOR` for breaking changes).

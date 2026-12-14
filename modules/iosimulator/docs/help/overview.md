@@ -11,6 +11,10 @@ Open the floating modeless **IO Simulator** window side-by-side with Track Desig
 
 ## Tabbed Per-Device Interface
 
+![IO Simulator window showing live device input triggers, output indicators, and MQTT traffic log](images/io-simulator.png)
+
+*Figure 1: The floating IO Simulator window displaying per-device tabs, styled input triggers (including Marshal Pause / Resume), live output indicators, and the Message service (MQTT) traffic log.*
+
 - **One Tab Per Online Device**: Each online `IoDeviceManifest` gets its own tab labeled **`[{type}] {device_name}`** (for example, `[ESP32] Virtual ESP32 1` or `[ARC PRO] Virtual ARC PRO 1`). The active tab is preserved across refreshes.
 - **Sensor & Output Style Badges**:
   - **Inputs**: Styled by sensor type (`⚡ Optical`, `📡 Gate Trigger`, `🔘 Trigger`), including both lane/sector sensors and global track input triggers such as **Marshal Pause / Resume** (`marshal_pause`). Clicking any button publishes a non-retained event to `moduslot/io/event/<module_id>/<device_id>/<endpoint_id>`.

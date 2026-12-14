@@ -10,6 +10,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-14
+
+### Added
+- **Illustrated In-App Help & GitHub Wiki**: Added relative `images/` resolution and responsive image clamping to the in-app Help Browser (`HelpDialog`), reorganized the GitHub Wiki `Home` and `_Sidebar` into clear End-User vs. Developer sections, mirrored core and module help images into Wiki `assets/`, added `scripts/capture_docs_images.py` for deterministic headless UI captures, and enforced broken-image validation via `scripts/sync_wiki.py --check` in CI and `.githooks/pre-push`.
+
 ## [1.2.0] - 2026-12-13
 
 ### Added

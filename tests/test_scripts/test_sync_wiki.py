@@ -41,8 +41,12 @@ def _build_fixture_repo(root: Path) -> None:
         encoding="utf-8",
     )
 
+    (root / "src" / "moduslot" / "docs" / "help" / "images").mkdir(parents=True)
+    (root / "src" / "moduslot" / "docs" / "help" / "images" / "workbench.png").write_bytes(
+        b"\x89PNG\r\n\x1a\nfake-core-png"
+    )
     (root / "src" / "moduslot" / "docs" / "help" / "01_getting_started.md").write_text(
-        "# Getting Started\n\nStart here.\n",
+        "# Getting Started\n\nStart here.\n\n![Workbench](images/workbench.png)\n",
         encoding="utf-8",
     )
     (root / "src" / "moduslot" / "docs" / "help" / "02_menus_and_shortcuts.md").write_text(
@@ -66,8 +70,12 @@ def _build_fixture_repo(root: Path) -> None:
         "See [Track Overview](moduslot-help://track_designer.overview#intro).\n",
         encoding="utf-8",
     )
+    (root / "modules" / "track_designer" / "docs" / "help" / "images").mkdir(parents=True)
+    (root / "modules" / "track_designer" / "docs" / "help" / "images" / "sensors.png").write_bytes(
+        b"\x89PNG\r\n\x1a\nfake-track-png"
+    )
     (root / "modules" / "track_designer" / "docs" / "help" / "overview.md").write_text(
-        "# Track Designer Overview\n\nDesign tracks.\n",
+        "# Track Designer Overview\n\nDesign tracks.\n\n![Sensors](images/sensors.png)\n",
         encoding="utf-8",
     )
 
@@ -131,14 +139,29 @@ def test_sync_wiki_mapping_link_rewriting_and_idempotency(tmp_path: Path) -> Non
     parts_help = (out_dir / "Parts-Manager-Overview.md").read_text(encoding="utf-8")
     assert "[Track Overview](Track-Designer-Overview#intro)" in parts_help
 
-    # Verify Home.md and _Sidebar.md navigation links and sort order
+    # Verify Home.md and _Sidebar.md two-audience structure, navigation links, and sort order
     home = (out_dir / "Home.md").read_text(encoding="utf-8")
     sidebar = (out_dir / "_Sidebar.md").read_text(encoding="utf-8")
+    assert "## Using ModuSlot (End-User Guides)" in home
+    assert "## Extending ModuSlot (Developer & Technical Docs)" in home
+    assert "### User Guides" in sidebar
+    assert "### Developer Docs" in sidebar
     assert "[Getting Started](Help-Getting-Started)" in home
     assert "[ModuSlot Module Developer Handbook](Module-Developer-Handbook)" in home
     assert sidebar.index("Help-Getting-Started") < sidebar.index("Help-Menus-And-Shortcuts")
     assert "[Parts Manager Catalog Manual](Parts-Manager-Catalog-Manual)" in sidebar
     assert "[Track Designer Overview](Track-Designer-Overview)" in sidebar
+
+    # Verify relative images/ links rewritten to assets/<scope>/ and PNG files mirrored
+    getting_started = (out_dir / "Help-Getting-Started.md").read_text(encoding="utf-8")
+    track_overview = (out_dir / "Track-Designer-Overview.md").read_text(encoding="utf-8")
+    assert "![Workbench](assets/core/workbench.png)" in getting_started
+    assert "![Sensors](assets/track_designer/sensors.png)" in track_overview
+    assert (out_dir / "assets" / "core" / "workbench.png").is_file()
+    assert (out_dir / "assets" / "track_designer" / "sensors.png").is_file()
+
+    # Verify --check passes on valid fixture repo
+    assert sync_wiki.main(["--repo-root", str(repo_root), "--check"]) == 0
 
     # Verify idempotency (second run produces byte-for-byte identical output)
     snapshot_before = {p.name: p.read_bytes() for p in out_dir.glob("*.md")}
@@ -151,6 +174,14 @@ def test_sync_wiki_mapping_link_rewriting_and_idempotency(tmp_path: Path) -> Non
     )
     snapshot_after = {p.name: p.read_bytes() for p in out_dir.glob("*.md")}
     assert snapshot_after == snapshot_before
+
+    # Verify --check fails when a help markdown references a missing image
+    root_missing = repo_root / "src" / "moduslot" / "docs" / "help" / "02_menus_and_shortcuts.md"
+    root_missing.write_text(
+        "# Menus & Shortcuts\n\n![Broken](images/missing.png)\n",
+        encoding="utf-8",
+    )
+    assert sync_wiki.main(["--repo-root", str(repo_root), "--check"]) == 1
 
 
 def test_sync_wiki_stages_real_repository_docs_cleanly(tmp_path: Path) -> None:
@@ -173,3 +204,8 @@ def test_sync_wiki_stages_real_repository_docs_cleanly(tmp_path: Path) -> None:
     assert (out_dir / "Help-Getting-Started.md").is_file()
     assert (out_dir / "Carrera-Digital-Manual.md").is_file()
     assert (out_dir / "Scalextric-ARC-PRO-Manual.md").is_file()
+    assert (out_dir / "assets" / "core" / "main-workbench.png").is_file()
+    assert (out_dir / "assets" / "track_designer" / "track-properties-sensors.png").is_file()
+    assert (out_dir / "assets" / "esp32_relay" / "preferences-esp32-relay.png").is_file()
+    assert (out_dir / "assets" / "iosimulator" / "io-simulator.png").is_file()
+    assert sync_wiki.main(["--repo-root", str(real_repo), "--check"]) == 0

@@ -10,3 +10,4 @@ if [ -x "$REPO_ROOT/.venv/bin/python" ]; then
 fi
 
 "$PYTHON_BIN" scripts/check_version_sync.py --check-bump
+"$PYTHON_BIN" scripts/sync_wiki.py --check

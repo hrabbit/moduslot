@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "moduslot"
-version = "1.2.0"
+version = "1.3.0"
 description = "ModuSlot modular desktop slot car suite"
 license = "GPL-3.0-or-later"
 authors = [{ name = "Scott" }]
@@ -32,7 +32,7 @@ moduslot = "moduslot.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-moduslot = ["assets/i18n/*.json", "ui/assets/icons/*.svg", "docs/help/*.md"]
+moduslot = ["assets/i18n/*.json", "ui/assets/icons/*.svg", "docs/help/*.md", "docs/help/images/*"]
 
 [tool.ruff]
 line-length = 100

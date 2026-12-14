@@ -27,8 +27,9 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Stage Wiki Markdown pages
+      - name: Validate help image links and stage Wiki pages
         run: |
+          python scripts/sync_wiki.py --check
           rm -rf /tmp/wiki_staging
           python scripts/sync_wiki.py \
             --output-dir /tmp/wiki_staging \
@@ -46,7 +47,7 @@ jobs:
             exit 1
           fi
 
-      - name: Mirror staged pages into Wiki repository
+      - name: Mirror staged pages and assets into Wiki repository
         run: |
           # Remove stale auto-synced pages (marked with <!-- moduslot-wiki-sync -->)
           # while leaving any hand-authored Wiki-only pages untouched.
@@ -57,6 +58,10 @@ jobs:
             fi
           done
           cp -f /tmp/wiki_staging/*.md /tmp/wiki_repo/
+          rm -rf /tmp/wiki_repo/assets
+          if [ -d /tmp/wiki_staging/assets ]; then
+            cp -R /tmp/wiki_staging/assets /tmp/wiki_repo/assets
+          fi
 
       - name: Commit and push Wiki changes
         working-directory: /tmp/wiki_repo

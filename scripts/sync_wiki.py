@@ -11,10 +11,14 @@ from __future__ import annotations
 
 import argparse
 import re
+import shutil
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 SYNC_MARKER = "<!-- moduslot-wiki-sync -->"
+IMAGE_EXTENSIONS: frozenset[str] = frozenset({".png", ".jpg", ".jpeg", ".webp", ".svg"})
+_IMAGE_LINK_RE = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)")
 
 _ACRONYMS: dict[str, str] = {
     "api": "API",
@@ -312,38 +316,150 @@ def rewrite_links(
     return "".join(out_lines)
 
 
+def _scope_for_page(page: WikiPage) -> str:
+    if page.section == "help":
+        return "core"
+    if page.module_id:
+        return page.module_id
+    return "docs"
+
+
+def rewrite_image_links(markdown_text: str, *, page: WikiPage) -> str:
+    """Rewrite relative ``images/...`` Markdown image links to ``assets/<scope>/...``."""
+    scope = _scope_for_page(page)
+
+    def _replace_img(match: re.Match[str]) -> str:
+        alt = match.group(1)
+        raw_target = match.group(2).strip()
+        if not raw_target or raw_target.startswith(("http://", "https://", "data:")):
+            return match.group(0)
+        cleaned = raw_target.lstrip("./")
+        if cleaned.startswith("images/"):
+            rel_img = cleaned[len("images/") :]
+            return f"![{alt}](assets/{scope}/{rel_img})"
+        return match.group(0)
+
+    out_lines: list[str] = []
+    in_fence = False
+    for line in markdown_text.splitlines(keepends=True):
+        stripped = line.lstrip()
+        if stripped.startswith(("```", "~~~")):
+            in_fence = not in_fence
+            out_lines.append(line)
+            continue
+        out_lines.append(line if in_fence else _IMAGE_LINK_RE.sub(_replace_img, line))
+    return "".join(out_lines)
+
+
+def mirror_help_images(repo_root: Path, output_dir: Path) -> list[Path]:
+    """Copy ``help/images/*`` assets into ``<output_dir>/assets/<scope>/``."""
+    root = repo_root.resolve()
+    out = output_dir.resolve()
+    copied: list[Path] = []
+
+    sources: list[tuple[str, Path]] = [
+        ("core", root / "src" / "moduslot" / "docs" / "help" / "images")
+    ]
+    modules_dir = root / "modules"
+    if modules_dir.is_dir():
+        for mod_dir in sorted(p for p in modules_dir.iterdir() if p.is_dir()):
+            sources.append((mod_dir.name, mod_dir / "docs" / "help" / "images"))
+
+    for scope, img_dir in sources:
+        if not img_dir.is_dir():
+            continue
+        dest_dir = out / "assets" / scope
+        for img_file in sorted(img_dir.rglob("*")):
+            if not img_file.is_file() or img_file.suffix.lower() not in IMAGE_EXTENSIONS:
+                continue
+            rel = img_file.relative_to(img_dir)
+            dest = dest_dir / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(img_file, dest)
+            copied.append(dest)
+    return copied
+
+
+def validate_help_images(repo_root: Path) -> list[str]:
+    """Return a list of broken local image references across core and module help docs."""
+    root = repo_root.resolve()
+    errors: list[str] = []
+    help_files: list[Path] = []
+
+    core_help = root / "src" / "moduslot" / "docs" / "help"
+    if core_help.is_dir():
+        help_files.extend(sorted(core_help.glob("*.md")))
+
+    modules_dir = root / "modules"
+    if modules_dir.is_dir():
+        for mod_dir in sorted(p for p in modules_dir.iterdir() if p.is_dir()):
+            mod_help = mod_dir / "docs" / "help"
+            if mod_help.is_dir():
+                help_files.extend(sorted(mod_help.glob("*.md")))
+
+    for md_file in help_files:
+        text = md_file.read_text(encoding="utf-8")
+        in_fence = False
+        for line_no, line in enumerate(text.splitlines(), start=1):
+            if line.lstrip().startswith(("```", "~~~")):
+                in_fence = not in_fence
+                continue
+            if in_fence:
+                continue
+            for match in _IMAGE_LINK_RE.finditer(line):
+                raw_target = match.group(2).strip()
+                if not raw_target or raw_target.startswith(("http://", "https://", "data:")):
+                    continue
+                target_path = raw_target.split("#", 1)[0].split("?", 1)[0].strip()
+                resolved = (md_file.parent / target_path).resolve()
+                if not resolved.is_file():
+                    rel_md = md_file.relative_to(root).as_posix()
+                    errors.append(f"{rel_md}:{line_no}: missing image '{raw_target}'")
+    return errors
+
+
 def build_home_markdown(pages: list[WikiPage]) -> str:
-    """Generate the Wiki ``Home.md`` landing page."""
+    """Generate the two-audience Wiki ``Home.md`` landing page."""
     help_pages = [p for p in pages if p.section == "help"]
+    module_help = [p for p in pages if p.section == "module_help"]
     sdk_pages = [p for p in pages if p.section == "sdk"]
     module_manuals = [p for p in pages if p.section == "module_manual"]
-    module_help = [p for p in pages if p.section == "module_help"]
 
     lines: list[str] = [
         SYNC_MARKER,
         "# ModuSlot Wiki",
         "",
-        "Welcome to the **ModuSlot** documentation Wiki. Pages in this Wiki are automatically "
-        "mirrored from the main repository's `docs/`, `src/moduslot/docs/help/`, and "
-        "`modules/*/docs/` directories.",
+        "Welcome to the **ModuSlot** documentation Wiki — organized into **End-User Guides** "
+        "and **Developer & Technical Documentation**, automatically mirrored from the repository.",
+        "",
+        "## Using ModuSlot (End-User Guides)",
         "",
     ]
 
     if help_pages:
-        lines.extend(["## User Guide (Workbench Help)", ""])
+        lines.extend(["### Workbench Help", ""])
         for p in help_pages:
             lines.append(f"- [{p.title}]({p.wiki_slug})")
         lines.append("")
 
+    if module_help:
+        lines.extend(["### Module User Guides", ""])
+        for p in module_help:
+            lines.append(f"- [{p.title}]({p.wiki_slug})")
+        lines.append("")
+
+    if sdk_pages or module_manuals:
+        lines.extend(["## Extending ModuSlot (Developer & Technical Docs)", ""])
+
     if sdk_pages:
-        lines.extend(["## Developer & SDK Guides", ""])
+        lines.extend(["### SDK & Architecture Guides", ""])
         for p in sdk_pages:
             lines.append(f"- [{p.title}]({p.wiki_slug})")
         lines.append("")
 
-    if module_manuals or module_help:
-        lines.extend(["## Module Manuals & Help", ""])
-        for p in [*module_manuals, *module_help]:
+    if module_manuals:
+        lines.extend(["### Module File & Hardware Specifications", ""])
+        for p in module_manuals:
             lines.append(f"- [{p.title}]({p.wiki_slug})")
         lines.append("")
 
@@ -351,38 +467,45 @@ def build_home_markdown(pages: list[WikiPage]) -> str:
 
 
 def build_sidebar_markdown(pages: list[WikiPage]) -> str:
-    """Generate the Wiki ``_Sidebar.md`` navigation pane."""
+    """Generate the two-audience Wiki ``_Sidebar.md`` navigation pane."""
     help_pages = [p for p in pages if p.section == "help"]
+    module_help = [p for p in pages if p.section == "module_help"]
     sdk_pages = [p for p in pages if p.section == "sdk"]
-    module_pages = [p for p in pages if p.section in {"module_manual", "module_help"}]
+    module_manuals = [p for p in pages if p.section == "module_manual"]
 
     lines: list[str] = [
         SYNC_MARKER,
         "### [Home](Home)",
         "",
+        "### User Guides",
+        "",
     ]
 
     if help_pages:
-        lines.extend(["### User Guide (Workbench Help)", ""])
+        lines.append("- **Workbench Help**")
         for p in help_pages:
-            lines.append(f"- [{p.title}]({p.wiki_slug})")
-        lines.append("")
+            lines.append(f"  - [{p.title}]({p.wiki_slug})")
 
-    if sdk_pages:
-        lines.extend(["### Developer & SDK Guides", ""])
-        for p in sdk_pages:
-            lines.append(f"- [{p.title}]({p.wiki_slug})")
-        lines.append("")
-
-    if module_pages:
-        lines.extend(["### Module Manuals & Specifications", ""])
-        grouped: dict[str, list[WikiPage]] = {}
-        for p in module_pages:
+    if module_help:
+        grouped_help: dict[str, list[WikiPage]] = {}
+        for p in module_help:
             key = slugify_stem(p.module_id or "Other", strip_brand=False, strip_number=False)
-            grouped.setdefault(key.replace("-", " "), []).append(p)
-        for mod_label in sorted(grouped):
+            grouped_help.setdefault(key.replace("-", " "), []).append(p)
+        for mod_label in sorted(grouped_help):
             lines.append(f"- **{mod_label}**")
-            for p in grouped[mod_label]:
+            for p in grouped_help[mod_label]:
+                lines.append(f"  - [{p.title}]({p.wiki_slug})")
+    lines.append("")
+
+    if sdk_pages or module_manuals:
+        lines.extend(["### Developer Docs", ""])
+        if sdk_pages:
+            lines.append("- **SDK & Architecture**")
+            for p in sdk_pages:
+                lines.append(f"  - [{p.title}]({p.wiki_slug})")
+        if module_manuals:
+            lines.append("- **Technical Specifications**")
+            for p in module_manuals:
                 lines.append(f"  - [{p.title}]({p.wiki_slug})")
         lines.append("")
 
@@ -397,7 +520,7 @@ def stage_wiki(
     server_url: str = "https://github.com",
     branch: str = "main",
 ) -> list[Path]:
-    """Stage all Wiki Markdown files, ``Home.md``, and ``_Sidebar.md`` into ``output_dir``."""
+    """Stage all Wiki Markdown files, ``assets/``, ``Home.md``, and ``_Sidebar.md``."""
     root = repo_root.resolve()
     out = output_dir.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -419,10 +542,13 @@ def stage_wiki(
             server_url=server_url,
             branch=branch,
         )
+        rewritten = rewrite_image_links(rewritten, page=page)
         content = f"{SYNC_MARKER}\n{rewritten.rstrip()}\n"
         dest = out / f"{page.wiki_slug}.md"
         dest.write_text(content, encoding="utf-8")
         written.append(dest)
+
+    written.extend(mirror_help_images(root, out))
 
     home_path = out / "Home.md"
     home_path.write_text(build_home_markdown(pages), encoding="utf-8")
@@ -436,15 +562,21 @@ def stage_wiki(
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    """Parse CLI arguments for the Wiki staging script."""
+    """Parse CLI arguments for the Wiki staging and validation script."""
     parser = argparse.ArgumentParser(
         description="Stage ModuSlot Markdown docs into a flat GitHub Wiki directory."
     )
     parser.add_argument(
         "--output-dir",
         type=Path,
-        required=True,
+        default=None,
         help="Destination staging directory for generated Wiki Markdown files.",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        default=False,
+        help="Validate that all local image links in help Markdown files exist on disk.",
     )
     parser.add_argument(
         "--repo-root",
@@ -473,6 +605,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point."""
     args = parse_args(argv)
+    if args.check:
+        errors = validate_help_images(args.repo_root)
+        if errors:
+            for err in errors:
+                print(f"ERROR: {err}", file=sys.stderr)
+            return 1
+        print("OK: all help Markdown image references resolve on disk.")
+        if args.output_dir is None:
+            return 0
+
+    if args.output_dir is None:
+        print("ERROR: --output-dir is required unless --check is used alone.", file=sys.stderr)
+        return 2
+
     written = stage_wiki(
         repo_root=args.repo_root,
         output_dir=args.output_dir,
@@ -480,7 +626,7 @@ def main(argv: list[str] | None = None) -> int:
         server_url=args.server_url,
         branch=args.branch,
     )
-    print(f"Staged {len(written)} GitHub Wiki pages into {args.output_dir}")
+    print(f"Staged {len(written)} GitHub Wiki files into {args.output_dir}")
     return 0
 
 

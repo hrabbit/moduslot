@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import shiboken6
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QImage, QTextCursor, QTextImageFormat
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
@@ -324,7 +324,17 @@ class HelpDialog(QDialog):
         self._current_topic_id = topic.id
         section_label = self._help_registry.get_section_label(topic)
         self.breadcrumb_label.setText(f"{section_label} > {topic.title}")
+        if topic.content_path is not None:
+            base_dir = topic.content_path.parent.resolve()
+            self.content_browser.setSearchPaths([str(base_dir)])
+            self.content_browser.document().setBaseUrl(QUrl.fromLocalFile(f"{base_dir}/"))
+        else:
+            self.content_browser.setSearchPaths([])
+            self.content_browser.document().setBaseUrl(QUrl())
         self.content_browser.setMarkdown(topic.load_markdown())
+        self._constrain_document_images(
+            topic.content_path.parent.resolve() if topic.content_path is not None else None
+        )
 
         if push_history and (
             self._history_index < 0 or self._history[self._history_index] != topic.id
@@ -339,6 +349,45 @@ class HelpDialog(QDialog):
             self.topic_tree.setCurrentItem(self._topic_items[topic.id])
             self.topic_tree.blockSignals(False)
         return True
+
+    def _constrain_document_images(self, base_dir: object | None) -> None:
+        """Clamp rendered help images to viewport width, degrading gracefully on missing files."""
+        doc = self.content_browser.document()
+        max_width = max(360, self.content_browser.viewport().width() - 36)
+        block = doc.begin()
+        while block.isValid():
+            it = block.begin()
+            while not it.atEnd():
+                fragment = it.fragment()
+                if fragment.isValid():
+                    char_fmt = fragment.charFormat()
+                    if char_fmt.isImageFormat():
+                        img_fmt = char_fmt.toImageFormat()
+                        img_name = img_fmt.name().strip()
+                        if img_name and base_dir is not None:
+                            from pathlib import Path
+
+                            img_path = Path(str(base_dir)) / img_name
+                            if img_path.is_file():
+                                qimg = QImage(str(img_path))
+                                if not qimg.isNull() and qimg.width() > max_width:
+                                    scale = max_width / float(qimg.width())
+                                    new_fmt = QTextImageFormat(img_fmt)
+                                    new_fmt.setWidth(float(max_width))
+                                    new_fmt.setHeight(float(qimg.height()) * scale)
+                                    cursor = QTextCursor(doc)
+                                    cursor.setPosition(fragment.position())
+                                    cursor.setPosition(
+                                        fragment.position() + fragment.length(),
+                                        QTextCursor.MoveMode.KeepAnchor,
+                                    )
+                                    cursor.setCharFormat(new_fmt)
+                it += 1
+            block = block.next()
+
+    def open_topic(self, topic_id: str) -> None:
+        """Open the Help Browser directly to ``topic_id`` (with graceful fallback)."""
+        self.open_help(topic_id=topic_id)
 
     def go_back(self) -> bool:
         """Navigate to the previous topic in history."""

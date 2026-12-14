@@ -4,6 +4,10 @@ Welcome to **ModuSlot**, a modular desktop slot car workbench built on a zero-kn
 
 ## Window Anatomy
 
+![ModuSlot main workbench window showing the 6-zone desktop shell](images/main-workbench.png)
+
+*Figure 1: The ModuSlot desktop shell showing the top menu bar, contextual toolbar, left navigation rail, central workspace, right properties dock, and persistent status bar.*
+
 1. **Top Menu Bar**: Static top-level menus (**File**, **Edit**, **View**, **Tools**, **Help**) that dynamically inject contextual actions for the active module. See [Menus, Shortcuts & Help Browser](moduslot-help://menus_and_shortcuts).
 2. **Left Navigation Sidebar (`56px` Rail)**: Vertical icon bar anchored by **Dashboard** at the top, followed by all enabled visual modules with a 3px electric-blue active indicator strip. Switching modules is non-destructive—background worker engines continue running uninterrupted.
 3. **Single-Row Context-Sensitive Top Toolbar / Ribbon**: Automatically swaps to display the active module's actions and widgets. Supports configurable display modes (**Icons + Text**, **Icons Only**, **Compact**) via right-click context menu or Preferences.

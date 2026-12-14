@@ -198,3 +198,61 @@ def test_main_window_f1_and_open_help_context(
         assert second_dialog.current_topic_id == "spaces.overview"
     finally:
         window.close()
+
+
+def test_help_dialog_resolves_relative_images_and_handles_missing_gracefully(
+    qtbot: QtBot,
+    tmp_path: Path,
+) -> None:
+    """HelpDialog resolves relative images/ paths from content_path.parent and clamps wide PNGs."""
+    from PySide6.QtGui import QColor, QImage
+
+    help_dir = tmp_path / "help"
+    img_dir = help_dir / "images"
+    img_dir.mkdir(parents=True)
+
+    sample_png = img_dir / "wide.png"
+    img = QImage(1600, 800, QImage.Format.Format_ARGB32)
+    img.fill(QColor("#0284C7"))
+    assert img.save(str(sample_png), "PNG")
+
+    md_file = help_dir / "illustrated.md"
+    md_file.write_text(
+        "# Illustrated Guide\n\n"
+        "![Wide Screenshot](images/wide.png)\n\n"
+        "![Missing Screenshot](images/does-not-exist.png)\n",
+        encoding="utf-8",
+    )
+
+    registry = HelpRegistry()
+    registry.register_core_topics(
+        [
+            HelpTopic(
+                id="illustrated",
+                title="Illustrated Guide",
+                content_path=md_file,
+                order=10,
+            )
+        ]
+    )
+
+    dialog = HelpDialog(
+        help_registry=registry,
+        theme_manager=ThemeManager(),
+        event_bus=EventBus(),
+    )
+    qtbot.addWidget(dialog)
+    dialog.open_topic("illustrated")
+
+    try:
+        assert dialog.current_topic_id == "illustrated"
+        assert str(help_dir) in dialog.content_browser.searchPaths()
+        assert dialog.content_browser.document().baseUrl().toLocalFile().rstrip("/") == str(
+            help_dir
+        )
+        assert "Illustrated Guide" in dialog.content_browser.toPlainText()
+        # Unknown topic via open_topic falls back cleanly without raising
+        dialog.open_topic("nonexistent.topic")
+        assert dialog.current_topic_id == "illustrated"
+    finally:
+        dialog.close()
