@@ -175,7 +175,7 @@ class AboutDialog(QDialog):
 
         btn_row = QHBoxLayout()
         self.btn_toggle_license = QPushButton(
-            self._i18n.t("about.show_license", default="Show License & Exception"),
+            self._i18n.t("about.show_license", default="Show License Exception"),
             self,
         )
         self.btn_toggle_license.setObjectName("btn_about_toggle_license")
@@ -207,11 +207,11 @@ class AboutDialog(QDialog):
         self.license_tabs.setVisible(show)
         if show:
             self.btn_toggle_license.setText(
-                self._i18n.t("about.hide_license", default="Hide License & Exception")
+                self._i18n.t("about.hide_license", default="Hide License Exception")
             )
         else:
             self.btn_toggle_license.setText(
-                self._i18n.t("about.show_license", default="Show License & Exception")
+                self._i18n.t("about.show_license", default="Show License Exception")
             )
         self.adjustSize()
 

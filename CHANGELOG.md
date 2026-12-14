@@ -10,6 +10,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-14
+
+### Fixed
+- **About Dialog**: Removed unescaped `&` Qt mnemonic from the license viewer toggle button in `AboutDialog` (`src/moduslot/ui/about_dialog.py` and `src/moduslot/assets/i18n/en.json`) so it renders cleanly as `"Show License Exception"` / `"Hide License Exception"` without a stray underscore.
+
 ## [1.4.0] - 2026-12-14
 
 ### Added

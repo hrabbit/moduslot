@@ -84,13 +84,21 @@ def test_about_dialog_displays_gplv3_notices_and_license_viewer(
     assert "https://www.gnu.org/licenses/gpl-3.0.html" in notice
 
     assert dialog.license_tabs.isVisible() is False
+    assert dialog.btn_toggle_license.text() == "Show License Exception"
+    assert "_" not in dialog.btn_toggle_license.text()
+    assert "&" not in dialog.btn_toggle_license.text()
+
     dialog.btn_toggle_license.click()
     assert dialog.license_tabs.isVisible() is True
+    assert dialog.btn_toggle_license.text() == "Hide License Exception"
+    assert "_" not in dialog.btn_toggle_license.text()
+    assert "&" not in dialog.btn_toggle_license.text()
     assert "GNU GENERAL PUBLIC LICENSE" in dialog.license_viewer.toPlainText()
     assert "ModuSlot Module Interface Exception" in dialog.exception_viewer.toPlainText()
 
     dialog.btn_toggle_license.click()
     assert dialog.license_tabs.isVisible() is False
+    assert dialog.btn_toggle_license.text() == "Show License Exception"
 
     theme_mgr.theme_changed.emit("Modern", "Dark")
 
